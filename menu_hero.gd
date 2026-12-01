@@ -1,14 +1,15 @@
 extends Control
-## Выбранный герой на «сцене» меню: крупный спрайт стоит на сетке пола, дышит и при смене
+## Выбранный герой на экране выбора: крупный спрайт стоит на полу своей комнаты, дышит и при смене
 ## появляется с VHS-помехой — цветные копии разъезжаются и сходятся, кадр рвётся на полосы.
 
 const Art := preload("res://art.gd")
 
-const HERO_HEIGHT := 300.0
 const SWAP_TIME := 0.38  # сколько длится помеха при смене героя
 const SLICES := 10  # на столько полос рвётся кадр в начале помехи
 
 var feet := Vector2(360, 400)  # точка между ступнями в координатах узла
+var hero_height := 300.0
+var show_ring := true  # в 3D-комнате круг лежит на полу сцены, плоский не нужен
 var _texture: Texture2D
 var _time := 0.0
 var _swap := 1.0  # 0 — помеха только началась, 1 — кадр чистый
@@ -43,8 +44,9 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if _texture == null:
 		return
-	_draw_ring()
-	var height := HERO_HEIGHT
+	if show_ring:
+		_draw_ring()
+	var height := hero_height
 	var width := height * _texture.get_width() / _texture.get_height()
 	# Дыхание: лёгкое вытягивание вверх от ступней, ступни остаются на месте.
 	var breathe := 1.0 + 0.012 * sin(_time * 2.4)
@@ -64,10 +66,11 @@ func _draw() -> void:
 ## Круг под ногами, как у героя на арене, и мягкая тень.
 func _draw_ring() -> void:
 	draw_set_transform(feet, 0.0, Vector2(1.0, 0.3))
-	draw_circle(Vector2.ZERO, 120.0, Color(0, 0, 0, 0.45))
-	draw_circle(Vector2.ZERO, 104.0, Color(Art.CYAN, 0.10))
+	var radius := hero_height * 0.34
+	draw_circle(Vector2.ZERO, radius * 1.15, Color(0, 0, 0, 0.45))
+	draw_circle(Vector2.ZERO, radius, Color(Art.CYAN, 0.10))
 	var pulse := 0.6 + 0.25 * sin(_time * 3.0)
-	draw_arc(Vector2.ZERO, 104.0, 0.0, TAU, 64, Color(Art.CYAN, pulse), 5.0)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 64, Color(Art.CYAN, pulse), 5.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

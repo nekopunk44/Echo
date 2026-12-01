@@ -1,7 +1,8 @@
 extends Node
 ## Снимки экрана для проверки внешнего вида. Нужен настоящий рендер, поэтому без --headless:
 ## godot --path . --resolution 720x1280 res://tests/shots.tscn -- <папка для PNG>
-## Снимает меню (со сменой героя и экраном победы), бой с цифрами урона и «Фокусом», выбор плёнки
+## Снимает меню (проекционную, комнату каждого героя, смену героя и экран победы),
+## бой с цифрами урона и «Фокусом», выбор плёнки
 ## (и переброс за рекламу, учебный ролик), всплеск VHS,
 ## перемотку между дублями, арену каждого жанра, экран REWIND после смерти (до и после конца блокировки,
 ## без жетона — за рекламу), кадр после отката, экран EJECT, анимацию смерти героя и жетон на земле.
@@ -31,12 +32,17 @@ func _ready() -> void:
 func _run() -> void:
 	await _wait(0.5)
 	await _shot("01_menu")
-	# Смена героя: кадр посреди VHS-помехи и после неё.
-	main.run_menu.hero_cards[5].pressed.emit()
-	await _wait(0.05)
+	# Выбор героя: комната каждого героя и кадр посреди VHS-помехи при смене.
+	main.run_menu.open_select(false)
+	await _wait(0.3)
+	await _shot("01e_room_clerk")
+	main.run_menu.hero_cards[1].pressed.emit()
+	await _wait(0.14)
 	await _shot("01d_menu_switch")
-	await _wait(0.6)
-	await _shot("01e_menu_critic")
+	for i in range(1, main.run_menu.hero_cards.size()):
+		main.run_menu.hero_cards[i].pressed.emit()
+		await _wait(0.6)
+		await _shot("01e_room_%s" % main.run_menu.selected_hero)
 	main.run_menu.show_victory(512, 23)
 	await _wait(0.3)
 	await _shot("01c_victory")

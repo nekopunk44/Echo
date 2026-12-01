@@ -1,6 +1,7 @@
 extends CanvasLayer
-## Главное меню и экран победы. Под логотипом с VHS-сдвигом — «сцена»: закатное солнце, бегущий пол и крупный
-## выбранный герой; под ней лента героев и главная кнопка кампании. Поверх всего — строки развёртки.
+## Главное меню и экран победы. Сначала — проекционная кинотеатра с крутящейся бобиной и кнопкой «Начать смену»;
+## затем выбор героя: у каждого своё рабочее место, слева герой, справа его стартовое оружие в комнате.
+## После забега меню открывается сразу на выборе героя. Поверх всего — строки развёртки.
 
 signal campaign_requested(hero: String)
 signal endless_requested(hero: String)
@@ -10,21 +11,25 @@ signal menu_requested
 const Upgrades := preload("res://upgrades.gd")
 const Art := preload("res://art.gd")
 const ShelfScript := preload("res://shelf_ui.gd")
-const BackdropScript := preload("res://menu_backdrop.gd")
+const BoothScript := preload("res://booth_3d.gd")
+const RoomScript := preload("res://room_3d.gd")
 const HeroStageScript := preload("res://menu_hero.gd")
 const ScanlinesScript := preload("res://scanlines.gd")
 
 const THUMB_SIZE := Vector2(96, 104)
 const THUMB_GAP := 12.0
-const STRIP_TOP := 884.0
-const STAGE_TOP := 300.0  # сцена героя: ступни на линии горизонта фона
-const TITLE_TOP := 116.0
+const STRIP_TOP := 904.0
+const HERO_FEET := Vector2(214, 856)
+const HERO_HEIGHT := 420.0
+const TITLE_TOP := 92.0
 const TITLE_SPLIT := 6.0  # обычный разъезд цветных копий логотипа
 const GLITCH_EVERY := 3.2  # раз в столько секунд логотип «рвёт»
 const GLITCH_LENGTH := 0.16
+const PAGE_FADE := 0.22
 const LILAC := Color("b69cff")
 const PANEL := Color("1f0f3a")
 const PANEL_BORDER := Color("6b4fa8")
+const NIGHT := Color("0b0416")
 
 
 ## Треугольник ▶ на главной кнопке: в жирном шрифте такого глифа нет, поэтому он нарисован.
@@ -38,23 +43,52 @@ class PlayGlyph:
 		draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(26, 15), Vector2(0, 30)]), Art.WHITE)
 
 
+## Шеврон «назад» на круглой кнопке.
+class BackGlyph:
+	extends Control
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		draw_polyline(PackedVector2Array([Vector2(16, 0), Vector2(0, 16), Vector2(16, 32)]), Art.WHITE, 5.0)
+
+
+## Нижняя часть экрана выбора темнеет к ленте героев и кнопкам, чтобы они не спорили с комнатой.
+class BottomShade:
+	extends Control
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func _draw() -> void:
+		var clear := Color(NIGHT, 0.0)
+		var dark := Color(NIGHT, 0.92)
+		var band := PackedVector2Array([Vector2(0, 846), Vector2(720, 846), Vector2(720, 916), Vector2(0, 916)])
+		draw_polygon(band, PackedColorArray([clear, clear, dark, dark]))
+		draw_rect(Rect2(0, 916, 720, 364), Color(NIGHT, 0.92))
+
+
 var cassettes  # cassettes.gd, задаёт main до add_child: меню строится в _ready
 var shelf
 var shelf_button: Button
 var shelf_name: Label  # название выбранной кассеты на кнопке полки
 var root: Control
+var title_page: Control
+var select_page: Control
 var title_labels: Array = []  # голубой и розовый сдвиг под основным текстом
 var tagline_label: Label
 var detail_label: Label
+var detail_plate: Panel  # тёмная плашка под итогами на экране победы
+var start_button: Button
+var room: Control
 var hero_stage: Control
+var room_label: Label
 var hero_name_label: Label
-var weapon_row: HBoxContainer
-var weapon_icon: TextureRect
-var weapon_label: Label
 var trait_label: Label
-var hero_strip: Control
+var weapon_label: Label
 var hero_cards: Array = []
-var controls_label: Label
 var counter_label: Label
 var campaign_button: Button
 var endless_button: Button
@@ -62,9 +96,9 @@ var menu_button: Button
 var selected_hero := "clerk"
 var victory_visible := false
 var _card_styles: Array = []  # [обычная, выбранная]
-var _campaign_style: StyleBoxFlat
+var _glow_styles: Array = []  # стили главных кнопок: их свечение «дышит»
 var _shelf_stripe: ColorRect
-var _icon_atlas: Texture2D
+var _shift_started := false  # после первой смены меню открывается сразу на выборе героя
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -75,28 +109,14 @@ func _ready() -> void:
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
-	_icon_atlas = load("res://assets/upgrade_icons.svg")
-
-	# Фон непрозрачный: HUD забега под меню не просвечивает.
-	root.add_child(BackdropScript.new())
-	hero_stage = HeroStageScript.new()
-	hero_stage.position = Vector2(0, STAGE_TOP)
-	hero_stage.size = Vector2(720, 420)
-	root.add_child(hero_stage)
-
-	root.add_child(_osd_corner("PLAY ▶", Vector2(40, 46), 24, Art.WHITE))
-	counter_label = _osd_corner("SP 0:00:00", Vector2(40, 84), 16, Color(Art.WHITE, 0.55))
-	root.add_child(counter_label)
-	_build_title()
-	_build_hero_info()
-	_build_strip()
-	_build_buttons()
+	_build_title_page()
+	_build_select_page()
 
 	shelf = ShelfScript.new()
 	shelf.cassettes = cassettes
 	add_child(shelf)
 	shelf.closed.connect(_refresh_shelf_button)
-	_build_shelf_button()
+	_refresh_shelf_button()
 	root.add_child(ScanlinesScript.new())
 
 	show_menu("clerk")
@@ -108,10 +128,13 @@ func _process(delta: float) -> void:
 	_time += delta
 	_animate_title()
 	# Мягкое «дыхание» свечения главной кнопки зовёт нажать её, не мигая.
-	if _campaign_style != null:
-		_campaign_style.shadow_size = int(14.0 + 8.0 * (0.5 + 0.5 * sin(_time * 2.6)))
+	for style in _glow_styles:
+		style.shadow_size = int(14.0 + 8.0 * (0.5 + 0.5 * sin(_time * 2.6)))
 	var seconds := int(_time)
 	counter_label.text = "SP %d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
+	# Камера комнаты покачивается: спрайт героя стоит там, где на экране его точка на полу.
+	if select_page.visible:
+		hero_stage.feet = room.hero_feet()
 
 
 ## Открыть экран коллекции кассет.
@@ -120,7 +143,19 @@ func open_shelf() -> void:
 		shelf.open()
 
 
-## Обновить кнопку полки в верхнем правом углу: название и цвет выбранной кассеты.
+## Перейти со стартовой сцены к выбору героя.
+func open_select(animate: bool = true) -> void:
+	_shift_started = true
+	title_page.visible = false
+	select_page.visible = true
+	if animate:
+		select_page.modulate.a = 0.0
+		create_tween().tween_property(select_page, "modulate:a", 1.0, PAGE_FADE)
+	else:
+		select_page.modulate.a = 1.0
+
+
+## Обновить кнопку полки: название и цвет выбранной кассеты.
 func _refresh_shelf_button() -> void:
 	if shelf_button == null:
 		return
@@ -144,40 +179,40 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 	_set_title("ECHO", 112)
 	tagline_label.visible = true
 	detail_label.visible = false
-	_set_hero_info_visible(true)
-	hero_strip.visible = true
-	_select_hero(hero if Upgrades.HERO_INFO.has(hero) else "clerk", false)
-	campaign_button.visible = true
-	endless_button.visible = true
-	endless_button.position = Vector2(100, 1120)
+	detail_plate.visible = false
+	start_button.visible = true
+	menu_button.visible = false
+	endless_button.reparent(select_page)
+	endless_button.position = Vector2(100, 1136)
 	endless_button.disabled = not endless_available
 	endless_button.text = "БЕСКОНЕЧНЫЙ РЕЖИМ" if endless_available else "БЕСКОНЕЧНЫЙ — ПОСЛЕ КАМПАНИИ"
-	menu_button.visible = false
-	controls_label.visible = true
-	if shelf_button != null:
-		shelf_button.visible = true
-		_refresh_shelf_button()
+	_select_hero(hero if Upgrades.HERO_INFO.has(hero) else "clerk", false)
+	_refresh_shelf_button()
+	if _shift_started:
+		open_select(false)
+	else:
+		title_page.visible = true
+		select_page.visible = false
 
 
 func show_victory(kills: int, level: int) -> void:
 	root.visible = true
 	victory_visible = true
+	# Фильм закончился: снова проекционная, а на стене вместо логотипа — титры.
+	title_page.visible = true
+	title_page.modulate.a = 1.0
+	select_page.visible = false
 	_set_title("THE END", 72)
 	tagline_label.visible = false
-	# Победивший герой остаётся на сцене на фоне заката; вместо выбора — итог забега.
-	_set_hero_info_visible(false)
-	hero_strip.visible = false
 	detail_label.visible = true
+	detail_plate.visible = true
 	detail_label.text = "ФИНАЛЬНЫЙ КАДР, ЦЕНЗОР ПОВЕРЖЕН\nУБИЙСТВ: %d, УРОВЕНЬ: %d" % [kills, level]
-	campaign_button.visible = false
-	endless_button.visible = true
-	endless_button.position = Vector2(100, 900)
+	start_button.visible = false
+	endless_button.reparent(title_page)
+	endless_button.position = Vector2(100, 1040)
 	endless_button.disabled = false
 	endless_button.text = "ПРОДОЛЖИТЬ В БЕСКОНЕЧНОМ"
 	menu_button.visible = true
-	controls_label.visible = false
-	if shelf_button != null:
-		shelf_button.visible = false
 	if shelf != null and shelf.is_open():
 		shelf.close()
 
@@ -194,20 +229,160 @@ func hide_panel() -> void:
 		shelf.close()
 
 
-func _build_title() -> void:
+func _build_title_page() -> void:
+	title_page = Control.new()
+	title_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(title_page)
+	title_page.add_child(BoothScript.new())
+	title_page.add_child(_osd_corner("PLAY ▶", Vector2(40, 30), 24, Art.WHITE))
+	counter_label = _osd_corner("SP 0:00:00", Vector2(40, 66), 16, Color(Art.WHITE, 0.55))
+	title_page.add_child(counter_label)
 	for layer_def in [
 		[Vector2(-TITLE_SPLIT, 0), Art.CYAN], [Vector2(TITLE_SPLIT, 0), Art.PINK], [Vector2.ZERO, Art.WHITE]
 	]:
 		var l := _label("ECHO", Vector2(0, TITLE_TOP) + layer_def[0], Vector2(720, 130), 112, layer_def[1])
 		l.add_theme_font_override("font", Art.OSD_FONT)
-		root.add_child(l)
+		title_page.add_child(l)
 		title_labels.append(l)
-	tagline_label = _label("ТВОИ ПРОШЛЫЕ ДУБЛИ СРАЖАЮТСЯ РЯДОМ", Vector2(40, 250), Vector2(640, 36), 22, Art.CYAN)
+	tagline_label = _label("КИНОТЕАТР «ЭХО», НОЧНАЯ СМЕНА", Vector2(40, 222), Vector2(640, 36), 22, Art.CYAN)
 	tagline_label.add_theme_font_override("font", Art.BOLD_FONT)
-	root.add_child(tagline_label)
-	detail_label = _label("", Vector2(60, 742), Vector2(600, 110), 26, Art.WHITE)
+	title_page.add_child(tagline_label)
+	# Итоги победы ложатся поверх афиши и бобины, поэтому под ними плашка.
+	detail_plate = Panel.new()
+	detail_plate.position = Vector2(40, 226)
+	detail_plate.size = Vector2(640, 96)
+	detail_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail_plate.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.85), Color(Art.YELLOW, 0.6), 2))
+	title_page.add_child(detail_plate)
+	detail_label = _label("", Vector2(40, 229), Vector2(640, 90), 26, Art.WHITE)
 	detail_label.add_theme_font_override("font", Art.BOLD_FONT)
-	root.add_child(detail_label)
+	title_page.add_child(detail_label)
+
+	start_button = _glow_button("НАЧАТЬ СМЕНУ", "", Vector2(100, 1110))
+	start_button.pressed.connect(open_select)
+	title_page.add_child(start_button)
+	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 1136), Vector2(520, 76), Art.PINK)
+	menu_button.pressed.connect(func(): menu_requested.emit())
+	title_page.add_child(menu_button)
+
+
+func _build_select_page() -> void:
+	select_page = Control.new()
+	select_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	select_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(select_page)
+	room = RoomScript.new()
+	select_page.add_child(room)
+	hero_stage = HeroStageScript.new()
+	hero_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hero_stage.feet = HERO_FEET
+	hero_stage.hero_height = HERO_HEIGHT
+	hero_stage.show_ring = false
+	select_page.add_child(hero_stage)
+	select_page.add_child(BottomShade.new())
+
+	var back := _button("", Vector2(24, 26), Vector2(88, 88), PANEL_BORDER)
+	back.tooltip_text = "Назад"
+	var glyph := BackGlyph.new()
+	glyph.position = Vector2(34, 28)
+	back.add_child(glyph)
+	back.pressed.connect(_back_to_title)
+	select_page.add_child(back)
+	_build_shelf_button()
+	_build_hero_info()
+	_build_strip()
+
+	campaign_button = _glow_button("КАМПАНИЯ", "12 ДУБЛЕЙ, 4 АКТА", Vector2(100, 1028))
+	campaign_button.pressed.connect(func(): campaign_requested.emit(selected_hero))
+	select_page.add_child(campaign_button)
+	endless_button = _button("БЕСКОНЕЧНЫЙ РЕЖИМ", Vector2(100, 1136), Vector2(520, 72), LILAC)
+	endless_button.pressed.connect(_on_endless_pressed)
+	select_page.add_child(endless_button)
+
+
+func _back_to_title() -> void:
+	select_page.visible = false
+	title_page.visible = true
+	title_page.modulate.a = 0.0
+	create_tween().tween_property(title_page, "modulate:a", 1.0, PAGE_FADE)
+
+
+## Табличка с именем: тёмная полупрозрачная плашка держит текст читаемым на любой комнате.
+func _build_hero_info() -> void:
+	var plate := Panel.new()
+	plate.position = Vector2(24, 130)
+	plate.size = Vector2(424, 152)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.78), Color(PANEL_BORDER, 0.8), 2))
+	select_page.add_child(plate)
+	room_label = _info_label(Vector2(22, 12), 18, LILAC)
+	plate.add_child(room_label)
+	hero_name_label = _info_label(Vector2(22, 36), 40, Art.WHITE)
+	hero_name_label.add_theme_font_override("font", Art.BOLD_FONT)
+	plate.add_child(hero_name_label)
+	trait_label = _info_label(Vector2(22, 90), 20, Color(Art.WHITE, 0.8))
+	trait_label.size = Vector2(384, 54)
+	trait_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	plate.add_child(trait_label)
+
+	var tag := Panel.new()
+	tag.position = Vector2(402, 792)
+	tag.size = Vector2(294, 76)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.82), Color(Art.YELLOW, 0.7), 2))
+	select_page.add_child(tag)
+	var caption := _label("СТАРТОВОЕ ОРУЖИЕ", Vector2(0, 6), Vector2(294, 28), 18, LILAC)
+	tag.add_child(caption)
+	weapon_label = _label("", Vector2(0, 34), Vector2(294, 34), 24, Art.YELLOW)
+	weapon_label.add_theme_font_override("font", Art.BOLD_FONT)
+	tag.add_child(weapon_label)
+
+
+func _info_label(pos: Vector2, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.position = pos
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+func _build_strip() -> void:
+	_card_styles = [_style(PANEL, PANEL_BORDER, 2), _style(Color("3d1d75"), Art.YELLOW, 4)]
+	var strip := Control.new()
+	var width := Upgrades.HEROES.size() * THUMB_SIZE.x + (Upgrades.HEROES.size() - 1) * THUMB_GAP
+	strip.position = Vector2((720.0 - width) / 2.0, STRIP_TOP)
+	select_page.add_child(strip)
+	for i in Upgrades.HEROES.size():
+		var card := _hero_card(Upgrades.HEROES[i])
+		card.position = Vector2(i * (THUMB_SIZE.x + THUMB_GAP), 0)
+		strip.add_child(card)
+		hero_cards.append(card)
+
+
+## Кнопка полки: тёмная плашка с цветной полосой выбранной кассеты, как корешок на полке проката.
+func _build_shelf_button() -> void:
+	shelf_button = _button("", Vector2(446, 26), Vector2(250, 88), PANEL_BORDER)
+	shelf_button.pressed.connect(open_shelf)
+	_shelf_stripe = ColorRect.new()
+	_shelf_stripe.position = Vector2(16, 18)
+	_shelf_stripe.size = Vector2(8, 52)
+	_shelf_stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shelf_button.add_child(_shelf_stripe)
+	var caption := _info_label(Vector2(36, 12), 18, LILAC)
+	caption.text = "ПОЛКА КАССЕТ"
+	shelf_button.add_child(caption)
+	shelf_name = _info_label(Vector2(36, 40), 24, Art.CYAN)
+	shelf_name.add_theme_font_override("font", Art.BOLD_FONT)
+	shelf_button.add_child(shelf_name)
+	select_page.add_child(shelf_button)
+
+
+func _set_title(text: String, font_size: int) -> void:
+	for l in title_labels:
+		l.text = text
+		l.add_theme_font_size_override("font_size", font_size)
 
 
 ## Логотип подрагивает цветными копиями, а раз в несколько секунд коротко «рвётся», как плёнка на паузе.
@@ -223,123 +398,6 @@ func _animate_title() -> void:
 	title_labels[2].position = Vector2(0, TITLE_TOP) + jitter * 0.4
 
 
-func _build_hero_info() -> void:
-	hero_name_label = _label("", Vector2(40, 734), Vector2(640, 48), 36, Art.WHITE)
-	hero_name_label.add_theme_font_override("font", Art.BOLD_FONT)
-	root.add_child(hero_name_label)
-	# Иконка и название стартового оружия стоят по центру одной строкой, какой бы длины ни было название.
-	weapon_row = HBoxContainer.new()
-	weapon_row.position = Vector2(40, 784)
-	weapon_row.size = Vector2(640, 44)
-	weapon_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	weapon_row.add_theme_constant_override("separation", 10)
-	weapon_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(weapon_row)
-	weapon_icon = TextureRect.new()
-	weapon_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	weapon_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	weapon_icon.custom_minimum_size = Vector2(40, 40)
-	weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weapon_row.add_child(weapon_icon)
-	weapon_label = Label.new()
-	weapon_label.add_theme_font_override("font", Art.BOLD_FONT)
-	weapon_label.add_theme_font_size_override("font_size", 22)
-	weapon_label.add_theme_color_override("font_color", Art.YELLOW)
-	weapon_row.add_child(weapon_label)
-	trait_label = _label("", Vector2(40, 830), Vector2(640, 36), 20, LILAC)
-	root.add_child(trait_label)
-
-
-func _set_hero_info_visible(on: bool) -> void:
-	hero_name_label.visible = on
-	weapon_row.visible = on
-	trait_label.visible = on
-
-
-func _build_strip() -> void:
-	_card_styles = [_style(PANEL, PANEL_BORDER, 2), _style(Color("3d1d75"), Art.YELLOW, 4)]
-	hero_strip = Control.new()
-	var width := Upgrades.HEROES.size() * THUMB_SIZE.x + (Upgrades.HEROES.size() - 1) * THUMB_GAP
-	hero_strip.position = Vector2((720.0 - width) / 2.0, STRIP_TOP)
-	root.add_child(hero_strip)
-	for i in Upgrades.HEROES.size():
-		var card := _hero_card(Upgrades.HEROES[i])
-		card.position = Vector2(i * (THUMB_SIZE.x + THUMB_GAP), 0)
-		hero_strip.add_child(card)
-		hero_cards.append(card)
-
-
-func _build_buttons() -> void:
-	campaign_button = Button.new()
-	campaign_button.position = Vector2(100, 1008)
-	campaign_button.size = Vector2(520, 96)
-	campaign_button.focus_mode = Control.FOCUS_NONE
-	_campaign_style = _style(Art.PINK, Color("ff7ab8"), 2)
-	_campaign_style.shadow_color = Color(Art.PINK, 0.45)
-	_campaign_style.shadow_size = 18
-	var pressed := _style(Color("d61e6f"), Color("ff7ab8"), 2)
-	campaign_button.add_theme_stylebox_override("normal", _campaign_style)
-	campaign_button.add_theme_stylebox_override("hover", _campaign_style)
-	campaign_button.add_theme_stylebox_override("pressed", pressed)
-	campaign_button.pressed.connect(func(): campaign_requested.emit(selected_hero))
-	var glyph := PlayGlyph.new()
-	glyph.position = Vector2(58, 33)
-	campaign_button.add_child(glyph)
-	var title := _label("КАМПАНИЯ", Vector2(70, 12), Vector2(400, 44), 32, Art.WHITE)
-	title.add_theme_font_override("font", Art.BOLD_FONT)
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	campaign_button.add_child(title)
-	var sub := _label("12 ДУБЛЕЙ, 4 АКТА", Vector2(70, 54), Vector2(400, 28), 18, Color(Art.WHITE, 0.85))
-	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	campaign_button.add_child(sub)
-	root.add_child(campaign_button)
-
-	endless_button = _button("БЕСКОНЕЧНЫЙ РЕЖИМ", Vector2(100, 1120), Vector2(520, 76), LILAC)
-	endless_button.pressed.connect(_on_endless_pressed)
-	root.add_child(endless_button)
-
-	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 996), Vector2(520, 76), Art.PINK)
-	menu_button.pressed.connect(func(): menu_requested.emit())
-	root.add_child(menu_button)
-
-	controls_label = _label(
-		"СТИК / WASD — ДВИЖЕНИЕ, АТАКИ АВТОМАТИЧЕСКИЕ", Vector2(40, 1212), Vector2(640, 36), 18, LILAC
-	)
-	root.add_child(controls_label)
-
-
-## Кнопка полки: тёмная плашка с цветной полосой выбранной кассеты, как корешок на полке проката.
-func _build_shelf_button() -> void:
-	shelf_button = _button("", Vector2(446, 26), Vector2(244, 88), PANEL_BORDER)
-	shelf_button.pressed.connect(open_shelf)
-	_shelf_stripe = ColorRect.new()
-	_shelf_stripe.position = Vector2(16, 18)
-	_shelf_stripe.size = Vector2(8, 52)
-	_shelf_stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shelf_button.add_child(_shelf_stripe)
-	var caption := Label.new()
-	caption.text = "ПОЛКА КАССЕТ"
-	caption.position = Vector2(36, 12)
-	caption.add_theme_font_size_override("font_size", 18)
-	caption.add_theme_color_override("font_color", LILAC)
-	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shelf_button.add_child(caption)
-	shelf_name = Label.new()
-	shelf_name.position = Vector2(36, 40)
-	shelf_name.add_theme_font_override("font", Art.BOLD_FONT)
-	shelf_name.add_theme_font_size_override("font_size", 24)
-	shelf_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shelf_button.add_child(shelf_name)
-	root.add_child(shelf_button)
-	_refresh_shelf_button()
-
-
-func _set_title(text: String, font_size: int) -> void:
-	for l in title_labels:
-		l.text = text
-		l.add_theme_font_size_override("font_size", font_size)
-
-
 func _select_hero(hero: String, animate: bool = true) -> void:
 	selected_hero = hero
 	for i in hero_cards.size():
@@ -349,18 +407,15 @@ func _select_hero(hero: String, animate: bool = true) -> void:
 			hero_cards[i].add_theme_stylebox_override(state_name, style)
 		# Выбранная карточка приподнята над лентой.
 		hero_cards[i].position.y = -8.0 if chosen else 0.0
+	room.show_room(hero, animate)
 	hero_stage.show_hero(_hero_texture(hero), animate)
 	var info: Dictionary = Upgrades.HERO_INFO[hero]
+	room_label.text = RoomScript.title_of(hero)
 	hero_name_label.text = info["name"]
-	var weapon_id: String = info["start_weapon"]
-	var weapon: Dictionary = Upgrades.CATALOG[weapon_id]
-	weapon_label.text = weapon["name"]
-	var icon := AtlasTexture.new()
-	icon.atlas = _icon_atlas
-	var icon_index := int(weapon.get("icon", 0))
-	icon.region = Rect2((icon_index % 6) * 128, int(icon_index / 6) * 128, 128, 128)
-	weapon_icon.texture = icon
+	# Длинное имя («Продавец попкорна») не должно вылезать за табличку.
+	hero_name_label.add_theme_font_size_override("font_size", 40 if info["name"].length() <= 12 else 34)
 	trait_label.text = info["trait"]
+	weapon_label.text = Upgrades.CATALOG[info["start_weapon"]]["name"]
 
 
 func _hero_texture(hero: String) -> Texture2D:
@@ -391,6 +446,35 @@ func _on_endless_pressed() -> void:
 		endless_continue_requested.emit()
 	else:
 		endless_requested.emit(selected_hero)
+
+
+## Главная розовая кнопка со свечением, нарисованным ▶ и подписью под названием.
+func _glow_button(title_text: String, sub_text: String, pos: Vector2) -> Button:
+	var button := Button.new()
+	button.position = pos
+	button.size = Vector2(520, 92)
+	button.focus_mode = Control.FOCUS_NONE
+	var style := _style(Art.PINK, Color("ff7ab8"), 2)
+	style.shadow_color = Color(Art.PINK, 0.45)
+	style.shadow_size = 18
+	_glow_styles.append(style)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", _style(Color("d61e6f"), Color("ff7ab8"), 2))
+	var glyph := PlayGlyph.new()
+	glyph.position = Vector2(56, 31)
+	button.add_child(glyph)
+	# Без подписи название стоит посередине кнопки.
+	var title_y := 10.0 if sub_text != "" else 24.0
+	var title := _label(title_text, Vector2(70, title_y), Vector2(400, 44), 32, Art.WHITE)
+	title.add_theme_font_override("font", Art.BOLD_FONT)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(title)
+	if sub_text != "":
+		var sub := _label(sub_text, Vector2(70, 52), Vector2(400, 28), 18, Color(Art.WHITE, 0.85))
+		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(sub)
+	return button
 
 
 ## Надпись экранного меню видеоплеера в углу: моноширинный пиксельный шрифт.
