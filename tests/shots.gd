@@ -1,7 +1,8 @@
 extends Node
 ## Снимки экрана для проверки внешнего вида. Нужен настоящий рендер, поэтому без --headless:
 ## godot --path . --resolution 720x1280 res://tests/shots.tscn -- <папка для PNG>
-## Снимает меню, бой с цифрами урона и «Фокусом», выбор плёнки (и переброс за рекламу, учебный ролик), всплеск VHS,
+## Снимает меню (со сменой героя и экраном победы), бой с цифрами урона и «Фокусом», выбор плёнки
+## (и переброс за рекламу, учебный ролик), всплеск VHS,
 ## перемотку между дублями, арену каждого жанра, экран REWIND после смерти (до и после конца блокировки,
 ## без жетона — за рекламу), кадр после отката, экран EJECT, анимацию смерти героя и жетон на земле.
 ## Те же экраны есть в варианте для телефона (без подсказок про клавиши): подсказки зависят от Art.is_phone().
@@ -30,6 +31,16 @@ func _ready() -> void:
 func _run() -> void:
 	await _wait(0.5)
 	await _shot("01_menu")
+	# Смена героя: кадр посреди VHS-помехи и после неё.
+	main.run_menu.hero_cards[5].pressed.emit()
+	await _wait(0.05)
+	await _shot("01d_menu_switch")
+	await _wait(0.6)
+	await _shot("01e_menu_critic")
+	main.run_menu.show_victory(512, 23)
+	await _wait(0.3)
+	await _shot("01c_victory")
+	main.run_menu.show_menu("clerk", false)
 	main.run_menu.open_shelf()
 	await _wait(0.2)
 	await _shot("13a_shelf_empty")
