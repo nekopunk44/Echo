@@ -1,6 +1,7 @@
 extends Node
 ## Дымовой прогон для CI: играет за каждого героя несколько дублей на ускоренном времени,
-## собирает все четыре «Монтажа», проверяет смерть, REWIND с жетонами, выход в меню, финал кампании и бесконечный режим.
+## собирает все четыре «Монтажа», проверяет смерть, REWIND с жетонами, выход в меню, финал кампании и бесконечный режим,
+## паузу и настройки.
 ## Запуск: godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
 ## Ошибки скрипта Godot только печатает, поэтому CI дополнительно ищет их в логе.
 
@@ -12,6 +13,7 @@ const EnemyScript := preload("res://enemy.gd")
 const HeroDeathFxScript := preload("res://hero_death_fx.gd")
 const CassetteChecks := preload("res://tests/smoke_cassettes.gd")
 const FocusChecks := preload("res://tests/smoke_focus.gd")
+const PauseChecks := preload("res://tests/smoke_pause.gd")
 
 const HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
 const TAKES_PER_HERO := 4
@@ -29,6 +31,8 @@ var failed := false
 func _ready() -> void:
 	Ads.enabled = false  # старые проверки ждут прежний поток без рекламы; рекламные включают её сами
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_PATH))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PauseChecks.SETTINGS_PATH))
+	Settings.load_from(PauseChecks.SETTINGS_PATH)  # настройки по умолчанию, файл игрока не трогаем
 	main = MainScene.instantiate()
 	main.progress_path = PROGRESS_PATH
 	add_child(main)
@@ -66,6 +70,7 @@ func _run() -> void:
 	await cassette_checks.shelf()
 	var focus_checks = FocusChecks.new(self)
 	await focus_checks.run()
+	await PauseChecks.new(self).run()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_PATH))
 	if failed:
 		get_tree().quit(1)

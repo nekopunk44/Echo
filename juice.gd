@@ -5,6 +5,7 @@ extends Camera2D
 const MAX_SHAKE := 22.0  # смещение в px при trauma = 1
 const SHAKE_DECAY := 1.8  # trauma в секунду реального времени
 const HITSTOP_SCALE := 0.05
+const BUZZ_MS := 200.0  # вибрация при amount = 1: смерть Цензора; удар по броне выходит в 100 мс
 
 var trauma := 0.0
 var focus_scale := 1.0  # скорость мира, которую просит «Фокус»
@@ -17,8 +18,11 @@ func _ready() -> void:
 
 
 ## Тряска копится: несколько ударов подряд трясут сильнее одного.
+## Трясут только крупные события, поэтому здесь же и вибрация телефона; обе выключаются в настройках по отдельности.
 func shake(amount: float) -> void:
-	trauma = minf(1.0, trauma + amount)
+	Settings.buzz(int(amount * BUZZ_MS))
+	if Settings.shake:
+		trauma = minf(1.0, trauma + amount)
 
 
 ## Мир почти замирает на seconds реального времени.

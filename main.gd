@@ -32,6 +32,7 @@ const RewindScript := preload("res://rewind.gd")
 const RewindUiScript := preload("res://rewind_ui.gd")
 const HeroDeathScript := preload("res://hero_death_fx.gd")
 const FocusScript := preload("res://focus.gd")
+const PauseScript := preload("res://pause_ui.gd")
 
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
 const AD_REROLLS_PER_PICK := 1  # реклама добровольная, но барабан за роликами не должен крутиться без конца
@@ -93,6 +94,7 @@ var run_menu
 var rewind  # rewind.gd: жетоны и откат
 var rewind_ui  # rewind_ui.gd: экран выбора после смерти
 var focus  # focus.gd: активное замедление времени
+var pause_ui  # pause_ui.gd: пауза, настройки, «Назад» и автопауза на телефоне
 var hud
 var vhs
 var cam
@@ -143,6 +145,9 @@ func _ready() -> void:
 	rewind_ui.rewind_requested.connect(rewind.request_rewind)
 	rewind_ui.eject_requested.connect(rewind.request_eject)
 	hud.menu_requested.connect(_on_menu_requested)
+	pause_ui = PauseScript.new()
+	pause_ui.main = self
+	add_child(pause_ui)
 	var progress := ConfigFile.new()
 	if progress.load(progress_path) == OK:
 		endless_unlocked = bool(progress.get_value("progress", "endless_unlocked", false))

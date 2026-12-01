@@ -5,6 +5,7 @@ signal campaign_requested(hero: String)
 signal endless_requested(hero: String)
 signal endless_continue_requested
 signal menu_requested
+signal settings_requested  # кнопка «НАСТРОЙКИ»: экран настроек живёт в pause_ui.gd, общий с паузой
 
 const Upgrades := preload("res://upgrades.gd")
 const Art := preload("res://art.gd")
@@ -13,6 +14,8 @@ const ShelfScript := preload("res://shelf_ui.gd")
 const CARD_SIZE := Vector2(200, 196)
 const CARD_GAP := 20.0
 const GRID_TOP := 420.0
+const CONTROLS_PHONE := "ВЕДИ ПАЛЬЦЕМ ПО ЭКРАНУ — ДВИЖЕНИЕ\nАТАКИ АВТОМАТИЧЕСКИЕ"
+const CONTROLS_PC := "СТИК / WASD — ДВИЖЕНИЕ\nАТАКИ АВТОМАТИЧЕСКИЕ"
 
 
 class MenuAtmosphere:
@@ -70,6 +73,7 @@ class MenuAtmosphere:
 var cassettes  # cassettes.gd, задаёт main до add_child: меню строится в _ready
 var shelf
 var shelf_button: Button
+var settings_button: Button
 var root: Control
 var title_labels: Array = []  # голубой и розовый сдвиг под основным текстом
 var detail_label: Label
@@ -97,7 +101,7 @@ func _ready() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
 	root.add_child(MenuAtmosphere.new())
-	root.add_child(_osd_corner("PLAY ▶", Vector2(40, 48), Art.WHITE))
+	root.add_child(_osd_corner("PLAY ▶", Vector2(40, 1210), Art.WHITE))  # верхний левый угол занят настройками
 
 	for layer_def in [[Vector2(-6, 0), Art.CYAN], [Vector2(6, 0), Art.PINK], [Vector2.ZERO, Art.WHITE]]:
 		var l := _label("ECHO", Vector2(0, 150) + layer_def[0], Vector2(720, 130), 112, layer_def[1])
@@ -133,7 +137,7 @@ func _ready() -> void:
 	root.add_child(menu_button)
 
 	controls_label = _label(
-		"СТИК / WASD — ДВИЖЕНИЕ\nАТАКИ АВТОМАТИЧЕСКИЕ", Vector2(40, 1150), Vector2(640, 60), 18, Color("b69cff")
+		CONTROLS_PHONE if Art.is_phone() else CONTROLS_PC, Vector2(40, 1140), Vector2(640, 60), 18, Color("b69cff")
 	)
 	root.add_child(controls_label)
 
@@ -147,6 +151,11 @@ func _ready() -> void:
 	shelf_button.add_theme_color_override("font_color", Art.CYAN)
 	shelf_button.pressed.connect(open_shelf)
 	root.add_child(shelf_button)
+
+	settings_button = _button("НАСТРОЙКИ", Vector2(30, 30), Vector2(240, 88), Art.CYAN)
+	settings_button.add_theme_font_size_override("font_size", 22)
+	settings_button.pressed.connect(func(): settings_requested.emit())
+	root.add_child(settings_button)
 
 	show_menu("clerk")
 

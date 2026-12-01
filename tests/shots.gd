@@ -3,7 +3,8 @@ extends Node
 ## godot --path . --resolution 720x1280 res://tests/shots.tscn -- <папка для PNG>
 ## Снимает меню, бой с цифрами урона и «Фокусом», выбор плёнки (и переброс за рекламу, учебный ролик), всплеск VHS,
 ## перемотку между дублями, арену каждого жанра, экран REWIND после смерти (до и после конца блокировки,
-## без жетона — за рекламу), кадр после отката, экран EJECT, анимацию смерти героя и жетон на земле.
+## без жетона — за рекламу), кадр после отката, экран EJECT, анимацию смерти героя и жетон на земле,
+## настройки из меню, паузу и вопрос перед выходом с паузы в меню.
 ## Те же экраны есть в варианте для телефона (без подсказок про клавиши): подсказки зависят от Art.is_phone().
 
 const MainScene := preload("res://main.tscn")
@@ -30,6 +31,10 @@ func _ready() -> void:
 func _run() -> void:
 	await _wait(0.5)
 	await _shot("01_menu")
+	main.run_menu.settings_button.pressed.emit()
+	await _wait(0.2)
+	await _shot("14_settings")
+	main.pause_ui.settings_ui.close()
 	main.run_menu.open_shelf()
 	await _wait(0.2)
 	await _shot("13a_shelf_empty")
@@ -60,6 +65,13 @@ func _run() -> void:
 	main.run_menu.campaign_requested.emit("clerk")
 	await _play(6.0)
 	await _shot("02_play")
+	main.pause_ui.open()
+	await _wait(0.2)
+	await _shot("15_pause")
+	main.pause_ui.exit_button.pressed.emit()
+	await _wait(0.1)
+	await _shot("15b_pause_exit_confirm")
+	main.pause_ui.resume()
 	main.focus.activate()
 	await _wait(0.2)
 	await _shot("02d_focus")

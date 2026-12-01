@@ -159,6 +159,8 @@ func _draw() -> void:
 
 
 func add_number(pos: Vector2, dmg: float, source: String, synced: bool) -> void:
+	if not Settings.damage_numbers:
+		return  # искры и вспышка врага остаются: попадание всё равно видно
 	var val := maxi(1, roundi(dmg * DISPLAY_SCALE))
 	var txt := str(val)
 	var fsize := FONT_SIZE_SYNCED if synced else FONT_SIZE_DEFAULT
