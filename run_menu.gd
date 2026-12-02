@@ -73,7 +73,7 @@ class BottomShade:
 var cassettes  # cassettes.gd, задаёт main до add_child: меню строится в _ready
 var shelf
 var shelf_button: Button
-var shelf_name: Label  # название выбранной кассеты на кнопке полки
+var shelf_name: Label  # «КАССЕТЫ» на кнопке полки, цветом выбранной кассеты
 var root: Control
 var title_page: Control
 var select_page: Control
@@ -155,7 +155,7 @@ func open_select(animate: bool = true) -> void:
 		select_page.modulate.a = 1.0
 
 
-## Обновить кнопку полки: название и цвет выбранной кассеты.
+## Обновить кнопку полки: цвет выбранной кассеты на полоске и надписи, её название — во всплывающей подсказке.
 func _refresh_shelf_button() -> void:
 	if shelf_button == null:
 		return
@@ -167,7 +167,6 @@ func _refresh_shelf_button() -> void:
 			var cover: Dictionary = cassettes.COVERS[chosen_idx]
 			tape_name = str(cover["name"])
 			tape_color = cover["color"]
-	shelf_name.text = tape_name
 	shelf_name.add_theme_color_override("font_color", tape_color)
 	_shelf_stripe.color = tape_color
 	shelf_button.tooltip_text = "Полка кассет: %s" % tape_name
@@ -293,7 +292,7 @@ func _build_select_page() -> void:
 	_build_hero_info()
 	_build_strip()
 
-	campaign_button = _glow_button("КАМПАНИЯ", "12 ДУБЛЕЙ, 4 АКТА", Vector2(100, 1028))
+	campaign_button = _glow_button("КАМПАНИЯ", "", Vector2(100, 1028))
 	campaign_button.pressed.connect(func(): campaign_requested.emit(selected_hero))
 	select_page.add_child(campaign_button)
 	endless_button = _button("БЕСКОНЕЧНЫЙ РЕЖИМ", Vector2(100, 1136), Vector2(520, 72), LILAC)
@@ -370,10 +369,8 @@ func _build_shelf_button() -> void:
 	_shelf_stripe.size = Vector2(8, 52)
 	_shelf_stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shelf_button.add_child(_shelf_stripe)
-	var caption := _info_label(Vector2(36, 12), 18, LILAC)
-	caption.text = "ПОЛКА КАССЕТ"
-	shelf_button.add_child(caption)
-	shelf_name = _info_label(Vector2(36, 40), 24, Art.CYAN)
+	shelf_name = _info_label(Vector2(36, 26), 26, Art.CYAN)
+	shelf_name.text = "КАССЕТЫ"
 	shelf_name.add_theme_font_override("font", Art.BOLD_FONT)
 	shelf_button.add_child(shelf_name)
 	select_page.add_child(shelf_button)

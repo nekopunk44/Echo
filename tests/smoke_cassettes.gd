@@ -95,8 +95,8 @@ func shelf() -> void:
 		t._expect("ДУБЛЕЙ" in shelf.details_stats.text, "полка: в панели нет статистики выбранной кассеты")
 		shelf.close()
 		var tape_name: String = t.main.cassettes.COVERS[seen_idx]["name"]
-		var btn_text: String = t.main.run_menu.shelf_name.text
-		t._expect(tape_name in btn_text, "полка: подпись «%s» не содержит «%s»" % [btn_text, tape_name])
+		var btn_tip: String = t.main.run_menu.shelf_button.tooltip_text
+		t._expect(tape_name in btn_tip, "полка: подсказка «%s» не содержит «%s»" % [btn_tip, tape_name])
 		var tape_color: Color = t.main.cassettes.COVERS[seen_idx]["color"]
 		t._expect(
 			t.main.run_menu.shelf_name.get_theme_color("font_color") == tape_color,
