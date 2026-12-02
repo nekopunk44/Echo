@@ -193,7 +193,7 @@ func hit(dmg: float, source: String) -> void:
 		if kind == 6:
 			for i in 6:
 				main.spawn_burst(position + Vector2(randf_range(-40, 40), randf_range(-70, 70)), _base_color())
-			main.boss_died()
+			main.boss_died(position)
 		else:
 			main.spawn_burst(position, _base_color())
 		queue_free()

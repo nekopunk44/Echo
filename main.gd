@@ -32,6 +32,7 @@ const RewindScript := preload("res://rewind.gd")
 const RewindUiScript := preload("res://rewind_ui.gd")
 const HeroDeathScript := preload("res://hero_death_fx.gd")
 const SpawnerScript := preload("res://spawner.gd")
+const FinaleScript := preload("res://finale.gd")
 const FocusScript := preload("res://focus.gd")
 
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
@@ -100,6 +101,7 @@ var hud
 var vhs
 var cam
 var spawner  # spawner.gd: где и какие враги появляются
+var finale  # finale.gd: «СНЯТО!» и титры после последнего Цензора
 var backdrop
 var hit_fx
 var cassettes  # cassettes.gd: полка кассет и статистика по ним
@@ -149,6 +151,10 @@ func _ready() -> void:
 	rewind.ui = rewind_ui
 	rewind_ui.rewind_requested.connect(rewind.request_rewind)
 	rewind_ui.restart_requested.connect(rewind.request_restart)
+	finale = FinaleScript.new()
+	finale.main = self
+	add_child(finale)
+	finale.finished.connect(func(): run_menu.show_victory(kills, level))
 	rewind_ui.menu_requested.connect(rewind.request_menu)
 	var progress := ConfigFile.new()
 	if progress.load(progress_path) == OK:
@@ -212,6 +218,7 @@ func magnet_radius() -> float:
 
 
 func _start_run(mode: String = "campaign") -> void:
+	finale.stop()
 	get_tree().paused = false
 	run_menu.hide_panel()
 	picker.close()
@@ -322,7 +329,7 @@ func is_boss_take() -> bool:
 	return take % BOSS_EVERY == 0
 
 
-func boss_died() -> void:
+func boss_died(pos: Vector2 = Vector2.ZERO) -> void:
 	boss_defeated = true
 	cassettes.add_censor(genre)
 	vhs.pulse(0.8)
@@ -340,7 +347,8 @@ func boss_died() -> void:
 		progress.load(progress_path)  # в файле лежит и полка кассет: без чтения она бы стёрлась
 		progress.set_value("progress", "endless_unlocked", true)
 		progress.save(progress_path)
-		run_menu.show_victory(kills, level)
+		var stats := {"kills": kills, "level": level, "rewinds": rewinds_used, "takes": CAMPAIGN_TAKES}
+		finale.play(pos, Recorder.hero, stats)
 	elif state == State.PLAY:
 		hud.msg.text = ""
 
@@ -364,6 +372,7 @@ func _on_endless_requested(hero: String) -> void:
 
 
 func _on_endless_continue_requested() -> void:
+	finale.stop()
 	run_mode = "endless"
 	take = 13
 	run_menu.hide_panel()
@@ -372,6 +381,7 @@ func _on_endless_continue_requested() -> void:
 
 
 func _on_menu_requested() -> void:
+	finale.stop()
 	get_tree().paused = false
 	rewind.reset()
 	_clear_world()

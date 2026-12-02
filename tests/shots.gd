@@ -125,6 +125,7 @@ func _run() -> void:
 		await _play(4.0)
 		await _shot("06_genre_%d" % g)
 	await _last_chance_shots()
+	await _finale_shots()
 	get_tree().quit(0)
 
 
@@ -228,6 +229,34 @@ func _ad_panel_shots() -> void:
 	await _shot("07d_last_chance_ad_declined")
 	main.rewind_ui.restart_requested.emit()
 	Ads.enabled = false
+
+
+## Финал «СНЯТО!»: взрывы в замедлении, штамп на стоп-кадре и титры.
+func _finale_shots() -> void:
+	main.forced_genre = 3
+	main.restart_run()
+	await _play(2.0)
+	main.take = main.CAMPAIGN_TAKES
+	main.spawn_boss()
+	await _wait(0.2)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.kind == 6:
+			e.position = main.player.position + Vector2(0, -220)
+			e.hit(1e9, "player")
+	await _wait(0.8)
+	await _shot("14a_finale_blast")
+	while main.finale._t < main.finale.STAMP_AT + 1.2:
+		await get_tree().process_frame
+	await _shot("14b_finale_stamp")
+	while main.finale._scroll < 700.0:
+		await get_tree().process_frame
+	await _shot("14c_finale_credits")
+	while main.finale._scroll < 1900.0:
+		await get_tree().process_frame
+	await _shot("14d_finale_cast")
+	main.finale._finish()
+	await _wait(0.4)
+	await _shot("14e_finale_victory")
 
 
 ## Играет seconds секунд: выбор плёнки закрывается сразу, игрок неуязвим.

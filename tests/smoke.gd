@@ -66,6 +66,7 @@ func _run() -> void:
 	await _check_ad_rewind()
 	await _check_ad_rewind_declined()
 	await _check_victory()
+	await _check_finale()
 	await cassette_checks.shelf()
 	var focus_checks = FocusChecks.new(self)
 	await focus_checks.run()
@@ -708,13 +709,40 @@ func _check_victory() -> void:
 	boss.hit(1e9, "player")
 	await _frames(5)
 	_expect(main.state == main.State.VICTORY, "после финального Цензора нет победы")
+	_expect(main.finale.is_playing(), "после финального Цензора не начался финал «СНЯТО!»")
 	_expect(main.endless_unlocked, "бесконечный режим не открылся")
 	var tokens_after: int = main.rewind_tokens
 	_expect(tokens_after == mini(main.rewind.REWIND_TOKENS_MAX, tokens_before + 1), "жетон за финал: %d" % tokens_after)
 	main.run_menu.endless_continue_requested.emit()
+	_expect(not main.finale.is_playing() and not get_tree().paused, "«Продолжить» не прервало финал")
 	_expect(main.rewind_tokens == tokens_after, "«Продолжить» изменило жетоны")
 	_expect(main.run_mode == "endless" and main.take == main.CAMPAIGN_TAKES + 1, "бесконечный режим не продолжился")
 	await _play_takes(3)
+
+
+## Финал целиком: замедление со взрывами, стоп-кадр с паузой, титры до конца — и экран победы в меню.
+func _check_finale() -> void:
+	main.run_menu.campaign_requested.emit("popcorn")
+	await _frames(10)
+	main.take = main.CAMPAIGN_TAKES
+	main.spawn_boss()
+	await _step()
+	var boss = _find_boss()
+	_expect(boss != null, "финал: Цензор не появился")
+	if boss == null:
+		return
+	boss.hit(1e9, "player")
+	var guard := 0
+	while not get_tree().paused and guard < 200:
+		await _step()
+		guard += 1
+	_expect(get_tree().paused and main.finale.is_playing(), "финал: нет стоп-кадра")
+	while main.finale.is_playing() and guard < 6000:
+		await _step()
+		guard += 1
+	_expect(not main.finale.is_playing(), "финал: титры не кончились за %d кадров" % guard)
+	_expect(main.run_menu.victory_visible and not get_tree().paused, "финал: после титров нет экрана победы")
+	main._on_menu_requested()
 
 
 func _find_boss():
