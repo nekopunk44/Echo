@@ -1,16 +1,21 @@
 extends Node2D
-## Смерть врага: рассыпается в помехи (цветные блоки, привязанные к сетке 4 px). Без крови.
+## Смерть врага: вспышка, разлёт искр и помехи (цветные блоки, привязанные к сетке 4 px). Без крови.
+## Цвета складываются с ареной: вспышка светится.
 
 const Art := preload("res://art.gd")
+const FxKit := preload("res://fx_kit.gd")
 
 var col := Color.WHITE
 var parts: Array = []
 var life := 0.45
 var t := 0.0
+var _sparks: Array
 
 
 func _ready() -> void:
 	add_to_group("fx")
+	material = FxKit.additive()
+	_sparks = FxKit.spray(8, 40.0, 110.0)
 	var palette := [col, Art.CYAN, Art.PINK]
 	for i in 14:
 		var a := randf() * TAU
@@ -41,6 +46,9 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var k := 1.0 - t / life
+	FxKit.glow(self, Vector2.ZERO, 70.0 * (0.6 + 0.4 * k), Color(col, 0.55 * k * k))
+	FxKit.glow(self, Vector2.ZERO, 26.0, Color(1, 1, 1, 0.9 * k * k * k))
+	FxKit.streaks(self, _sparks, 1.0 - k, col.lightened(0.3), 3.0)
 	# быстрая горизонтальная полоса помех
 	draw_rect(Rect2(-34, -1, 68, 2), Color(1, 1, 1, k * k))
 	for p in parts:

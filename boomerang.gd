@@ -1,8 +1,10 @@
 extends Node2D
 ## Кассета-бумеранг: летит во врага, пробивает нескольких, разворачивается и возвращается к владельцу.
-## Каждого врага бьёт один раз за полёт туда и один раз на возврате.
+## Каждого врага бьёт один раз за полёт туда и один раз на возврате. За кассетой тянется светящийся след.
 
+const FxKit := preload("res://fx_kit.gd")
 const SPEED := 640.0
+const TRAIL := 8  # точек следа
 const SPRITE_W := 54.0
 
 var owner_node: Node2D
@@ -22,6 +24,7 @@ var leg_hits := 0
 var hit_this_leg := {}
 var spin := 0.0
 var tex: Texture2D
+var _trail := PackedVector2Array()
 
 
 func _ready() -> void:
@@ -40,6 +43,9 @@ func _start_return() -> void:
 
 func _physics_process(delta: float) -> void:
 	spin += delta * 18.0
+	_trail.append(position)
+	if _trail.size() > TRAIL:
+		_trail.remove_at(0)
 	if not returning:
 		position += dir * SPEED * delta
 		travelled += SPEED * delta
@@ -80,6 +86,12 @@ func _physics_process(delta: float) -> void:
 
 func _draw() -> void:
 	var col := Color("00f0ff") if source == "ghost" else Color("fff44f")
+	for i in range(1, _trail.size()):  # след: от хвоста к кассете ярче и толще
+		var k := float(i) / _trail.size()
+		var a := (_trail[i - 1] - position) / scale.x
+		var b := (_trail[i] - position) / scale.x
+		draw_line(a, b, Color(col, 0.45 * k), 18.0 * k)
+	FxKit.glow(self, Vector2.ZERO, 40.0, Color(col, 0.35))
 	draw_set_transform(Vector2.ZERO, spin, Vector2.ONE)
 	if tex:
 		var h := SPRITE_W * tex.get_height() / tex.get_width()

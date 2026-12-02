@@ -1,8 +1,11 @@
 extends Node2D
 ## Луч фонаря: следит за ближайшим врагом и жжёт всё в конусе.
 ## Чем дольше враг в луче, тем сильнее ожог (если ramp > 0). Против жанра «Ужасы» урон ×1.5.
+## Рисуется слоями света: широкий ореол, конус, горячая сердцевина, пылинки в луче и пятно на конце.
 
+const FxKit := preload("res://fx_kit.gd")
 const TICK := 0.12
+const MOTES := 9
 
 var owner_node: Node2D
 var main
@@ -21,6 +24,7 @@ var in_beam := {}  # id врага -> сколько секунд в луче
 
 func _ready() -> void:
 	add_to_group("bullets")
+	material = FxKit.additive()
 
 
 func _physics_process(delta: float) -> void:
@@ -81,13 +85,20 @@ func _burn() -> void:
 func _draw() -> void:
 	var col := Color("fff44f") if source == "player" else Color("00f0ff")
 	var fade := clampf(minf(t, duration - t) / 0.12, 0.0, 1.0)
+	var flicker := 0.85 + 0.15 * sin(t * 61.0)  # лампа фонаря дрожит
 	var n := Vector2(-dir.y, dir.x)
-	var near_w := width / 2.0 * 0.35
-	var far_w := width / 2.0
 	var tip := dir * length
-	draw_colored_polygon(
-		PackedVector2Array([n * near_w, tip + n * far_w, tip - n * far_w, -n * near_w]), Color(col, 0.22 * fade)
-	)
-	draw_line(n * near_w, tip + n * far_w, Color(col, 0.6 * fade), 3.0)
-	draw_line(-n * near_w, tip - n * far_w, Color(col, 0.6 * fade), 3.0)
-	draw_line(Vector2.ZERO, tip, Color(1, 1, 1, 0.45 * fade), 4.0)
+	for layer in [[1.7, 0.08], [1.0, 0.2], [0.45, 0.32]]:  # ореол, конус, сердцевина
+		var near_w: float = width / 2.0 * 0.35 * layer[0]
+		var far_w: float = width / 2.0 * layer[0]
+		draw_colored_polygon(
+			PackedVector2Array([n * near_w, tip + n * far_w, tip - n * far_w, -n * near_w]),
+			Color(col, layer[1] * fade * flicker)
+		)
+	draw_line(Vector2.ZERO, tip * 0.92, Color(1, 1, 1, 0.6 * fade * flicker), 5.0)
+	FxKit.glow(self, Vector2.ZERO, 34.0, Color(col, 0.7 * fade))
+	FxKit.glow(self, tip, width * 0.9, Color(col, 0.35 * fade * flicker))
+	for i in MOTES:  # пылинки летят вдоль луча
+		var along := fposmod(t * 170.0 + i * 37.0, length)
+		var side := sin(i * 2.3) * width * 0.35 * (along / length)
+		draw_circle(dir * along + n * side, 2.0, Color(1, 1, 1, 0.55 * fade))
