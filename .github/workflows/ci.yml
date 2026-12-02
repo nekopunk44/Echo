@@ -31,6 +31,8 @@ jobs:
         run: gdformat --check --line-length 120 .
       - name: Анализ
         run: gdlint .
+      - name: Скрипты Blender
+        run: python -m py_compile tools/blender/*.py
 
   smoke:
     name: Дымовой прогон
