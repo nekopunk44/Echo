@@ -1,5 +1,6 @@
 extends CharacterBody2D
-## Игрок: левый стик (плавающий, в любом месте экрана) или WASD/стрелки. Атакует сам.
+## Игрок: левый стик (плавающий, в любом месте экрана) или WASD/стрелки. Стартовое оружие бьёт, пока зажата
+## кнопка огня (или пробел), остальное оружие атакует само.
 ## Рисуется кадрами ходьбы из assets/player_walk.png (запасные варианты: одиночный спрайт, затем силуэт из art.gd).
 
 const Art := preload("res://art.gd")
@@ -33,6 +34,7 @@ var touch_index := -1
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var cds := {}  # перезарядки оружия
+var firing := false  # зажат огонь: стартовое оружие стреляет
 var main
 
 # анимация процедурной заглушки
@@ -58,8 +60,8 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		if main.hud.focus_button_hit(event.position):
-			return  # нажатие способности не должно начинать или отпускать виртуальный стик
+		if main.hud.button_hit(event.position):
+			return  # нажатие кнопки боя не должно начинать или отпускать виртуальный стик
 		if event.pressed and touch_index == -1:
 			touch_index = event.index
 			touching = true
@@ -105,6 +107,7 @@ func _physics_process(delta: float) -> void:
 	aim_hold = maxf(0.0, aim_hold - delta)
 	flash_t = maxf(0.0, flash_t - delta)
 
+	firing = main.hud.fire_held() or Input.is_key_pressed(KEY_SPACE) or main.auto_fire
 	var aim: Vector2 = main.tick_weapons(self, "player", lo, cds, delta)
 	if aim != Vector2.ZERO:
 		facing_target = aim.angle()

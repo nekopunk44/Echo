@@ -31,11 +31,13 @@ const DebugKeysScript := preload("res://debug_keys.gd")
 const RewindScript := preload("res://rewind.gd")
 const RewindUiScript := preload("res://rewind_ui.gd")
 const HeroDeathScript := preload("res://hero_death_fx.gd")
+const SpawnerScript := preload("res://spawner.gd")
 const FocusScript := preload("res://focus.gd")
 
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
 const AD_REROLLS_PER_PICK := 1  # реклама добровольная, но барабан за роликами не должен крутиться без конца
-const ARENA := Vector2(720, 1280)
+const ARENA := BackdropScript.ARENA  # арена больше экрана, камера идёт за героем
+const VIEW := Vector2(720, 1280)  # кадр игры
 const GHOST_DMG := 0.6  # урон копии относительно игрока
 const CAMPAIGN_TAKES := 12
 const BOSS_EVERY := 3
@@ -59,6 +61,7 @@ var state := State.MENU
 var take := 1
 var take_time := 0.0
 var spawn_timer := 0.0
+var wave_timer := 0.0
 var rewind_timer := 0.0
 var bank_timer := 0.0
 var dead_time := 0.0
@@ -96,6 +99,7 @@ var focus  # focus.gd: активное замедление времени
 var hud
 var vhs
 var cam
+var spawner  # spawner.gd: где и какие враги появляются
 var backdrop
 var hit_fx
 var cassettes  # cassettes.gd: полка кассет и статистика по ним
@@ -103,6 +107,7 @@ var genre := 0
 var forced_genre := -1
 var boss_spawned := false
 var boss_defeated := false
+var auto_fire := false  # огонь без кнопки: для дымового прогона и снимков, в игре выключен
 
 
 func _ready() -> void:
@@ -112,6 +117,8 @@ func _ready() -> void:
 	add_child(backdrop)
 	cam = JuiceScript.new()
 	add_child(cam)
+	spawner = SpawnerScript.new()
+	spawner.main = self
 	hit_fx = HitFxScript.new()
 	add_child(hit_fx)
 	vhs = VhsScript.new()
@@ -141,8 +148,8 @@ func _ready() -> void:
 	rewind.main = self
 	rewind.ui = rewind_ui
 	rewind_ui.rewind_requested.connect(rewind.request_rewind)
-	rewind_ui.eject_requested.connect(rewind.request_eject)
-	hud.menu_requested.connect(_on_menu_requested)
+	rewind_ui.restart_requested.connect(rewind.request_restart)
+	rewind_ui.menu_requested.connect(rewind.request_menu)
 	var progress := ConfigFile.new()
 	if progress.load(progress_path) == OK:
 		endless_unlocked = bool(progress.get_value("progress", "endless_unlocked", false))
@@ -161,8 +168,9 @@ func is_banking() -> bool:
 	return state == State.BANKING
 
 
+## Опыт до следующего уровня: растёт быстрее, чем раньше, — к середине кампании уровень стоит заметного боя.
 func xp_need(l: int) -> int:
-	return roundi(8.0 + 6.0 * l + 0.35 * l * l)
+	return roundi(12.0 + 9.0 * l + 0.9 * l * l)
 
 
 ## Урон копии относительно игрока: базовые 60% плюс «Эхо-усилитель» из плёнок игрока.
@@ -216,6 +224,7 @@ func _start_run(mode: String = "campaign") -> void:
 	loadout = LoadoutScript.new()
 	loadout.set_hero(Recorder.hero)
 	loadout.add(UpgradesScript.start_weapon(Recorder.hero))  # стартовое оружие героя
+	hud.set_fire_icon(int(UpgradesScript.CATALOG[UpgradesScript.start_weapon(Recorder.hero)]["icon"]))
 	picks_no_weapon = 0
 	bonus_rerolls = int(loadout.trait_bonus.get("reroll", 0))
 	xp = 0
@@ -238,6 +247,7 @@ func _start_take() -> void:
 	player = PlayerScript.new()
 	player.position = ARENA / 2.0
 	add_child(player)
+	cam.follow(player, ARENA)
 	var first_ghost := maxi(0, Recorder.ghosts.size() - MAX_ACTIVE_GHOSTS)
 	for i in range(first_ghost, Recorder.ghosts.size()):
 		var d: Dictionary = Recorder.ghosts[i]
@@ -251,6 +261,7 @@ func _start_take() -> void:
 	Recorder.start_take(loadout.levels)
 	take_time = 0.0
 	spawn_timer = 1.0
+	wave_timer = SpawnerScript.WAVE_FIRST
 	boss_spawned = false
 	boss_defeated = false
 	act_index = int((take - 1) / BOSS_EVERY) % ACT_RULES.size()
@@ -259,14 +270,13 @@ func _start_take() -> void:
 	cassettes.on_take_started(genre)
 	backdrop.set_genre(genre)
 	var act := act_index + 1
-	var boss_tag := "  ·  БОСС" if _is_boss_take() else ""
+	var boss_tag := "  ·  БОСС" if is_boss_take() else ""
 	hud.genre_label.text = (
 		"КАССЕТА: %s  ·  ЭТАП %d/4%s\n%s" % [GENRES[genre]["name"], act, boss_tag, ACT_RULES[act_index]["name"]]
 	)
 	state = State.PLAY
 	hud.show_focus(true, false, 0.0, focus.cooldown_remaining())
 	hud.msg.text = ""
-	hud.hide_eject()
 	armor_charges = _armor_max()
 	invuln = 0.0
 	rerolls_left = 1
@@ -308,7 +318,7 @@ func _complete_take() -> void:
 	hud.msg.text = "REWIND"
 
 
-func _is_boss_take() -> bool:
+func is_boss_take() -> bool:
 	return take % BOSS_EVERY == 0
 
 
@@ -340,7 +350,7 @@ func restart_run() -> void:
 
 
 func spawn_boss() -> void:
-	_spawn_enemy(6)
+	spawner.spawn_enemy(6)
 
 
 func _on_campaign_requested(hero: String) -> void:
@@ -364,14 +374,20 @@ func _on_endless_continue_requested() -> void:
 func _on_menu_requested() -> void:
 	get_tree().paused = false
 	rewind.reset()
-	hud.hide_eject()
 	_clear_world()
 	if is_instance_valid(player):
 		player.queue_free()
 	Recorder.reset()
 	cam.reset()
 	state = State.MENU
+	focus.cancel()  # замедление и кнопки боя гаснут сразу, а не на следующем кадре
+	hud.show_focus(false, false, 0.0, focus.cooldown_remaining())
 	run_menu.show_menu(Recorder.hero, endless_unlocked)
+
+
+## Выход в главное меню с экрана смерти.
+func go_to_menu() -> void:
+	_on_menu_requested()
 
 
 func player_died() -> void:
@@ -405,13 +421,7 @@ func player_died() -> void:
 	vhs.pulse(1.0)
 	cam.shake(0.8)
 	cam.hitstop(0.12)
-	rewind.on_death()  # есть жетон: такт смерти и экран выбора; нет — сразу EJECT
-
-
-## Итоговый экран конца забега: тап или клавиша через 0.4 с — заново, Esc — в меню.
-func show_eject() -> void:
-	cassettes.sync_kills(genre, kills)
-	hud.show_eject(GENRES[genre]["name"], kills, level, take, rewinds_used)
+	rewind.on_death()  # такт смерти, потом экран выбора: вернуться, заново, в меню
 
 
 func _shockwave(center: Vector2, radius: float) -> void:
@@ -425,12 +435,24 @@ func _shockwave(center: Vector2, radius: float) -> void:
 # ---------- опыт и выбор плёнки ----------
 
 
+## Опыт в копилку. За раз — не больше одного уровня: пока выбор плёнки не сделан, опыт сверх порога
+## не копится, и пачка осколков (перемотка в конце дубля) не даёт три-четыре уровня подряд.
 func add_xp(v: int) -> void:
+	if _level_pending():
+		xp = mini(xp + v, xp_need(level) - 1)
+		return
 	xp += v
-	while xp >= xp_need(level):
-		xp -= xp_need(level)
+	if xp >= xp_need(level):
+		xp = mini(xp - xp_need(level), xp_need(level + 1) / 4)
 		level += 1
 		pending.append({"key": "%d_lv%d" % [run_seed, level], "title": "УРОВЕНЬ %d" % level})
+
+
+func _level_pending() -> bool:
+	for p in pending:
+		if str(p["key"]).contains("_lv"):
+			return true
+	return false
 
 
 func _open_picker() -> void:
@@ -534,9 +556,13 @@ func _physics_process(delta: float) -> void:
 				spawn_timer = maxf(
 					0.08, base_interval * float(ACT_RULES[act_index]["spawn"]) / (1.0 + 0.02 * (take - 1))
 				)
-				_spawn_enemy()
+				spawner.spawn_enemy()
+			wave_timer -= delta
+			if wave_timer <= 0.0:
+				wave_timer = SpawnerScript.WAVE_EVERY
+				spawner.spawn_wave()
 			if take_time >= ROUND_TIME:
-				if not _is_boss_take() or boss_defeated:
+				if not is_boss_take() or boss_defeated:
 					finish_take()
 				elif hud.msg.text.is_empty():
 					hud.msg.text = "ЦЕНЗОР НЕ ПОВЕРЖЕН\nЗАВЕРШИ ЭТОТ ДУБЛЬ, ЧТОБЫ ПЕРЕМАТАТЬ ПЛЁНКУ"
@@ -556,55 +582,6 @@ func _physics_process(delta: float) -> void:
 			pass
 
 
-func _spawn_enemy(force_kind: int = -1) -> void:
-	var e := EnemyScript.new()
-	var p := Vector2.ZERO
-	match randi() % 4:
-		0:
-			p = Vector2(randf_range(0, ARENA.x), -60)
-		1:
-			p = Vector2(randf_range(0, ARENA.x), ARENA.y + 60)
-		2:
-			p = Vector2(-60, randf_range(0, ARENA.y))
-		_:
-			p = Vector2(ARENA.x + 60, randf_range(0, ARENA.y))
-	var kinds: Array = GENRES[genre]["kinds"]
-	if force_kind >= 0:
-		e.kind = force_kind
-	elif _is_boss_take() and not boss_spawned:
-		e.kind = 6
-		boss_spawned = true
-	else:
-		e.kind = kinds[randi() % kinds.size()]
-	if e.kind == 6:
-		boss_spawned = true
-		vhs.pulse(0.6)
-		cam.shake(0.35)
-	e.position = p
-	var difficulty_mult := (1.0 + 0.06 * (take - 1)) * float(ACT_RULES[act_index]["health"])
-	e.hp = (2.0 + (take - 1)) * difficulty_mult
-	e.speed = (randf_range(90.0, 140.0) + take * 8.0) * float(ACT_RULES[act_index]["speed"])
-	match e.kind:
-		1:  # призрак: медленнее, но крепче
-			e.speed *= 0.8
-			e.hp += 1.0
-		2:  # дрон: быстрый и хрупкий
-			e.speed *= 1.3
-			e.hp = maxf(1.0, e.hp - 1.0)
-		4:  # наёмник: крепкий
-			e.speed *= 0.9
-			e.hp += 2.0
-		5:  # робот: медленный танк
-			e.speed *= 0.75
-			e.hp += 3.0
-		6:  # Цензор, босс
-			e.speed = 55.0
-			e.hp = (50.0 + 15.0 * (take - 1)) * difficulty_mult
-	e.target = player
-	e.main = self
-	add_child(e)
-
-
 # ---------- оружие ----------
 
 
@@ -617,6 +594,9 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 		if UpgradesScript.CATALOG[id]["kind"] != "weapon":
 			continue
 		cds[id] = float(cds.get(id, 0.0)) - delta
+		if source == "player" and not actor.firing and _manual_weapon(id):
+			cds[id] = maxf(cds[id], 0.0)  # первый выстрел — сразу, как только палец лёг на кнопку
+			continue
 		if cds[id] > 0.0:
 			continue
 		var prm: Dictionary = WeaponsScript.params(id, lo.level(id))
@@ -655,6 +635,13 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 		else:
 			cds[id] = 0.1  # целей нет — проверим чуть позже
 	return aim
+
+
+## Оружие, которое стреляет по кнопке огня: стартовое героя и монтажи, собранные из него. Копии стреляют сами.
+func _manual_weapon(id: String) -> bool:
+	var start := UpgradesScript.start_weapon(Recorder.hero)
+	var def: Dictionary = UpgradesScript.CATALOG[id]
+	return id == start or start in def.get("parts", [])
 
 
 ## Ближайшие живые враги: [[расстояние, враг], ...] по возрастанию.
@@ -933,11 +920,12 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, ARENA), Color("ff2e88"), false, 4.0)
 	if is_instance_valid(player) and player.touching:
-		draw_arc(player.stick_origin, 100.0, 0.0, TAU, 40, Color(1, 1, 1, 0.25), 3.0)
-		var knob: Vector2 = player.stick_origin + (player.stick_pos - player.stick_origin).limit_length(100.0)
-		draw_circle(knob, 34.0, Color(1, 1, 1, 0.35))
+		# Стик живёт в координатах экрана, а рисуется в мире, по которому едет камера.
+		var to_world := get_canvas_transform().affine_inverse()
+		var origin: Vector2 = to_world * player.stick_origin
+		draw_arc(origin, 100.0, 0.0, TAU, 40, Color(1, 1, 1, 0.25), 3.0)
+		draw_circle(origin + (player.stick_pos - player.stick_origin).limit_length(100.0), 34.0, Color(1, 1, 1, 0.35))
 	# «Резонанс»: связь между игроком и копией, пока они рядом
 	if is_instance_valid(player) and loadout != null and state == State.PLAY and loadout.bonus("resonance") > 0.0:
 		for g in get_tree().get_nodes_in_group("ghosts"):
@@ -948,8 +936,7 @@ func _draw() -> void:
 # ---------- ввод ----------
 
 
-## После смерти: тап или любая клавиша — заново, Esc или кнопка «В МЕНЮ» — в главное меню.
-## Пока идёт такт смерти с жетоном, ввод игнорируется целиком: иначе тап перезапустил бы забег в обход экрана выбора.
+## F — «Фокус» на ПК. Всё остальное после смерти принимает экран выбора (rewind_ui.gd).
 func _input(event: InputEvent) -> void:
 	if (
 		state == State.PLAY
@@ -960,15 +947,3 @@ func _input(event: InputEvent) -> void:
 	):
 		focus.activate()
 		get_viewport().set_input_as_handled()
-		return
-	if state != State.DEAD or rewind.beat or not event.is_pressed() or event.is_echo():
-		return
-	if (event is InputEventScreenTouch or event is InputEventMouseButton) and hud.eject_menu_hit(event.position):
-		return  # кнопку меню нажмёт интерфейс
-	if event is InputEventKey and event.keycode == KEY_ESCAPE:
-		_on_menu_requested()
-	elif (
-		dead_time >= 0.4
-		and (event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch)
-	):
-		_start_run(run_mode)

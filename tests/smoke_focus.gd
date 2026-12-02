@@ -15,16 +15,14 @@ func run() -> void:
 	t._expect(t.main.state == t.main.State.PLAY, "фокус: забег не начался")
 	await t.get_tree().process_frame
 
-	var button: Button = t.main.hud.focus_button
+	var button: Control = t.main.hud.focus_button
 	t._expect(button.visible, "фокус: кнопка не показана в игре")
 	t._expect(button.size.x >= 88.0 and button.size.y >= 88.0, "фокус: кнопка меньше 88 px")
-	t._expect(t.main.hud.focus_button_icon.texture != null, "фокус: на кнопке нет иконки")
-	t._expect(t.main.hud.focus_bubble.visible, "фокус: облачко готовности не показано")
-	t._expect(t.main.hud._focus_bubble_tween.is_running(), "фокус: облачко готовности не анимируется")
+	t._expect(button.mode == button.Mode.READY, "фокус: кнопка не показывает готовность")
 	_expect_touch_does_not_move_player(button)
+	await _check_fire(t.main.hud.fire_button)
 	button.pressed.emit()
 	t._expect(focus.active, "фокус: нажатие кнопки не включило способность")
-	t._expect(not t.main.hud.focus_bubble.visible, "фокус: облачко готовности не скрылось после активации")
 	t._expect(is_equal_approx(t.main.cam.focus_scale, focus.SCALE), "фокус: время не замедлилось")
 	t.main.cam._process(1.0 / 60.0)
 	t._expect(is_equal_approx(Engine.time_scale, focus.SCALE), "фокус: шкала времени не применила замедление")
@@ -65,7 +63,35 @@ func run() -> void:
 	focus.reset()
 
 
-func _expect_touch_does_not_move_player(button: Button) -> void:
+## Кнопка огня: крупная, касание не берёт стик, пока палец на ней — герой стреляет, отпустил — перестал.
+func _check_fire(fire: Control) -> void:
+	t._expect(fire.visible and fire.size.x >= 88.0, "огонь: кнопки нет или она меньше 88 px")
+	_expect_touch_does_not_move_player(fire)
+	var auto: bool = t.main.auto_fire
+	t.main.auto_fire = false
+	await _physics_tick()
+	t._expect(not t.main.player.firing, "огонь: герой стреляет без кнопки")
+	var touch := InputEventScreenTouch.new()
+	touch.index = 1  # левый палец мог держать стик: огонь — вторым пальцем
+	touch.position = fire.get_global_rect().get_center()
+	touch.pressed = true
+	fire._input(touch)
+	await _physics_tick()
+	t._expect(t.main.player.firing, "огонь: герой не стреляет, пока кнопка зажата")
+	touch.pressed = false
+	fire._input(touch)
+	await _physics_tick()
+	t._expect(not t.main.player.firing, "огонь: стрельба не прекратилась, когда палец отпустил кнопку")
+	t.main.auto_fire = auto
+
+
+## Сигнал physics_frame приходит до _physics_process узлов: герой пересчитает огонь только к следующему.
+func _physics_tick() -> void:
+	await t.get_tree().physics_frame
+	await t.get_tree().physics_frame
+
+
+func _expect_touch_does_not_move_player(button: Control) -> void:
 	var touch := InputEventScreenTouch.new()
 	touch.index = 0
 	touch.position = button.get_global_rect().get_center()

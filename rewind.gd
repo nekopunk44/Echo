@@ -1,6 +1,6 @@
 extends RefCounted
-## REWIND при смерти: жетоны, такт смерти, экран выбора и сам откат на 5 секунд.
-## Без жетона откат можно получить за рекламу (Ads), один раз за забег.
+## Смерть героя: жетоны, такт смерти (замедление и наезд камеры), экран выбора и сам откат на 5 секунд.
+## На экране три выбора: вернуться (за жетон, а без жетона — за рекламу, один раз за забег), заново, в меню.
 ## Состояние забега (rewind_tokens, rewinds_used, State.LAST_CHANCE) лежит в main.gd, здесь только правила.
 ## Откат — одна функция apply(): она не списывает жетон, поэтому её же сможет вызвать награда за рекламу.
 
@@ -17,6 +17,8 @@ const REWIND_TOKENS_START := 1  # жетонов на старте забега
 const REWIND_TOKENS_MAX := 2  # максимум на руках; лимита за весь забег нет
 const BOSS_PUSH_FACTOR := 0.4  # Цензор отлетает слабее, как в _shockwave
 const DEATH_BEAT := 0.5  # такт смерти (игровое время): столько играют взрыв и срыв VHS, потом панель
+const DEATH_SLOWMO := 0.45  # мир на такте смерти идёт медленнее: смерть видно, а не проскакивает за кадр
+const DEATH_ZOOM := 1.3  # камера наезжает на героя
 const FLASH_SECONDS := 0.8  # время надписи «◀◀ REWIND» после отката
 const VHS_FLASH_SECONDS := 0.3  # строки перемотки VHS: короче, иначе героя не разглядеть, а ему надо сразу бежать
 # Документ §6: «лимит 1–2 перемотки за забег». Жетоны (стартовый и за Цензоров) идут сверх; реклама — страховка
@@ -25,9 +27,9 @@ const AD_REWINDS_PER_RUN := 1
 
 var main
 var ui  # rewind_ui.gd
-var beat := false  # идёт такт смерти: ввод игнорируется, потом откроется панель
+var beat := false  # идёт такт смерти: ввод игнорируется, потом откроется экран выбора
 var ad_used := 0  # откатов за рекламу в этом забеге
-var ad_waiting := false  # идёт ролик: панель ждёт, ни REWIND, ни EJECT не нажать
+var ad_waiting := false  # идёт ролик: экран ждёт, ничего не нажать
 
 
 ## Новый забег: лимит рекламы обнуляется. Победа и «Продолжить» его не обнуляют — это тот же забег.
@@ -53,15 +55,20 @@ func cut_ticks() -> int:
 	return mini(Recorder.current.size(), roundi(REWIND_SECONDS * Engine.physics_ticks_per_second))
 
 
-## Вызывается из player_died() после общего такта смерти. Жетон с земли засчитывается раньше проверки
-## «есть ли жетон»: иначе можно погибнуть без жетона, убив босса за две секунды до смерти.
+## Вызывается из player_died(). Жетон с земли засчитывается сразу: иначе можно погибнуть без жетона,
+## убив босса за две секунды до смерти. Дальше такт смерти: мир замедляется, камера наезжает на героя.
 func on_death() -> void:
 	collect_ground_tokens()
-	beat = main.rewind_tokens > 0 or can_rewind_for_ad()
-	if beat:
-		main.hud.msg.text = ""  # надпись EJECT появится, только если игрок откажется от отката
-	else:
-		main.show_eject()
+	beat = true
+	main.hud.msg.text = ""
+	main.focus.cancel()  # иначе конец «Фокуса» вернул бы обычную скорость посреди такта смерти
+	main.cam.focus_scale = DEATH_SLOWMO
+	main.cam.zoom_to(DEATH_ZOOM)
+
+
+## Вернуться можно: есть жетон или можно показать ролик.
+func can_revive() -> bool:
+	return main.rewind_tokens > 0 or can_rewind_for_ad()
 
 
 ## Конец такта смерти: мир замирает целиком, открывается экран выбора.
@@ -71,12 +78,11 @@ func open_panel() -> void:
 	main.cam.reset()  # на паузе время идёт обычным ходом: хитстоп и тряска смерти не застывают
 	main.player.reset_input()  # отпускание пальца придёт на паузе, и стик залип бы до следующего касания
 	main.get_tree().paused = true
-	var cut_seconds := float(cut_ticks()) / Engine.physics_ticks_per_second
-	ui.open(main.take, main.kills, main.level, main.rewind_tokens, REWIND_TOKENS_MAX, cut_seconds, REWIND_INVULN)
-	ui.set_ad_mode(main.rewind_tokens <= 0)
+	var origin: Vector2 = main.player.get_global_transform_with_canvas().origin
+	ui.open(main.rewind_tokens, can_revive(), main.rewind_tokens <= 0, origin)
 
 
-## Выбор REWIND на панели: жетон списывается здесь, в момент выбора, а не при открытии экрана.
+## Выбор «вернуться»: жетон списывается здесь, в момент выбора, а не при открытии экрана.
 ## Жетона нет — запускается ролик, а откат будет, только если его досмотрели.
 func request_rewind() -> void:
 	if main.state != main.State.LAST_CHANCE or ui.is_locked() or ad_waiting:
@@ -90,7 +96,7 @@ func request_rewind() -> void:
 		Ads.show_rewarded(Ads.PLACEMENT_REWIND, _on_ad_done)
 
 
-## Ролик закрыт. Не досмотрен — панель остаётся, можно попробовать ещё раз или выбрать EJECT.
+## Ролик закрыт. Не досмотрен — экран остаётся, можно попробовать ещё раз или выбрать другое.
 func _on_ad_done(rewarded: bool) -> void:
 	ad_waiting = false
 	ui.set_ad_waiting(false)
@@ -103,15 +109,26 @@ func _on_ad_done(rewarded: bool) -> void:
 	apply()
 
 
-## Выбор EJECT: жетон остаётся, дальше обычный экран конца забега.
-func request_eject() -> void:
+## «Заново»: новый забег тем же героем и в том же режиме.
+func request_restart() -> void:
+	if _leave():
+		main.restart_run()
+
+
+## «В меню»: забег закончен, главное меню.
+func request_menu() -> void:
+	if _leave():
+		main.go_to_menu()
+
+
+## Уйти с экрана смерти: убийства этого дубля записываются на кассету, экран закрывается, пауза снимается.
+func _leave() -> bool:
 	if main.state != main.State.LAST_CHANCE or ui.is_locked() or ad_waiting:
-		return
+		return false
+	main.cassettes.sync_kills(main.genre, main.kills)
 	ui.close()
 	main.get_tree().paused = false
-	main.state = main.State.DEAD
-	main.dead_time = 0.0
-	main.show_eject()
+	return true
 
 
 ## Сам откат, без списания жетона: его зовут и жетон, и досмотренная реклама.
@@ -124,6 +141,7 @@ func apply() -> void:
 	ui.close()
 	tree.paused = false
 	main.cam.reset()
+	main.cam.zoom_to(1.0)
 	var new_n := Recorder.rewind(cut)
 	var pos: Vector2 = main.ARENA / 2.0  # при new_n == 0 герой встаёт в центр, как в начале дубля
 	if new_n > 0:

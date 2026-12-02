@@ -2,14 +2,12 @@ extends Node
 ## Снимки экрана для проверки внешнего вида. Нужен настоящий рендер, поэтому без --headless:
 ## godot --path . --resolution 720x1280 res://tests/shots.tscn -- <папка для PNG>
 ## Снимает меню (проекционную, комнату каждого героя, смену героя и экран победы),
-## бой с цифрами урона и «Фокусом», выбор плёнки
+## бой с цифрами урона, «Фокусом» и зажатым огнём, выбор плёнки
 ## (и переброс за рекламу, учебный ролик), всплеск VHS,
-## перемотку между дублями, арену каждого жанра, экран REWIND после смерти (до и после конца блокировки,
-## без жетона — за рекламу), кадр после отката, экран EJECT, анимацию смерти героя и жетон на земле.
-## Те же экраны есть в варианте для телефона (без подсказок про клавиши): подсказки зависят от Art.is_phone().
+## перемотку между дублями, арену каждого жанра, экран смерти (в середине показа и готовый, без жетона —
+## за рекламу и с погашенным «вернуться»), кадр после отката, анимацию смерти героя и жетон на земле.
 
 const MainScene := preload("res://main.tscn")
-const Art := preload("res://art.gd")
 const RewindScript := preload("res://rewind.gd")
 const HeroDeathScript := preload("res://hero_death_fx.gd")
 
@@ -25,6 +23,7 @@ func _ready() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://shots_progress.cfg"))
 	main = MainScene.instantiate()
 	main.progress_path = "user://shots_progress.cfg"
+	main.auto_fire = true
 	add_child(main)
 	_run.call_deferred()
 
@@ -81,6 +80,10 @@ func _run() -> void:
 	await _wait(0.2)
 	await _shot("02d_focus")
 	main.focus.cancel()
+	main.hud.fire_button.held = true
+	await _wait(0.2)
+	await _shot("02e_fire_held")
+	main.hud.fire_button.release()
 	await get_tree().process_frame
 	await _play(0.3)
 	await _shot("02b_hits")
@@ -135,8 +138,8 @@ func _last_chance_shots() -> void:
 	main.player_died()
 	while main.state != main.State.LAST_CHANCE:
 		await get_tree().process_frame
-	await _wait(0.3)
-	await _shot("07a_last_chance_locked")
+	await _wait(0.25)
+	await _shot("07a_death_reveal")
 	while main.rewind_ui.is_locked():  # блокировка идёт по игровому времени, а оно отстаёт от настенного на снимках
 		await get_tree().process_frame
 	await _wait(0.3)
@@ -153,12 +156,13 @@ func _last_chance_shots() -> void:
 	await _shot("08c_after_rewind_plain")
 	await _wait(0.6)
 	main.invuln = 0.0
-	main.player_died()  # жетонов больше нет: сразу EJECT с числом перемоток
-	await _wait(0.6)
-	await _shot("09_eject")
+	main.player_died()  # жетонов больше нет, реклама выключена: «вернуться» погашено
+	while not main.rewind_ui.is_open() or main.rewind_ui.is_locked():
+		await get_tree().process_frame
+	await _wait(0.2)
+	await _shot("09_death_no_revive")
 	await _death_fx_shots()
 	await _ad_panel_shots()
-	await _phone_shots()
 	main.restart_run()
 	await _play(2.0)
 	main.spawn_boss()
@@ -222,29 +226,8 @@ func _ad_panel_shots() -> void:
 	Ads._fake.skip()  # закрыт без награды: панель говорит, что можно ещё раз
 	await _wait(0.3)
 	await _shot("07d_last_chance_ad_declined")
-	main.rewind_ui.eject_requested.emit()
+	main.rewind_ui.restart_requested.emit()
 	Ads.enabled = false
-
-
-## Экраны смерти в варианте для телефона: нет подсказок про клавиши панели и про Esc на экране EJECT.
-func _phone_shots() -> void:
-	main.hud.phone = true
-	main.rewind_ui.phone = true
-	main.restart_run()
-	await _play(4.0)
-	main.invuln = 0.0
-	main.player_died()
-	while not main.rewind_ui.is_open():
-		await get_tree().process_frame
-	while main.rewind_ui.is_locked():
-		await get_tree().process_frame
-	await _wait(0.3)
-	await _shot("07b_last_chance_phone")
-	main.rewind_ui.eject_requested.emit()
-	await _wait(0.3)
-	await _shot("09b_eject_phone")
-	main.hud.phone = Art.is_phone()
-	main.rewind_ui.phone = Art.is_phone()
 
 
 ## Играет seconds секунд: выбор плёнки закрывается сразу, игрок неуязвим.

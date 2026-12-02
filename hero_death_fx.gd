@@ -46,6 +46,9 @@ var _strip_phase: PackedByteArray  # сдвиг мерцания полосы: �
 
 func _ready() -> void:
 	add_to_group("fx")  # _clear_world() уберёт узел при новом забеге
+	# Такт смерти считается в физике, анимация — в кадрах: экран смерти может поставить паузу на долю секунды
+	# раньше конца анимации, и она застыла бы на нём. Доигрывает и на паузе.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	# Генерируем данные полос один раз: в _draw() только читаем.
 	_strip_shifts.resize(STRIPS)
 	_strip_phase.resize(STRIPS)

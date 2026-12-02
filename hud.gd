@@ -2,14 +2,14 @@ extends CanvasLayer
 ## HUD записи: REC-таймер с номером дубля, кассета и этап, уровень с полоской опыта,
 ## жетоны перемотки, сборка внизу экрана, крупные сообщения по центру и итоговый экран EJECT.
 
-signal menu_requested  # кнопка «В МЕНЮ» на экране EJECT
 signal focus_requested
 
 const UpgradesScript := preload("res://upgrades.gd")
 const Art := preload("res://art.gd")
 const UpgradeIconAtlas := preload("res://assets/upgrade_icons.svg")
 const TokenTexture := preload("res://assets/pickup_rewind_token.png")
-const FocusIcon := preload("res://assets/focus_icon.svg")
+const FireButtonScript := preload("res://fire_button.gd")
+const FocusButtonScript := preload("res://focus_button.gd")
 
 const MAX_LOADOUT_ICONS := 11
 const XP_WIDTH := 660.0
@@ -18,8 +18,8 @@ const TOKEN_SLOT_SIZE := 44.0
 const TOKEN_FULL := Color(1, 1, 1, 1)
 const TOKEN_EMPTY := Color(1, 1, 1, 0.22)
 const FLASH_Y := 216.0  # «◀◀ REWIND» под строкой жетонов: на герое надпись закрывала бы его в самый нужный момент
-const EJECT_DIM := Color(0.05, 0.02, 0.10, 0.72)  # затемнение под итогами, чтобы текст читался на любой арене
-const EJECT_TITLE_Y := 430.0
+const FIRE_CENTER := Vector2(604, 1048)  # огонь под большим пальцем правой руки
+const FOCUS_CENTER := Vector2(446, 1108)  # «Фокус» левее и ниже: не нажать вместо огня
 
 var rec_dot: ColorRect
 var rec_label: Label
@@ -30,24 +30,11 @@ var loadout_row: HBoxContainer
 var msg: Label
 var token_slots: Array = []  # иконки жетонов перемотки под полоской опыта
 var rewind_flash: Label  # «◀◀ REWIND» после отката; в шрифте OSD, потому что у Exo 2 нет стрелок ◀
-var eject_root: Control  # итоговый экран EJECT: заголовок и строки итогов, ниже — подсказки
-var eject_title: Label
-var eject_tape: Label
-var eject_stats: Label
-var eject_rewinds: Label
-var eject_hint: Label
-var eject_menu_button: Button  # выход в меню: на телефоне другого пути нет (Esc только на ПК)
-var phone := Art.is_phone()  # на телефоне нет клавиш: подсказки про них скрыты (снимки подменяют значение)
-var focus_button: Button
-var focus_button_icon: TextureRect
-var focus_button_label: Label
-var focus_bubble: Control
-var focus_bubble_label: Label
-var _focus_bubble_tween: Tween
+var focus_button: Control  # focus_button.gd
+var fire_button: Control  # fire_button.gd
 var _loadout_signature := ""
 var _flash_tween: Tween
 var _slot_tween: Tween
-var _hint_tween: Tween
 
 
 func _ready() -> void:
@@ -114,7 +101,6 @@ func _ready() -> void:
 	_build_token_slots()
 	_build_focus_button()
 	_build_rewind_flash()
-	_build_eject()
 
 
 func _build_token_slots() -> void:
@@ -134,135 +120,39 @@ func _build_token_slots() -> void:
 
 
 func _build_focus_button() -> void:
-	focus_button = Button.new()
-	focus_button.position = Vector2(540, 1018)
-	focus_button.size = Vector2(150, 136)
-	focus_button.focus_mode = Control.FOCUS_NONE
+	fire_button = FireButtonScript.new()
+	fire_button.visible = false
+	add_child(fire_button)
+	fire_button.position = FIRE_CENTER - fire_button.size / 2.0
+	focus_button = FocusButtonScript.new()
 	focus_button.visible = false
-	focus_button.add_theme_font_override("font", Art.BOLD_FONT)
-	focus_button.add_theme_font_size_override("font_size", 20)
-	focus_button.add_theme_color_override("font_color", Art.WHITE)
-	focus_button.add_theme_color_override("font_disabled_color", Color("8b7ba8"))
-	focus_button_icon = TextureRect.new()
-	focus_button_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	focus_button_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	focus_button_icon.position = Vector2(55, 8)
-	focus_button_icon.size = Vector2(40, 40)
-	focus_button_icon.texture = FocusIcon
-	focus_button_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_button.add_child(focus_button_icon)
-	focus_button_label = Label.new()
-	focus_button_label.position = Vector2(4, 52)
-	focus_button_label.size = Vector2(142, 72)
-	focus_button_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	focus_button_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	focus_button_label.add_theme_font_override("font", Art.BOLD_FONT)
-	focus_button_label.add_theme_font_size_override("font_size", 18)
-	focus_button_label.add_theme_color_override("font_color", Art.WHITE)
-	focus_button_label.add_theme_color_override("font_disabled_color", Color("8b7ba8"))
-	focus_button_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_button.add_child(focus_button_label)
-	_build_focus_bubble()
-	var ready_style := _focus_style(Color("1f0f3a"), Art.CYAN)
-	var active_style := _focus_style(Color("3d1d75"), Art.YELLOW)
-	var disabled_style := _focus_style(Color("140a26"), Color("6b4fa8"))
-	for state_name in ["normal", "hover", "pressed"]:
-		focus_button.add_theme_stylebox_override(state_name, ready_style)
-	focus_button.add_theme_stylebox_override("disabled", disabled_style)
-	focus_button.set_meta("ready_style", ready_style)
-	focus_button.set_meta("active_style", active_style)
 	focus_button.pressed.connect(func(): focus_requested.emit())
 	add_child(focus_button)
+	focus_button.position = FOCUS_CENTER - focus_button.size / 2.0
 
 
-## Показать способность только в бою и вывести её состояние на кнопку.
+## Кнопки боя видны только в бою; огонь отпускается, как только бой прервался (пауза, смерть, перемотка).
 func show_focus(in_play: bool, active: bool, seconds_left: float, cooldown_left: float) -> void:
 	focus_button.visible = in_play
+	fire_button.visible = in_play
 	if not in_play:
+		fire_button.release()
 		return
-	if active:
-		focus_button_label.text = "ФОКУС\n%.1f с" % seconds_left
-		focus_button_icon.modulate = Art.YELLOW
-		focus_button.disabled = false
-		focus_button.add_theme_stylebox_override("normal", focus_button.get_meta("active_style"))
-		focus_button.add_theme_stylebox_override("hover", focus_button.get_meta("active_style"))
-		focus_button.add_theme_stylebox_override("pressed", focus_button.get_meta("active_style"))
-	elif cooldown_left > 0.0:
-		focus_button_label.text = "ФОКУС\n%.0f с" % ceilf(cooldown_left)
-		focus_button_icon.modulate = Color("8b7ba8")
-		focus_button.disabled = true
-	else:
-		focus_button_label.text = "ФОКУС"
-		focus_button_icon.modulate = Art.CYAN
-		focus_button.disabled = false
-		var ready_style: StyleBox = focus_button.get_meta("ready_style")
-		focus_button.add_theme_stylebox_override("normal", ready_style)
-		focus_button.add_theme_stylebox_override("hover", ready_style)
-		focus_button.add_theme_stylebox_override("pressed", ready_style)
-	_set_focus_bubble_visible(in_play and not active and cooldown_left <= 0.0)
+	focus_button.set_state(active, seconds_left, cooldown_left)
 
 
-func focus_button_hit(pos: Vector2) -> bool:
-	return focus_button.visible and focus_button.get_global_rect().has_point(pos)
+## Касание пришлось на кнопку боя: стик его не берёт.
+func button_hit(pos: Vector2) -> bool:
+	return focus_button.hit(pos) or fire_button.hit(pos)
 
 
-func _focus_style(bg: Color, border: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg
-	style.border_color = border
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(14)
-	return style
+func fire_held() -> bool:
+	return fire_button.held
 
 
-func _build_focus_bubble() -> void:
-	focus_bubble = Control.new()
-	focus_bubble.position = Vector2(27, -28)
-	focus_bubble.size = Vector2(96, 44)
-	focus_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	focus_bubble.visible = false
-	var tail := Polygon2D.new()
-	tail.position = Vector2(39, 26)
-	tail.polygon = PackedVector2Array([Vector2(0, 0), Vector2(18, 0), Vector2(9, 14)])
-	tail.color = Art.YELLOW
-	focus_bubble.add_child(tail)
-	var panel := Panel.new()
-	panel.size = Vector2(96, 34)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", _focus_style(Art.YELLOW, Art.DARK))
-	focus_bubble.add_child(panel)
-	focus_bubble_label = Label.new()
-	focus_bubble_label.text = "ГОТОВ"
-	focus_bubble_label.position = Vector2(2, 1)
-	focus_bubble_label.size = Vector2(92, 32)
-	focus_bubble_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	focus_bubble_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	focus_bubble_label.add_theme_font_override("font", Art.BOLD_FONT)
-	focus_bubble_label.add_theme_font_size_override("font_size", 18)
-	focus_bubble_label.add_theme_color_override("font_color", Art.DARK)
-	focus_bubble_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(focus_bubble_label)
-	focus_button.add_child(focus_bubble)
-
-
-func _set_focus_bubble_visible(show: bool) -> void:
-	if focus_bubble.visible == show:
-		return
-	focus_bubble.visible = show
-	if _focus_bubble_tween != null:
-		_focus_bubble_tween.kill()
-		_focus_bubble_tween = null
-	if not show:
-		focus_bubble.position.y = -28.0
-		focus_bubble.modulate.a = 1.0
-		return
-	focus_bubble.position.y = -28.0
-	focus_bubble.modulate.a = 1.0
-	_focus_bubble_tween = create_tween().set_loops()
-	_focus_bubble_tween.tween_property(focus_bubble, "position:y", -32.0, 0.55).set_trans(Tween.TRANS_SINE)
-	_focus_bubble_tween.parallel().tween_property(focus_bubble, "modulate:a", 0.82, 0.55)
-	_focus_bubble_tween.tween_property(focus_bubble, "position:y", -28.0, 0.55).set_trans(Tween.TRANS_SINE)
-	_focus_bubble_tween.parallel().tween_property(focus_bubble, "modulate:a", 1.0, 0.55)
+## Иконка стартового оружия героя на кнопке огня.
+func set_fire_icon(icon_index: int) -> void:
+	fire_button.set_icon(icon_index)
 
 
 func _build_rewind_flash() -> void:
@@ -280,68 +170,6 @@ func _build_rewind_flash() -> void:
 	rewind_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rewind_flash.visible = false
 	add_child(rewind_flash)
-
-
-## Экран EJECT в духе экранного меню плеера: крупное слово, под ним итоги, внизу мигающая подсказка.
-## Тапы сквозь него идут в main._input, поэтому у всех узлов, кроме кнопки меню, mouse_filter = IGNORE;
-## касания кнопки main._input пропускает (eject_menu_hit), иначе тап по ней перезапустил бы забег.
-func _build_eject() -> void:
-	eject_root = Control.new()
-	eject_root.size = Vector2(720, 1280)
-	eject_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	eject_root.visible = false
-	add_child(eject_root)
-	var dim := ColorRect.new()
-	dim.color = EJECT_DIM
-	dim.size = Vector2(720, 1280)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	eject_root.add_child(dim)
-
-	eject_title = _eject_label("EJECT", EJECT_TITLE_Y, 96.0, 80, Art.PINK, Art.OSD_FONT)
-	eject_title.add_theme_color_override("font_outline_color", Art.DARK)
-	eject_title.add_theme_constant_override("outline_size", 12)
-	var rule := ColorRect.new()  # тонкая линия под словом: «окно» экранного меню
-	rule.color = Color(Art.PINK, 0.6)
-	rule.position = Vector2(80, EJECT_TITLE_Y + 116.0)
-	rule.size = Vector2(560, 3)
-	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	eject_root.add_child(rule)
-	eject_tape = _eject_label("", EJECT_TITLE_Y + 140.0, 44.0, 34, Art.WHITE)
-	eject_stats = _eject_label("", EJECT_TITLE_Y + 190.0, 40.0, 30, Art.WHITE)
-	eject_rewinds = _eject_label("", EJECT_TITLE_Y + 238.0, 40.0, 30, Art.CYAN)
-	eject_hint = _eject_label("", EJECT_TITLE_Y + 350.0, 40.0, 24, Art.YELLOW, Art.OSD_FONT)
-	eject_menu_button = Button.new()
-	eject_menu_button.position = Vector2(210, EJECT_TITLE_Y + 430.0)
-	eject_menu_button.size = Vector2(300, 88)
-	eject_menu_button.focus_mode = Control.FOCUS_NONE
-	eject_menu_button.add_theme_font_override("font", Art.BOLD_FONT)
-	eject_menu_button.add_theme_font_size_override("font_size", 26)
-	eject_menu_button.add_theme_color_override("font_color", Color("b69cff"))
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("1f0f3a")
-	style.border_color = Color("b69cff")
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(14)
-	for state_name in ["normal", "hover", "pressed"]:
-		eject_menu_button.add_theme_stylebox_override(state_name, style)
-	eject_menu_button.pressed.connect(func(): menu_requested.emit())
-	eject_root.add_child(eject_menu_button)
-
-
-func _eject_label(text: String, y: float, height: float, font_size: int, color: Color, font: Font = null) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.position = Vector2(0, y)
-	l.size = Vector2(720, height)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if font != null:
-		l.add_theme_font_override("font", font)
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	eject_root.add_child(l)
-	return l
 
 
 ## Верхняя строка: время дубля и его номер. Красная точка мигает, пока идёт запись.
@@ -393,35 +221,6 @@ func show_rewind_flash(seconds: float) -> void:
 	_flash_tween.tween_callback(rewind_flash.hide)
 
 
-## Итоговый экран конца забега. Тап или клавиша — заново; кнопка (или Esc на ПК) — в меню.
-func show_eject(cassette: String, kills: int, level: int, take: int, rewinds: int) -> void:
-	msg.text = ""  # «ЦЕНЗОР НЕ ПОВЕРЖЕН» не должен просвечивать из-под итогов
-	eject_tape.text = "кассета: %s" % cassette
-	eject_stats.text = "убито %d  ·  уровень %d  ·  дубль %d" % [kills, level, take]
-	eject_rewinds.text = "перемоток: %d" % rewinds
-	eject_hint.text = "ТАП — ЗАНОВО" if phone else "ТАП / КЛАВИША — ЗАНОВО"
-	eject_menu_button.text = "В МЕНЮ" if phone else "В МЕНЮ · ESC"
-	eject_root.visible = true
-	if _hint_tween != null:
-		_hint_tween.kill()
-	eject_hint.modulate.a = 1.0
-	_hint_tween = create_tween().set_loops()  # мигание «PRESS PLAY»: экран ждёт касания
-	_hint_tween.tween_property(eject_hint, "modulate:a", 0.25, 0.5)
-	_hint_tween.tween_property(eject_hint, "modulate:a", 1.0, 0.5)
-
-
-## Касание пришлось на кнопку меню: main._input его пропускает, чтобы кнопка успела нажаться.
-func eject_menu_hit(pos: Vector2) -> bool:
-	return eject_root.visible and eject_menu_button.get_global_rect().has_point(pos)
-
-
-func hide_eject() -> void:
-	if _hint_tween != null:
-		_hint_tween.kill()
-	eject_root.visible = false
-
-
-## Новый забег: иконки сборки перестроятся при следующем обновлении.
 func reset_loadout() -> void:
 	_loadout_signature = ""
 

@@ -1,6 +1,7 @@
 extends Node
 ## Дымовой прогон для CI: играет за каждого героя несколько дублей на ускоренном времени,
-## собирает все четыре «Монтажа», проверяет смерть, REWIND с жетонами, выход в меню, финал кампании и бесконечный режим.
+## собирает все четыре «Монтажа», проверяет смерть и экран смерти (вернуться, заново, в меню), откат с жетонами
+## и за рекламу, финал кампании и бесконечный режим. Бот держит огонь всё время (main.auto_fire).
 ## Запуск: godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
 ## Ошибки скрипта Godot только печатает, поэтому CI дополнительно ищет их в логе.
 
@@ -19,6 +20,8 @@ const MONTAGES := 4
 const STEP := 1.0 / 60.0
 const MAX_FRAMES := 250000
 const PROGRESS_PATH := "user://smoke_progress.cfg"
+const SHOW_FRAMES := 75  # показ экрана смерти (rewind_ui.SHOW_TIME) в кадрах, с запасом
+const BEAT_FRAMES := 150  # такт смерти в замедлении с хитстопом укладывается в ~80 кадров
 
 var main
 var frames := 0
@@ -31,6 +34,7 @@ func _ready() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_PATH))
 	main = MainScene.instantiate()
 	main.progress_path = PROGRESS_PATH
+	main.auto_fire = true
 	add_child(main)
 	_run.call_deferred()
 
@@ -61,7 +65,6 @@ func _run() -> void:
 	await _check_panel_taps()
 	await _check_ad_rewind()
 	await _check_ad_rewind_declined()
-	await _check_eject_menu_tap()
 	await _check_victory()
 	await cassette_checks.shelf()
 	var focus_checks = FocusChecks.new(self)
@@ -197,29 +200,29 @@ func _check_hit_fx() -> void:
 	)
 
 
-## Смерть без жетонов идёт по-старому: сразу EJECT, тап или клавиша через 0.4 с — заново, Esc — в меню.
+## Смерть без жетонов и без рекламы: экран смерти всё равно открывается, «вернуться» погашено;
+## Enter — заново (с одним жетоном), Esc — в меню.
 func _check_death() -> void:
 	main.run_menu.campaign_requested.emit("guard")
 	await _frames(30)
 	main.rewind_tokens = 0
-	_kill_player()
-	_expect(main.state == main.State.DEAD, "игрок не погиб")
-	_expect(_eject_shown(), "без жетонов нет экрана EJECT")
-	_check_eject_layout()
-	await _frames(60)  # хитстоп смерти + 0.4 с защиты от случайного тапа
+	await _to_panel()
+	_expect(main.rewind_ui.rewind_button.disabled, "без жетонов и рекламы «вернуться» не погашено")
 	await _press(KEY_SPACE)
-	_expect(main.state == main.State.PLAY and main.take == 1, "после смерти забег не начался заново")
-	_expect(not main.hud.eject_root.visible, "экран EJECT остался после нового забега")
+	_expect(main.state == main.State.LAST_CHANCE, "без жетона пробел вернул героя")
+	await _press(KEY_ENTER)
+	_expect(main.state == main.State.PLAY and main.take == 1, "«заново» с клавиатуры не начал забег")
+	_expect(not get_tree().paused and not main.rewind_ui.is_open(), "экран смерти остался после нового забега")
 	_expect(main.rewind_tokens == 1, "новый забег начался с %d жетонами вместо одного" % main.rewind_tokens)
 	await _frames(30)
 	main.rewind_tokens = 0
-	_kill_player()
+	await _to_panel()
 	await _press(KEY_ESCAPE)
-	_expect(main.state == main.State.MENU, "Esc после смерти не вернул в меню")
+	_expect(main.state == main.State.MENU and not get_tree().paused, "Esc на экране смерти не вернул в меню")
 
 
-## Анимация смерти «плёнку зажевало»: в группе fx появляется узел с HeroDeathFxScript,
-## через 0.7 с он исчезает, герой при этом невидим.
+## Анимация смерти «плёнку зажевало»: в группе fx появляется узел с HeroDeathFxScript, мир замедляется,
+## камера наезжает; к открытию экрана смерти узел исчезает, герой при этом невидим.
 func _check_death_fx() -> void:
 	main.run_menu.campaign_requested.emit("clerk")
 	await _frames(30)
@@ -235,16 +238,18 @@ func _check_death_fx() -> void:
 			break
 	_expect(has_dfx, "death_fx: узел hero_death_fx не появился в группе fx")
 	_expect(not main.player.visible, "death_fx: герой виден сразу после смерти")
-	# Ждём 0.7 с игрового времени (42 кадра при 60 fps): DEATH_BEAT=0.5, запас для queue_free()
-	await _frames(42)
+	_expect(main.cam.focus_scale < 1.0, "death_fx: на такте смерти мир не замедлился")
+	await _frames(BEAT_FRAMES)
 	var still_alive := false
 	for n in get_tree().get_nodes_in_group("fx"):
 		if n.get_script() == HeroDeathFxScript:
 			still_alive = true
 			break
-	_expect(not still_alive, "death_fx: узел hero_death_fx не удалился через 0.7 с")
+	_expect(not still_alive, "death_fx: узел hero_death_fx не удалился к концу такта")
 	_expect(not main.player.visible, "death_fx: герой стал видимым раньше отката")
-	# Возвращаемся в меню, как делает _check_death() — не ломаем следующие проверки
+	_expect(main.cam.zoom.x > 1.05, "death_fx: камера не наехала на героя")
+	_expect(Engine.time_scale == 1.0, "death_fx: на экране смерти время не вернулось к обычному")
+	await _frames(SHOW_FRAMES)
 	await _press(KEY_ESCAPE)
 	_expect(main.state == main.State.MENU, "death_fx: Esc не вернул в меню после проверки")
 
@@ -273,24 +278,24 @@ func _check_rewind() -> void:
 	main.pending.append({"key": "smoke_pending", "title": "ТЕСТ"})  # выбор, набранный перед смертью
 	_kill_player()
 	_expect(main.state == main.State.DEAD, "с жетоном смерть не открыла такт")
-	_expect(not main.hud.eject_root.visible, "в такте смерти уже есть экран EJECT")
 	await _press(KEY_ESCAPE)  # в такте ввод игнорируется целиком: Esc не должен вести в меню
 	_expect(main.state == main.State.DEAD, "ввод в такте смерти сработал, state=%d" % main.state)
-	await _frames(60)
+	await _until_panel()
 	_expect(main.state == main.State.LAST_CHANCE and get_tree().paused, "после такта нет экрана выбора")
 	_expect(Engine.time_scale == 1.0 and main.rewind_tokens == 2, "экран выбора: темп или жетоны")
 	_expect(main.pending.size() == 1 and main.state != main.State.PICK, "выбор плёнки открылся поверх экрана")
 	var ghost_idx := _ghost_idx()
 
 	# Защита от случайного нажатия: пока идёт блокировка, ничего не срабатывает.
-	_expect(main.rewind_ui.is_locked(), "панель не заблокирована сразу после открытия")
+	_expect(main.rewind_ui.is_locked(), "экран смерти принимает нажатия, пока идёт показ")
 	main.rewind_ui.rewind_requested.emit()
-	main.rewind_ui.eject_requested.emit()
+	main.rewind_ui.restart_requested.emit()
+	main.rewind_ui.menu_requested.emit()
 	await _press(KEY_SPACE)
 	await _press(KEY_ESCAPE)
 	_expect(main.state == main.State.LAST_CHANCE and main.rewind_tokens == 2, "блокировка пропустила нажатие")
 	_expect(main.rewinds_used == 0, "блокировка пропустила откат")
-	await _frames(60)  # блокировка снята; копии на паузе стоят
+	await _frames(SHOW_FRAMES)  # показ закончен; копии на паузе стоят
 	_expect(not main.rewind_ui.is_locked(), "блокировка не снялась")
 	_expect(_ghost_idx() == ghost_idx, "копии двигались, пока висит экран выбора")
 
@@ -315,7 +320,8 @@ func _check_rewind() -> void:
 	_expect(main.player.position == Recorder.current[-1], "герой не в точке отката")
 	_expect(main.player.visible and main.player.active, "герой скрыт или не слушается после отката")
 	_expect(absf(main.take_time - (t0 - 5.0)) < 0.02, "время дубля %f вместо %f" % [main.take_time, t0 - 5.0])
-	_expect(not main.hud.eject_root.visible, "после отката остался экран EJECT")
+	_expect(not main.rewind_ui.is_open(), "после отката остался экран смерти")
+	_expect(Engine.time_scale == 1.0, "после отката мир остался замедленным")
 	_expect(main.invuln >= main.rewind.REWIND_INVULN - 0.05, "после отката нет неуязвимости")
 	main.player_died()
 	_expect(main.state == main.State.PLAY, "неуязвимый герой погиб")
@@ -546,80 +552,70 @@ func _check_tokens() -> void:
 	_expect(_ground_tokens().size() == 1, "жетона для проверки смерти нет на земле")
 	_kill_player()
 	_expect(main.rewind_tokens == 1, "жетон с земли не засчитан в момент смерти")
-	await _frames(60)
+	await _until_panel()
 	_expect(main.state == main.State.LAST_CHANCE, "жетон с земли не открыл экран выбора")
 
 
-## Выходы с экрана выбора: EJECT, меню и перезапуск забега. Заодно — бесконечный режим даёт один жетон.
+## Выходы с экрана смерти: «заново» (с клавиатуры и сигналом) и «в меню»; жетон «заново» не тратит, режим
+## забега сохраняется. Заодно — бесконечный режим даёт один жетон.
 func _check_panel() -> void:
 	main.run_menu.endless_requested.emit("critic")
 	_expect(main.rewind_tokens == 1, "бесконечный режим начался с %d жетонами" % main.rewind_tokens)
 	await _frames(10)
-	_kill_player()
-	_expect(main.state == main.State.DEAD, "нет такта смерти")
-	await _frames(60)
-	_expect(main.state == main.State.LAST_CHANCE, "нет экрана выбора")
-	_expect(main.rewind_ui.keys_label.visible, "на ПК нет подсказки про клавиши панели")
-	await _frames(50)
-	await _press(KEY_ESCAPE)  # EJECT с клавиатуры; тот же Esc не должен сразу вести в меню
-	_expect(main.state == main.State.DEAD and not get_tree().paused, "EJECT не закончил забег")
-	_expect(_eject_shown(), "на экране EJECT нет строк")
-	_expect(main.rewind_tokens == 1, "EJECT потратил жетон")
-	await _frames(60)
-	await _press(KEY_SPACE)
-	_expect(main.state == main.State.PLAY and main.rewind_tokens == 1, "после EJECT забег не начался заново")
 	await _to_panel()
-	main._on_menu_requested()
+	_expect(not main.rewind_ui.is_ad_mode(), "с жетоном на руках «вернуться» предлагает ролик")
+	await _press(KEY_ENTER)
+	_expect(main.state == main.State.PLAY and main.run_mode == "endless", "«заново» сменило режим забега")
+	_expect(main.rewind_tokens == 1 and not get_tree().paused, "«заново» потратило жетон или не сняло паузу")
+	await _frames(5)
+	await _to_panel()
+	main.rewind_ui.menu_requested.emit()
 	_expect(main.state == main.State.MENU and not get_tree().paused, "выход в меню не снял паузу")
-	_expect(not main.rewind_ui.is_open(), "панель осталась после выхода в меню")
+	_expect(not main.rewind_ui.is_open(), "экран смерти остался после выхода в меню")
 	main.run_menu.campaign_requested.emit("critic")
 	await _frames(5)
 	await _to_panel()
-	main.restart_run()
+	main.rewind_ui.restart_requested.emit()
 	_expect(main.state == main.State.PLAY and not get_tree().paused, "перезапуск не снял паузу")
-	_expect(not main.rewind_ui.is_open(), "панель осталась после перезапуска")
+	_expect(not main.rewind_ui.is_open(), "экран смерти остался после перезапуска")
 
 
-## REWIND за рекламу: без жетона смерть открывает панель с плашкой «РЕКЛАМА»; досмотренный ролик даёт откат,
-## жетоны не тратятся, лимит — один раз за забег, дальше смерть сразу ведёт на EJECT. Без рекламы всё по-старому.
+## «Вернуться» за рекламу: без жетона на кнопке знак ролика; досмотренный ролик даёт откат, жетоны не тратятся,
+## лимит — один раз за забег, дальше «вернуться» погашено. Без рекламы без жетона «вернуться» тоже погашено.
 func _check_ad_rewind() -> void:
 	Ads.enabled = true
 	Ads.fake_seconds = 0.0  # награда сразу, без экрана ролика
 	main.run_menu.campaign_requested.emit("courier")
 	await _frames(30)
 	main.rewind_tokens = 0
-	_kill_player()
-	_expect(main.state == main.State.DEAD and not _eject_shown(), "реклама: без жетона нет такта смерти")
-	await _frames(60)
-	_expect(main.state == main.State.LAST_CHANCE, "реклама: экран выбора не открылся")
-	_expect(main.rewind_ui.is_ad_mode(), "реклама: на кнопке REWIND нет плашки «РЕКЛАМА»")
-	await _frames(50)
+	await _to_panel()
+	_expect(main.rewind_ui.is_ad_mode(), "реклама: на кнопке «вернуться» нет знака ролика")
+	_expect(not main.rewind_ui.rewind_button.disabled, "реклама: «вернуться» за ролик погашено")
 	main.rewind_ui.rewind_requested.emit()
 	_expect(main.state == main.State.PLAY and not get_tree().paused, "реклама: досмотренный ролик не дал отката")
 	_expect(main.rewind_tokens == 0, "реклама: появился жетон")
 	_expect(main.rewind.ad_used == 1 and main.rewinds_used == 1, "реклама: откат не засчитан")
 	await _frames(200)  # неуязвимость после отката
-	_kill_player()
-	_expect(main.state == main.State.DEAD and _eject_shown(), "реклама: второй откат за забег предложен")
+	await _to_panel()
+	_expect(main.rewind_ui.rewind_button.disabled, "реклама: второй откат за забег предложен")
 	main.restart_run()
 	_expect(main.rewind.ad_used == 0, "реклама: лимит не обнулился в новом забеге")
 	await _frames(30)
 	main.rewind_tokens = 1
 	await _to_panel()
-	_expect(not main.rewind_ui.is_ad_mode(), "реклама: плашка при жетоне на руках")
-	main.rewind_ui.eject_requested.emit()
+	_expect(not main.rewind_ui.is_ad_mode(), "реклама: знак ролика при жетоне на руках")
+	main.rewind_ui.restart_requested.emit()
 	Ads.enabled = false
-	main.restart_run()
 	await _frames(30)
 	main.rewind_tokens = 0
-	_kill_player()
-	_expect(_eject_shown(), "реклама выключена, а смерть без жетона не ведёт на EJECT")
+	await _to_panel()
+	_expect(main.rewind_ui.rewind_button.disabled, "реклама выключена, а «вернуться» без жетона доступно")
 	Ads.fake_seconds = Ads.FAKE_SECONDS
 	main._on_menu_requested()
 
 
-## Ролик закрыт раньше: отката нет, панель ждёт, пока идёт ролик, ни REWIND, ни EJECT не срабатывают;
-## вторая попытка, досмотренная до конца, даёт откат.
+## Ролик закрыт раньше: отката нет; пока идёт ролик, экран ничего не принимает; вторая попытка,
+## досмотренная до конца, даёт откат.
 func _check_ad_rewind_declined() -> void:
 	Ads.enabled = true
 	Ads.fake_seconds = 1.0
@@ -628,12 +624,12 @@ func _check_ad_rewind_declined() -> void:
 	main.rewind_tokens = 0
 	await _to_panel()
 	main.rewind_ui.rewind_requested.emit()
-	_expect(Ads.is_showing() and main.rewind_ui.is_locked(), "реклама: панель не ждёт ролик")
-	main.rewind_ui.eject_requested.emit()
-	_expect(main.state == main.State.LAST_CHANCE, "реклама: EJECT сработал во время ролика")
+	_expect(Ads.is_showing() and main.rewind_ui.is_locked(), "реклама: экран не ждёт ролик")
+	main.rewind_ui.menu_requested.emit()
+	_expect(main.state == main.State.LAST_CHANCE, "реклама: «в меню» сработало во время ролика")
 	Ads._fake.skip()
 	_expect(main.state == main.State.LAST_CHANCE and main.rewind.ad_used == 0, "реклама: закрытый ролик дал откат")
-	_expect("ЕЩЁ РАЗ" in main.rewind_ui.rewind_hint.text, "реклама: не сказано, что можно ещё раз")
+	_expect(not main.rewind_ui.rewind_button.disabled, "реклама: после закрытого ролика нельзя попробовать ещё раз")
 	main.rewind_ui.rewind_requested.emit()
 	await _frames(90)  # ролик 1 с идёт по delta на паузе
 	_expect(main.state == main.State.PLAY and main.rewind.ad_used == 1, "реклама: досмотренный ролик не дал отката")
@@ -642,51 +638,56 @@ func _check_ad_rewind_declined() -> void:
 	main._on_menu_requested()
 
 
-## Касания по настоящим кнопкам панели, как на телефоне (остальные проверки шлют сигналы в обход кнопок):
-## кнопки крупные, в такте смерти и во время блокировки тап ничего не делает, мимо кнопок — тоже,
-## а тап по EJECT не перезапускает забег сам.
+## Касания по настоящим кнопкам экрана смерти, как на телефоне (остальные проверки шлют сигналы в обход кнопок):
+## кнопки крупные, в такте смерти и во время показа тап ничего не делает, мимо кнопок — тоже;
+## «заново», «в меню» и «вернуться» работают от тапа.
 func _check_panel_taps() -> void:
 	main.run_menu.campaign_requested.emit("guard")
 	await _walk_until(400)
 	var n: int = Recorder.current.size()
 	_kill_player()
-	while main.dead_time < 0.42 and main.state == main.State.DEAD:  # конец такта: защита по времени (0.4 с) уже снята
+	while main.dead_time < 0.42 and main.state == main.State.DEAD:
 		await _step()
-	await _tap(Vector2(360.0, 1000.0))  # в такте тап не перезапускает забег
+	await _tap(Vector2(360.0, 1000.0))  # в такте тап ничего не делает
 	var in_beat: bool = main.state == main.State.DEAD or main.state == main.State.LAST_CHANCE
 	_expect(in_beat and Recorder.current.size() == n, "тап в такте смерти: state=%d" % main.state)
 	var guard := 0
-	while main.state != main.State.LAST_CHANCE and guard < 90:
+	while main.state != main.State.LAST_CHANCE and guard < BEAT_FRAMES:
 		await _step()
 		guard += 1
-	_expect(main.state == main.State.LAST_CHANCE, "экран выбора не открылся")
-	var rewind_button: Button = main.rewind_ui.rewind_button
-	var eject_button: Button = main.rewind_ui.eject_button
-	_expect(rewind_button.size.y >= 88.0 and eject_button.size.y >= 88.0, "кнопка панели ниже 88 px")
-	await _tap(rewind_button.get_global_rect().get_center())  # блокировка ещё идёт
-	await _tap(eject_button.get_global_rect().get_center())
-	_expect(main.state == main.State.LAST_CHANCE, "тап по кнопке во время блокировки сработал")
-	await _frames(50)
-	await _tap(Vector2(360.0, 1000.0))  # мимо кнопок
+	_expect(main.state == main.State.LAST_CHANCE, "экран смерти не открылся")
+	var ui = main.rewind_ui
+	for b in [ui.rewind_button, ui.restart_button, ui.menu_button]:
+		_expect(b.size.y >= 88.0, "кнопка экрана смерти ниже 88 px")
+	await _tap(_center(ui.rewind_button))  # показ ещё идёт
+	await _tap(_center(ui.restart_button))
+	_expect(main.state == main.State.LAST_CHANCE, "тап по кнопке во время показа сработал")
+	await _frames(SHOW_FRAMES)
+	await _tap(Vector2(360.0, 1120.0))  # мимо кнопок
 	await _tap(Vector2(60.0, 300.0))
 	_expect(main.state == main.State.LAST_CHANCE and main.rewind_tokens == 1, "тап мимо кнопок что-то сделал")
-	await _tap(eject_button.get_global_rect().get_center())
-	_expect(main.state == main.State.DEAD and not get_tree().paused, "тап по EJECT не закончил забег")
-	_expect(main.hud.eject_root.visible and main.rewind_tokens == 1, "после тапа по EJECT нет итогов или нет жетона")
-	await _frames(40)  # тап по EJECT сам забег не перезапускает
-	_expect(main.state == main.State.DEAD, "забег перезапустился сам после тапа по EJECT")
-	await _tap(Vector2(360.0, 1000.0))
-	_expect(main.state == main.State.PLAY and main.take == 1, "тап на экране EJECT не начал забег заново")
+	await _tap(_center(ui.restart_button))
+	_expect(main.state == main.State.PLAY and main.take == 1, "тап по «заново» не начал забег")
+	_expect(not get_tree().paused, "после «заново» осталась пауза")
+	await _frames(10)
+	await _to_panel()
+	await _tap(_center(ui.menu_button))
+	_expect(main.state == main.State.MENU and not get_tree().paused, "тап по «в меню» не вернул в меню")
+	main.run_menu.campaign_requested.emit("guard")
 	await _walk_until(400)
 	main.rewind_tokens = 1
 	await _to_panel()
 	n = Recorder.current.size()
-	await _tap(rewind_button.get_global_rect().get_center())
-	_expect(main.state == main.State.PLAY and not get_tree().paused, "тап по REWIND не вернул в игру")
-	_expect(main.rewind_tokens == 0 and main.rewinds_used == 1, "тап по REWIND: жетонов %d" % main.rewind_tokens)
+	await _tap(_center(ui.rewind_button))
+	_expect(main.state == main.State.PLAY and not get_tree().paused, "тап по «вернуться» не вернул в игру")
+	_expect(main.rewind_tokens == 0 and main.rewinds_used == 1, "тап по «вернуться»: жетонов %d" % main.rewind_tokens)
 	var tail := Recorder.current.size() - (n - 300)  # после отпускания пальца _tap() прокрутил пару кадров
-	_expect(tail >= 0 and tail <= 4, "тап по REWIND: запись %d вместо %d" % [Recorder.current.size(), n - 300])
-	_expect(not main.player.touching, "после тапа по REWIND виртуальный стик остался зажатым")
+	_expect(tail >= 0 and tail <= 4, "тап по «вернуться»: запись %d вместо %d" % [Recorder.current.size(), n - 300])
+	_expect(not main.player.touching, "после тапа по «вернуться» виртуальный стик остался зажатым")
+
+
+func _center(control: Control) -> Vector2:
+	return control.get_global_rect().get_center()
 
 
 ## Последний дубль кампании: Цензор повержен — победа, затем продолжение в бесконечном режиме.
@@ -744,16 +745,21 @@ func _next_take() -> void:
 		await _step()
 
 
-## Смерть героя и ожидание экрана выбора вместе с концом блокировки кнопок.
+## Смерть героя и ожидание экрана смерти вместе с концом его показа.
 func _to_panel() -> void:
 	_kill_player()
+	await _until_panel()
+	await _frames(SHOW_FRAMES)
+	_expect(not main.rewind_ui.is_locked(), "показ экрана смерти не закончился")
+
+
+## Ждёт конца такта смерти: экран смерти только что открылся, показ ещё идёт.
+func _until_panel() -> void:
 	var guard := 0
-	while main.state != main.State.LAST_CHANCE and guard < 90:
+	while main.state != main.State.LAST_CHANCE and guard < BEAT_FRAMES:
 		await _step()
 		guard += 1
-	_expect(main.state == main.State.LAST_CHANCE, "экран выбора не открылся за 90 кадров")
-	await _frames(50)  # блокировка кнопок 0.7 с = 42 тика
-	_expect(not main.rewind_ui.is_locked(), "блокировка кнопок не снялась")
+	_expect(main.state == main.State.LAST_CHANCE, "экран смерти не открылся за %d кадров" % BEAT_FRAMES)
 
 
 ## Появляется Цензор и сразу погибает: на земле остаются его осколки и, если есть место, жетон.
@@ -855,52 +861,6 @@ func _check_ghosts_after_rewind(new_n: int, count: int = 2) -> void:
 				lo.add(ev[1])
 		_expect(g.lo.levels == lo.levels, "сборка копии %s вместо %s" % [g.lo.levels, lo.levels])
 		_expect(g.cds.is_empty(), "перезарядки копии не сброшены")
-
-
-## Экран EJECT виден: слово EJECT и строка «перемоток» (раньше их искали в hud.msg.text).
-func _eject_shown() -> bool:
-	var hud = main.hud
-	return hud.eject_root.visible and "EJECT" in hud.eject_title.text and "перемоток" in hud.eject_rewinds.text
-
-
-## Каждая строка итогов влезает в экран целиком, даже на длинных числах; кнопка меню есть везде, Esc — только на ПК.
-func _check_eject_layout() -> void:
-	var hud = main.hud
-	hud.show_eject("КИБЕРПАНК", 99999, 99, 36, 99)
-	for l in [
-		hud.eject_title, hud.eject_tape, hud.eject_stats, hud.eject_rewinds, hud.eject_hint, hud.eject_menu_button
-	]:
-		var font: Font = l.get_theme_font("font")
-		var font_px: int = l.get_theme_font_size("font_size")
-		var width := font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x
-		_expect(width <= 640.0, "строка EJECT «%s» шире экрана: %d px" % [l.text, width])
-	_expect("ESC" in hud.eject_menu_button.text, "на ПК кнопка меню не подсказывает Esc")
-	hud.phone = true
-	main.show_eject()
-	_expect(hud.eject_menu_button.visible, "на телефоне нет кнопки меню на экране EJECT")
-	_expect(not "ESC" in hud.eject_menu_button.text, "на телефоне кнопка меню подсказывает Esc")
-	hud.phone = false
-	main.show_eject()
-
-
-## Телефон: с экрана EJECT в меню ведёт кнопка. Тап по ней не перезапускает забег, тап мимо — перезапускает.
-func _check_eject_menu_tap() -> void:
-	main.run_menu.campaign_requested.emit("clerk")
-	await _frames(30)
-	main.rewind_tokens = 0
-	_kill_player()
-	await _frames(60)
-	var button: Button = main.hud.eject_menu_button
-	await _tap(button.get_global_rect().get_center())
-	_expect(main.state == main.State.MENU, "тап по кнопке меню на EJECT не вернул в меню: %s" % main.state)
-	_expect(not main.hud.eject_root.visible, "экран EJECT остался в меню")
-	main.run_menu.campaign_requested.emit("clerk")
-	await _frames(30)
-	main.rewind_tokens = 0
-	_kill_player()
-	await _frames(60)
-	await _tap(Vector2(360, 300))
-	_expect(main.state == main.State.PLAY, "тап мимо кнопки меню не начал забег заново")
 
 
 func _kill_player() -> void:
