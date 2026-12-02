@@ -78,6 +78,7 @@ func open_panel() -> void:
 	main.cam.reset()  # на паузе время идёт обычным ходом: хитстоп и тряска смерти не застывают
 	main.player.reset_input()  # отпускание пальца придёт на паузе, и стик залип бы до следующего касания
 	main.get_tree().paused = true
+	Sound.play("burn")
 	var origin: Vector2 = main.player.get_global_transform_with_canvas().origin
 	ui.open(main.rewind_tokens, can_revive(), main.rewind_tokens <= 0, origin)
 
@@ -142,6 +143,7 @@ func apply() -> void:
 	tree.paused = false
 	main.cam.reset()
 	main.cam.zoom_to(1.0)
+	Sound.play("rewind")
 	var new_n := Recorder.rewind(cut)
 	var pos: Vector2 = main.ARENA / 2.0  # при new_n == 0 герой встаёт в центр, как в начале дубля
 	if new_n > 0:

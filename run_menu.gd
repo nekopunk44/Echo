@@ -123,6 +123,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	Sound.ambience(root.visible and title_page.visible)  # проектор гудит, пока видна проекционная
 	if not root.visible:
 		return
 	_time += delta
@@ -173,6 +174,7 @@ func _refresh_shelf_button() -> void:
 
 
 func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
+	Sound.music("menu")
 	root.visible = true
 	victory_visible = false
 	_set_title("ECHO", 112)
@@ -195,6 +197,7 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 
 
 func show_victory(kills: int, level: int) -> void:
+	Sound.music("menu")
 	root.visible = true
 	victory_visible = true
 	# Фильм закончился: снова проекционная, а на стене вместо логотипа — титры.
@@ -426,6 +429,7 @@ func _hero_card(hero: String) -> Button:
 	card.focus_mode = Control.FOCUS_NONE
 	card.tooltip_text = Upgrades.HERO_INFO[hero]["name"]
 	card.pressed.connect(_select_hero.bind(hero))
+	card.pressed.connect(Sound.play.bind("switch"))
 	# Режим растяжения — до размера: иначе размер упрётся в исходник спрайта и портрет вылезет из карточки.
 	var portrait := TextureRect.new()
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -451,6 +455,7 @@ func _glow_button(title_text: String, sub_text: String, pos: Vector2) -> Button:
 	button.position = pos
 	button.size = Vector2(520, 92)
 	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(Sound.play.bind("start"))
 	var style := _style(Art.PINK, Color("ff7ab8"), 2)
 	style.shadow_color = Color(Art.PINK, 0.45)
 	style.shadow_size = 18
@@ -513,6 +518,7 @@ func _button(text: String, pos: Vector2, size: Vector2, border: Color) -> Button
 	button.position = pos
 	button.size = size
 	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(Sound.play.bind("click"))
 	button.add_theme_font_override("font", Art.BOLD_FONT)
 	button.add_theme_font_size_override("font_size", 24)
 	button.add_theme_color_override("font_disabled_color", Color("6b5a8e"))

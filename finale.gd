@@ -85,6 +85,7 @@ func play(boss_pos: Vector2, hero: String, stats: Dictionary) -> void:
 	main.cam.zoom_to(ZOOM)
 	main.cam.focus_scale = SLOWMO
 	main.vhs.pulse(1.0)
+	Sound.play("explosion", 0.6)
 	_build_credits(hero, stats)
 	credits.visible = false
 	root.visible = true
@@ -116,6 +117,11 @@ func _process(delta: float) -> void:
 		_blasts(real)
 	elif before < STAMP_AT:
 		_freeze()
+	for cue in [[STAMP_AT + CLAP_AT, "clap"], [STAMP_AT + SLAM_AT, "stamp"]]:
+		if before < cue[0] and _t >= cue[0]:
+			Sound.play(cue[1])
+	if before < CREDITS_AT and _t >= CREDITS_AT:
+		Sound.music("menu")
 	if _t >= CREDITS_AT:
 		credits.visible = true
 		_roll(real)
@@ -130,6 +136,7 @@ func _blasts(real: float) -> void:
 	_blast_clock = BLAST_EVERY
 	var offset := Vector2(_rng.randf_range(-90, 90), _rng.randf_range(-120, 60))
 	main.spawn_burst(_boss_pos + offset, [Art.PINK, Art.YELLOW, Art.WHITE][_rng.randi() % 3])
+	Sound.play("explosion", _rng.randf_range(0.7, 1.1), -4.0)
 	main.cam.shake(0.35)
 	for e in main.get_tree().get_nodes_in_group("enemies"):
 		if not e.dead and _rng.randf() < 0.35:

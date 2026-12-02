@@ -1,6 +1,6 @@
 extends Camera2D
-## Камера и ход времени: слежение за героем по арене, тряска, хитстоп, замедление «Фокуса» и наезд при смерти.
-## Engine.time_scale меняется только здесь, чтобы эффекты не спорили друг с другом.
+## Камера и ход времени: слежение за героем по бесконечной карте, тряска, хитстоп, замедление «Фокуса»
+## и наезд при смерти. Engine.time_scale меняется только здесь, чтобы эффекты не спорили друг с другом.
 
 const MAX_SHAKE := 22.0  # смещение в px при trauma = 1
 const SHAKE_DECAY := 1.8  # trauma в секунду реального времени
@@ -12,7 +12,6 @@ const ZOOM_SPEED := 2.6
 var trauma := 0.0
 var focus_scale := 1.0  # скорость мира, которую просит «Фокус» или такт смерти
 var target: Node2D  # за кем идёт камера
-var bounds := VIEW  # размер арены: за её край камера не заглядывает
 var _hitstop_left := 0.0
 var _zoom_goal := 1.0
 
@@ -23,10 +22,9 @@ func _ready() -> void:
 	make_current()
 
 
-## Новый дубль: камера сразу над героем, без проезда через всю арену, и без наезда.
-func follow(node: Node2D, arena: Vector2) -> void:
+## Новый дубль: камера сразу над героем, без проезда через всю карту, и без наезда.
+func follow(node: Node2D) -> void:
 	target = node
-	bounds = arena
 	_zoom_goal = 1.0
 	zoom = Vector2.ONE
 	position = _goal()
@@ -60,6 +58,7 @@ func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_hitstop_left = maxf(0.0, _hitstop_left - real)
 	Engine.time_scale = focus_scale * (HITSTOP_SCALE if _hitstop_left > 0.0 else 1.0)
+	Sound.tape_speed = focus_scale  # музыка тянется вместе с миром, хитстоп её не дёргает
 	trauma = maxf(0.0, trauma - SHAKE_DECAY * real)
 	var k := trauma * trauma * MAX_SHAKE
 	offset = Vector2(randf_range(-k, k), randf_range(-k, k))
@@ -69,9 +68,6 @@ func _process(delta: float) -> void:
 		position = position.lerp(_goal(), 1.0 - exp(-real * FOLLOW))
 
 
-## Центр кадра над героем, но край кадра не выходит за стену арены.
+## Центр кадра над героем: у карты нет краёв, упираться не во что.
 func _goal() -> Vector2:
-	if not is_instance_valid(target):
-		return position
-	var half := VIEW / (2.0 * zoom.x)
-	return target.position.clamp(half, bounds - half)
+	return target.position if is_instance_valid(target) else position

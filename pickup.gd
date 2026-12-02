@@ -37,8 +37,10 @@ func collect() -> void:
 		return
 	collected = true
 	if is_token:
+		Sound.play("token")
 		main.rewind.grant_token()
 	else:
+		Sound.pickup()
 		main.add_xp(value)
 	queue_free()
 

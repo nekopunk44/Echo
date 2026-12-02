@@ -30,6 +30,8 @@
 | `focus.gd`, `juice.gd`, `assets/focus_icon.svg` | активный «Фокус» с таймерами реального времени и иконкой, общая шкала времени и хитстоп |
 | `upgrades.gd`, `weapons.gd`, `loadout.gd` | каталог оружия и плёнок (данные), параметры оружия по уровням, сборка игрока |
 | `hud.gd`, `levelup_ui.gd`, `run_menu.gd` | HUD (слой 2), экран выбора плёнки с карточками-кадрами (слой 10), меню и экран победы (слой 20) |
+| `hud_header.gd`, `hud_loadout.gd` | шапка боя без подписей (REC, дубли делениями, уровень и опыт), ячейки оружия и плёнок внизу |
+| `sound.gd`, `assets/audio/`, `tools/audio/make_sounds.py` | автозагрузка `Sound`: эффекты из пула голосов, музыка с плавной сменой, замедление вместе с миром; все звуки синтезирует скрипт |
 | `fire_button.gd`, `focus_button.gd` | круглые кнопки боя: огонь (держать) и «Фокус»; касания ловятся по номеру пальца |
 | `rewind.gd`, `rewind_ui.gd`, `hero_death_fx.gd` | смерть: такт с замедлением и наездом камеры, экран «вернуться / заново / в меню» (слой 10), откат и жетоны |
 | `finale.gd` | финал кампании: взрыв Цензора в замедлении, стоп-кадр «СНЯТО!», титры (слой 15) |
@@ -40,7 +42,7 @@
 | `menu_hero.gd`, `scanlines.gd` | крупный герой на экране выбора с помехой при смене, строки развёртки и виньетка поверх экранов интерфейса |
 | `vhs.gd`, `vhs.gdshader` | VHS-пост-эффект (слой 1, между ареной и HUD): `pulse()`, `slow`, `rewind_hold`, `flash_rewind()` |
 | `juice.gd` | Camera2D: идёт за героем по арене, тряска, хитстоп, наезд. **Единственное место, где меняется `Engine.time_scale`** |
-| `backdrop.gd` | пол арены под жанр (арена 3 на 3 экрана, `ARENA`), `z_index = -10` |
+| `backdrop.gd` | пол под жанр на бесконечной карте: квадраты вокруг камеры по сиду из координат, `z_index = -10` |
 | `art.gd` | палитра (`PINK`, `CYAN`, `YELLOW`, `DARK`, `WHITE`), шрифты (`OSD_FONT`, `BOLD_FONT`), процедурные силуэты |
 | `debug_keys.gd` | отладочные клавиши, только в отладочной сборке |
 | `tests/smoke.gd`, `tests/smoke_cassettes.gd`, `tests/smoke_focus.gd` | дымовой прогон для CI, включая полку кассет и активный Фокус |
@@ -71,7 +73,7 @@
 
 ```bash
 gdformat --check --line-length 120 . && gdlint .
-python -m py_compile tools/blender/*.py
+python -m py_compile tools/blender/*.py tools/audio/*.py
 "$G" --headless --path . --import
 "$G" --headless --fixed-fps 60 --path . res://tests/smoke.tscn   # в выводе: SMOKE OK, без SCRIPT ERROR
 "$G" --path . --resolution 720x1280 res://tests/shots.tscn -- <папка для PNG>   # для визуальных правок

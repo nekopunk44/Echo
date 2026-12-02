@@ -37,8 +37,21 @@ const FocusScript := preload("res://focus.gd")
 
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
 const AD_REROLLS_PER_PICK := 1  # реклама добровольная, но барабан за роликами не должен крутиться без конца
-const ARENA := BackdropScript.ARENA  # арена больше экрана, камера идёт за героем
+const ARENA := BackdropScript.ARENA  # стартовая область: герой появляется в её центре, карта бесконечна
 const VIEW := Vector2(720, 1280)  # кадр игры
+const SHOT_SOUNDS := {  # звук выстрела по оружию; монтажи звучат, как оружие, из которого собраны
+	"cassette": "shot_cassette",
+	"rewind": "shot_cassette",
+	"bat": "shot_bat",
+	"homerun": "shot_bat",
+	"remote": "shot_remote",
+	"stopframe": "shot_remote",
+	"flash": "shot_flash",
+	"flashlight": "shot_flashlight",
+	"popgun": "shot_popgun",
+	"pricetags": "shot_pricetags",
+	"clearance": "shot_pricetags",
+}
 const GHOST_DMG := 0.6  # урон копии относительно игрока
 const CAMPAIGN_TAKES := 12
 const BOSS_EVERY := 3
@@ -119,6 +132,7 @@ func _ready() -> void:
 	add_child(backdrop)
 	cam = JuiceScript.new()
 	add_child(cam)
+	backdrop.cam = cam
 	spawner = SpawnerScript.new()
 	spawner.main = self
 	hit_fx = HitFxScript.new()
@@ -254,7 +268,7 @@ func _start_take() -> void:
 	player = PlayerScript.new()
 	player.position = ARENA / 2.0
 	add_child(player)
-	cam.follow(player, ARENA)
+	cam.follow(player)
 	var first_ghost := maxi(0, Recorder.ghosts.size() - MAX_ACTIVE_GHOSTS)
 	for i in range(first_ghost, Recorder.ghosts.size()):
 		var d: Dictionary = Recorder.ghosts[i]
@@ -276,12 +290,11 @@ func _start_take() -> void:
 	genre = (run_genre + int((take - 1) / BOSS_EVERY)) % GENRES.size()
 	cassettes.on_take_started(genre)
 	backdrop.set_genre(genre)
-	var act := act_index + 1
-	var boss_tag := "  ·  БОСС" if is_boss_take() else ""
-	hud.genre_label.text = (
-		"КАССЕТА: %s  ·  ЭТАП %d/4%s\n%s" % [GENRES[genre]["name"], act, boss_tag, ACT_RULES[act_index]["name"]]
-	)
+	var cover: Dictionary = cassettes.COVERS[genre]
+	var rule: String = ACT_RULES[act_index]["name"]
+	hud.show_cassette(GENRES[genre]["name"], cover["color"], act_index + 1, is_boss_take(), rule)
 	state = State.PLAY
+	Sound.music("boss" if is_boss_take() else "battle")
 	hud.show_focus(true, false, 0.0, focus.cooldown_remaining())
 	hud.msg.text = ""
 	armor_charges = _armor_max()
@@ -302,6 +315,7 @@ func _clear_world() -> void:
 
 func finish_take() -> void:
 	state = State.BANKING
+	Sound.play("rewind")
 	bank_timer = 3.0
 	player.active = false
 	vhs.pulse(0.4)
@@ -405,6 +419,7 @@ func player_died() -> void:
 		return
 	if armor_charges > 0:  # бронежилет: отбрасываем врагов и даём секунду-другую неуязвимости
 		armor_charges -= 1
+		Sound.play("armor")
 		invuln = 1.5
 		_shockwave(player.position, 240.0)
 		spawn_burst(player.position, Color("00f0ff"))
@@ -414,6 +429,7 @@ func player_died() -> void:
 		return
 	state = State.DEAD
 	dead_time = 0.0
+	Sound.play("death")
 	player.active = false
 	spawn_burst(player.position, Color("f4f0ff"))
 	player.visible = false
@@ -455,6 +471,7 @@ func add_xp(v: int) -> void:
 	if xp >= xp_need(level):
 		xp = mini(xp - xp_need(level), xp_need(level + 1) / 4)
 		level += 1
+		Sound.play("level_up")
 		pending.append({"key": "%d_lv%d" % [run_seed, level], "title": "УРОВЕНЬ %d" % level})
 
 
@@ -490,6 +507,7 @@ func _roll_choices() -> void:
 
 
 func _on_picked(id: String) -> void:
+	Sound.play("pick")
 	_apply_pick(id)
 	picker.close()
 	get_tree().paused = false
@@ -637,6 +655,8 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 			"pricetags":
 				dir = _fire_pricetags(prm, actor, source, dmg, size, lo)
 		if dir != Vector2.ZERO:
+			if source == "player":  # копии стреляют молча: их выстрелы утонули бы в общем шуме
+				Sound.play(SHOT_SOUNDS.get(id, "shot_cassette"))
 			var cd: float = float(prm["cd"]) / (lo.mult("fire_rate") * _resonance_factor(actor, source))
 			if id == "flashlight":
 				cd = maxf(cd, float(prm["dur"]) + 0.15)  # луч не накладывается сам на себя
@@ -875,6 +895,7 @@ func explode_at(pos: Vector2, radius: float, dmg: float, source: String, col: Co
 			continue
 		if pos.distance_to(e.position) <= radius + e.hit_r * 0.5:
 			e.hit(dmg, source)
+	Sound.play("explosion", 1.25 if radius < 90.0 else 1.0, -5.0 if radius < 90.0 else 0.0)
 	var fx := PulseScript.new()
 	fx.position = pos
 	fx.radius = radius
@@ -923,6 +944,7 @@ func _process(_delta: float) -> void:
 	hud.show_focus(state == State.PLAY, focus.active, focus.remaining(), focus.cooldown_remaining())
 	hud.refresh_loadout(loadout, armor_charges)
 	vhs.rewind_hold = state == State.REWIND
+	Sound.muffled = state == State.PICK or state == State.LAST_CHANCE or get_tree().paused
 	if is_instance_valid(player):
 		var blink := invuln > 0.0 and fmod(invuln, 0.2) < 0.1
 		player.modulate = PlayerScript.INVULN_TINT if blink else Color.WHITE  # не прозрачность: героя видно всегда

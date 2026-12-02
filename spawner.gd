@@ -4,7 +4,7 @@ extends RefCounted
 
 const EnemyScript := preload("res://enemy.gd")
 
-const SPAWN_MARGIN := 60.0  # враги появляются сразу за краем кадра, а не у дальней стены арены
+const SPAWN_MARGIN := 60.0  # враги появляются сразу за краем кадра
 # Кольцо: раз в WAVE_EVERY секунд враги встают кругом вокруг героя и сходятся. Стоять на месте нельзя —
 # окружат; из кольца надо прорываться.
 const WAVE_FIRST := 7.0
@@ -25,11 +25,11 @@ func spawn_wave() -> void:
 	var kinds: Array = main.GENRES[main.genre]["kinds"]
 	for i in n:
 		var p: Vector2 = main.player.position + Vector2.from_angle(turn + i * TAU / n) * WAVE_RADIUS
-		p = p.clamp(-Vector2.ONE * SPAWN_MARGIN, main.ARENA + Vector2.ONE * SPAWN_MARGIN)
 		spawn_enemy(kinds[i % kinds.size()], p)
 		main.spawn_burst(p, Color(EnemyScript.BURST_COLOR[kinds[i % kinds.size()]], 0.8))
 	main.vhs.pulse(0.35)
 	main.cam.shake(0.25)
+	Sound.play("wave")
 
 
 func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> void:
@@ -45,6 +45,7 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> void:
 		e.kind = kinds[randi() % kinds.size()]
 	if e.kind == 6:
 		main.boss_spawned = true
+		Sound.play("boss")
 		main.vhs.pulse(0.6)
 		main.cam.shake(0.35)
 	e.position = p
@@ -72,8 +73,7 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> void:
 	main.add_child(e)
 
 
-## Точка за краем кадра: враг выходит из-за экрана, а не появляется у дальней стены арены.
-## За стену арены точка не уходит дальше отступа, поэтому у края арены враги приходят с открытых сторон.
+## Точка за краем кадра: враг выходит из-за экрана со случайной стороны.
 func _spawn_point() -> Vector2:
 	var view := Rect2(main.cam.position - main.VIEW / 2.0, main.VIEW).grow(SPAWN_MARGIN)
 	var p := Vector2.ZERO
@@ -86,4 +86,4 @@ func _spawn_point() -> Vector2:
 			p = Vector2(view.position.x, randf_range(view.position.y, view.end.y))
 		_:
 			p = Vector2(view.end.x, randf_range(view.position.y, view.end.y))
-	return p.clamp(-Vector2.ONE * SPAWN_MARGIN, main.ARENA + Vector2.ONE * SPAWN_MARGIN)
+	return p

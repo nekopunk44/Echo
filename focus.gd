@@ -25,6 +25,7 @@ func activate() -> bool:
 	if main.state != main.State.PLAY or active or cooldown_timer.time_left > 0.0:
 		return false
 	active = true
+	Sound.play("focus_on")
 	main.cam.focus_scale = SCALE
 	active_timer.start(DURATION)
 	cooldown_timer.start(COOLDOWN)
@@ -36,6 +37,7 @@ func activate() -> bool:
 func cancel() -> void:
 	if active:
 		active = false
+		Sound.play("focus_off")
 		active_timer.stop()
 		main.cam.focus_scale = 1.0
 		main.hud.show_focus(main.state == main.State.PLAY, false, 0.0, cooldown_remaining())

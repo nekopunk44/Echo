@@ -173,6 +173,7 @@ func hit(dmg: float, source: String) -> void:
 		last_hit[other] = -99.0
 	last_hit[source] = now
 	hit_flash = HIT_FLASH
+	Sound.play("hit")
 	if is_instance_valid(main) and main.hit_fx:
 		var spark_ofs := Vector2.from_angle(randf() * TAU) * randf_range(0.0, hit_r * 0.4)
 		main.hit_fx.add_spark(position + spark_ofs, is_sync)
@@ -186,6 +187,7 @@ func hit(dmg: float, source: String) -> void:
 	if hp <= 0.001:
 		_flush_number()
 		dead = true
+		Sound.play("explosion" if kind == 6 else "enemy_die", 0.7 if kind == 6 else 1.0)
 		main.kills += 1
 		main.spawn_shards(position, kind)
 		if mark_t > 0.0 and mark_boom_r > 0.0:

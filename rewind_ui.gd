@@ -192,6 +192,7 @@ func _apply_lock() -> void:
 
 func _on_choice(sig: Signal) -> void:
 	if not is_locked():
+		Sound.play("click")
 		sig.emit()
 
 

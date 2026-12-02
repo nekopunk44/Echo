@@ -210,9 +210,14 @@ func open(title: String, choice_ids: Array, loadout, rerolls_left: int) -> void:
 		card.rotation = -0.08 if i % 2 == 0 else 0.08
 		var flip := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		flip.tween_interval(0.08 + i * FLIP_STEP)
-		flip.tween_callback(func(): _flash[i] = 1.0)
+		flip.tween_callback(func(): _flip_sound(i))
 		flip.tween_property(card, "scale", Vector2.ONE, FLIP_TIME)
 		flip.parallel().tween_property(card, "rotation", 0.0, FLIP_TIME)
+
+
+func _flip_sound(i: int) -> void:
+	_flash[i] = 1.0
+	Sound.play("card", 1.0 + 0.08 * i)
 
 
 func set_choices(choice_ids: Array, loadout) -> void:
@@ -284,7 +289,7 @@ func _atlas(icon_index: int) -> AtlasTexture:
 func set_reroll_state(free_count: int, ad_available: bool) -> void:
 	reroll_for_ad = free_count <= 0 and ad_available
 	reroll_btn.visible = free_count > 0 or reroll_for_ad
-	reroll_btn.text = "ПЕРЕБРОС ЗА РЕКЛАМУ" if reroll_for_ad else "ПЕРЕБРОС · %d" % free_count
+	reroll_btn.text = "ПЕРЕБРОС ЗА РЕКЛАМУ" if reroll_for_ad else "ПЕРЕБРОС (%d)" % free_count
 	reroll_ad_icon.visible = reroll_for_ad
 	var style := reroll_ad_style if reroll_for_ad else reroll_free_style
 	for state in ["normal", "hover", "pressed"]:
@@ -294,6 +299,7 @@ func set_reroll_state(free_count: int, ad_available: bool) -> void:
 func _on_reroll_pressed() -> void:
 	if not reroll_btn.visible:
 		return
+	Sound.play("switch")
 	if reroll_for_ad:
 		ad_reroll_requested.emit()
 	else:

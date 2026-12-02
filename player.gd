@@ -90,8 +90,7 @@ func _physics_process(delta: float) -> void:
 
 	var lo = main.loadout
 	velocity = dir * SPEED * lo.mult("speed")
-	move_and_slide()
-	position = position.clamp(Vector2(20, 20), main.ARENA - Vector2(20, 20))
+	move_and_slide()  # карта бесконечная: границ нет
 
 	var ratio := clampf(velocity.length() / SPEED, 0.0, 1.0)
 	# кадры ходьбы: темп зависит от скорости, на остановке — кадр покоя

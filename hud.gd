@@ -10,8 +10,9 @@ const UpgradeIconAtlas := preload("res://assets/upgrade_icons.svg")
 const TokenTexture := preload("res://assets/pickup_rewind_token.png")
 const FireButtonScript := preload("res://fire_button.gd")
 const FocusButtonScript := preload("res://focus_button.gd")
+const HeaderScript := preload("res://hud_header.gd")
+const LoadoutScript := preload("res://hud_loadout.gd")
 
-const MAX_LOADOUT_ICONS := 11
 const XP_WIDTH := 660.0
 const TOKEN_SLOTS := preload("res://rewind.gd").REWIND_TOKENS_MAX  # слотов столько, сколько жетонов на руках
 const TOKEN_SLOT_SIZE := 44.0
@@ -21,12 +22,8 @@ const FLASH_Y := 216.0  # «◀◀ REWIND» под строкой жетонов
 const FIRE_CENTER := Vector2(604, 1048)  # огонь под большим пальцем правой руки
 const FOCUS_CENTER := Vector2(446, 1108)  # «Фокус» левее и ниже: не нажать вместо огня
 
-var rec_dot: ColorRect
-var rec_label: Label
-var genre_label: Label
-var level_label: Label
-var xp_fill: ColorRect
-var loadout_row: HBoxContainer
+var header: Control  # hud_header.gd: REC, дубли, кассета, уровень и опыт
+var loadout_row: Control  # hud_loadout.gd: ячейки оружия и плёнок
 var msg: Label
 var token_slots: Array = []  # иконки жетонов перемотки под полоской опыта
 var rewind_flash: Label  # «◀◀ REWIND» после отката; в шрифте OSD, потому что у Exo 2 нет стрелок ◀
@@ -39,53 +36,12 @@ var _slot_tween: Tween
 
 func _ready() -> void:
 	layer = 2  # над VHS-слоем: надписи плеера остаются чёткими
-	rec_dot = ColorRect.new()
-	rec_dot.color = Color("ff2e2e")
-	rec_dot.position = Vector2(30, 40)
-	rec_dot.size = Vector2(20, 20)
-	add_child(rec_dot)
+	header = HeaderScript.new()
+	add_child(header)
 
-	rec_label = Label.new()
-	rec_label.position = Vector2(62, 24)
-	rec_label.size = Vector2(640, 46)
-	rec_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	rec_label.add_theme_font_override("font", Art.OSD_FONT)
-	rec_label.add_theme_font_size_override("font_size", 24)
-	add_child(rec_label)
-
-	genre_label = Label.new()
-	genre_label.position = Vector2(30, 76)
-	genre_label.size = Vector2(520, 64)
-	genre_label.add_theme_font_size_override("font_size", 20)
-	genre_label.add_theme_color_override("font_color", Color("ff2e88"))
-	add_child(genre_label)
-
-	level_label = Label.new()
-	level_label.position = Vector2(560, 76)
-	level_label.size = Vector2(130, 40)
-	level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	level_label.add_theme_font_override("font", Art.OSD_FONT)
-	level_label.add_theme_font_size_override("font_size", 24)
-	level_label.add_theme_color_override("font_color", Color("00f0ff"))
-	add_child(level_label)
-
-	var xp_bg := ColorRect.new()
-	xp_bg.color = Color(1, 1, 1, 0.15)
-	xp_bg.position = Vector2(30, 142)
-	xp_bg.size = Vector2(XP_WIDTH, 14)
-	add_child(xp_bg)
-	xp_fill = ColorRect.new()
-	xp_fill.color = Color("00f0ff")
-	xp_fill.position = Vector2(30, 142)
-	xp_fill.size = Vector2(0, 14)
-	add_child(xp_fill)
-
-	loadout_row = HBoxContainer.new()
-	loadout_row.position = Vector2(30, 1170)
-	loadout_row.size = Vector2(XP_WIDTH, 82)
-	loadout_row.add_theme_constant_override("separation", 3)
-	loadout_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	loadout_row = LoadoutScript.new()
 	add_child(loadout_row)
+	loadout_row.position = Vector2(30, 1180)
 
 	msg = Label.new()
 	msg.position = Vector2(0, 460)
@@ -111,7 +67,7 @@ func _build_token_slots() -> void:
 		slot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		slot.size = Vector2(TOKEN_SLOT_SIZE, TOKEN_SLOT_SIZE)
 		slot.pivot_offset = slot.size / 2.0
-		slot.position = Vector2(30.0 + XP_WIDTH - (TOKEN_SLOTS - i) * (TOKEN_SLOT_SIZE + 8.0) + 8.0, 162)
+		slot.position = Vector2(30.0 + XP_WIDTH - (TOKEN_SLOTS - i) * (TOKEN_SLOT_SIZE + 8.0) + 8.0, 128)
 		slot.texture = TokenTexture
 		slot.modulate = TOKEN_EMPTY
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -174,15 +130,21 @@ func _build_rewind_flash() -> void:
 
 ## Верхняя строка: время дубля и его номер. Красная точка мигает, пока идёт запись.
 func show_take(take: int, take_time: float, total_takes: int, endless: bool, recording: bool) -> void:
-	var t := int(take_time)
-	var take_text := "ДУБЛЬ %02d ∞" % take if endless else "ДУБЛЬ %02d/%d" % [take, total_takes]
-	rec_label.text = "REC  %02d:%02d   %s" % [t / 60, t % 60, take_text]
-	rec_dot.visible = recording and fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5
+	header.take = take
+	header.total = total_takes
+	header.endless = endless
+	header.recording = recording
+	header.seconds = int(take_time)
 
 
 func show_level(level: int, xp: int, need: int) -> void:
-	level_label.text = "УР. %d" % level
-	xp_fill.size.x = XP_WIDTH * clampf(float(xp) / float(need), 0.0, 1.0)
+	header.level = level
+	header.xp_ratio = clampf(float(xp) / float(need), 0.0, 1.0)
+
+
+## Новый дубль: кассета жанра, этап, Цензор; правило этапа выезжает плашкой.
+func show_cassette(cassette: String, color: Color, act: int, boss: bool, rule: String) -> void:
+	header.show_cassette(cassette, color, act, boss, rule)
 
 
 ## Слоты жетонов перемотки: полные — жетон на руках, тусклые — пусто. Видны всё время, а не только после смерти.
@@ -237,44 +199,4 @@ func refresh_loadout(loadout, armor_charges: int) -> void:
 	if signature == _loadout_signature:
 		return
 	_loadout_signature = signature
-	for child in loadout_row.get_children():
-		child.queue_free()
-	for i in mini(ids.size(), MAX_LOADOUT_ICONS):
-		loadout_row.add_child(_loadout_card(ids[i], loadout.level(ids[i])))
-
-
-func _loadout_card(id: String, level: int) -> Control:
-	var def: Dictionary = UpgradesScript.CATALOG[id]
-	var icon_index := int(def.get("icon", 21))
-	var card := Control.new()
-	card.custom_minimum_size = Vector2(56, 68)
-	card.size = Vector2(56, 68)
-	var back := ColorRect.new()
-	back.position = Vector2(2, 2)
-	back.size = Vector2(52, 58)
-	back.color = Color(0.08, 0.04, 0.16, 0.82)
-	card.add_child(back)
-	# Режим растяжения задаётся до размера: иначе иконка растёт до исходных 128 px атласа.
-	var icon := TextureRect.new()
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.position = Vector2(6, 5)
-	icon.size = Vector2(44, 44)
-	var atlas_tex := AtlasTexture.new()
-	atlas_tex.atlas = UpgradeIconAtlas
-	atlas_tex.region = Rect2((icon_index % 6) * 128, int(icon_index / 6) * 128, 128, 128)
-	icon.texture = atlas_tex
-	icon.tooltip_text = "%s · ур. %d" % [def["name"], level]
-	card.add_child(icon)
-	var level_badge := Label.new()
-	level_badge.text = str(level)
-	level_badge.position = Vector2(34, 42)
-	level_badge.size = Vector2(20, 20)
-	level_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	level_badge.add_theme_font_override("font", Art.OSD_FONT)
-	level_badge.add_theme_font_size_override("font_size", 16)
-	level_badge.add_theme_color_override("font_color", Art.YELLOW)
-	level_badge.add_theme_color_override("font_outline_color", Art.DARK)
-	level_badge.add_theme_constant_override("outline_size", 6)
-	card.add_child(level_badge)
-	return card
+	loadout_row.set_loadout(loadout)
