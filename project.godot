@@ -10,6 +10,7 @@ config/features=PackedStringArray("4.3")
 
 Recorder="*res://recorder.gd"
 Ads="*res://ads.gd"
+Sound="*res://sound.gd"
 
 [display]
 
