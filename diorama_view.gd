@@ -25,6 +25,9 @@ var _spinners: Array = []  # [узел, исходный basis, ось, скор
 var _swingers: Array = []  # [узел, исходный basis, амплитуда, фаза]
 var _neon: Array = []  # [материал, исходная яркость]
 var _blink: Array = []  # [материал, исходная яркость]
+# Замены экранов и стекла живут дольше модели: если освободить их вместе с ней, рендер ещё успевает
+# обратиться к ним у движущихся деталей (оружие качается) и роняет в лог ошибку о пустом материале.
+var _overrides := {}
 var _flicker_clock := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -120,9 +123,9 @@ func _prepare_surfaces(mesh_node: MeshInstance3D, seen: Dictionary) -> void:
 			continue
 		var tag := material.resource_name
 		if tag.begins_with("Screen") or tag.begins_with("Glass"):
-			if not seen.has(material):
-				seen[material] = _screen_material(material) if tag.begins_with("Screen") else _glass(material)
-			mesh_node.set_surface_override_material(i, seen[material])
+			if not _overrides.has(material):
+				_overrides[material] = _screen_material(material) if tag.begins_with("Screen") else _glass(material)
+			mesh_node.set_surface_override_material(i, _overrides[material])
 		elif (tag.begins_with("Neon") or tag.begins_with("Blink")) and not seen.has(material):
 			seen[material] = material
 			# Материал общий с ресурсом модели и мог остаться «просевшим» с прошлого показа: исходная яркость
