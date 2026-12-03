@@ -164,6 +164,12 @@ func _roll(real: float) -> void:
 	credits.position.y = 1280.0 - _scroll
 
 
+## Пропустить финал сразу к экрану победы («Назад» на телефоне).
+func skip() -> void:
+	if _playing:
+		_finish()
+
+
 func _finish() -> void:
 	stop()
 	finished.emit()

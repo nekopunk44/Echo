@@ -49,7 +49,7 @@ const PICKUP_COMBO := 0.6  # с: осколки подряд звучат всё
 const AMBIENCE_DB := -20.0
 
 var tape_speed := 1.0  # скорость «плёнки»: музыка и шум проектора тянутся вместе с миром
-var muffled := false  # пауза, выбор плёнки, экран смерти: музыка глохнет
+var muffled := false  # заглушить и без паузы; на паузе дерева (выбор плёнки, смерть, пауза) глохнет само
 var track := ""
 var counts := {}  # сколько раз прозвучал каждый эффект: дымовой прогон проверяет, что звук вообще идёт
 var _streams := {}
@@ -172,7 +172,7 @@ func _process(delta: float) -> void:
 	for m in _music:
 		m.pitch_scale = lerpf(m.pitch_scale, clampf(tape_speed, 0.3, 1.5), k)
 	_ambience.pitch_scale = _music[_current].pitch_scale
-	var target := MUFFLED_HZ if muffled else OPEN_HZ
+	var target := MUFFLED_HZ if muffled or get_tree().paused else OPEN_HZ
 	# Частота среза меняется по логарифму: на слух это ровное «заглушение», а не скачок в конце.
 	_lowpass.cutoff_hz = exp(lerpf(log(_lowpass.cutoff_hz), log(target), k))
 

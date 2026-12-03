@@ -25,12 +25,17 @@ func _ready() -> void:
 	main.progress_path = "user://shots_progress.cfg"
 	main.auto_fire = true
 	add_child(main)
+	main.pause_ui.autopause = false  # окно снимков теряет фокус, если на ПК переключиться в другое окно
 	_run.call_deferred()
 
 
 func _run() -> void:
 	await _wait(0.5)
 	await _shot("01_menu")
+	main.run_menu.settings_button.pressed.emit()
+	await _wait(0.8)  # строки выезжают по очереди
+	await _shot("15_settings")
+	main.pause_ui.settings_ui.close()
 	# Выбор героя: комната каждого героя и кадр посреди VHS-помехи при смене.
 	main.run_menu.open_select(false)
 	await _wait(0.3)
@@ -80,6 +85,13 @@ func _run() -> void:
 	await _wait(0.2)
 	await _shot("02d_focus")
 	main.focus.cancel()
+	main.pause_ui.open()
+	await _wait(0.5)
+	await _shot("16_pause")
+	main.pause_ui.exit_button.pressed.emit()
+	await _wait(0.1)
+	await _shot("16b_pause_exit_confirm")
+	main.pause_ui.resume()
 	main.hud.fire_button.held = true
 	await _wait(0.2)
 	await _shot("02e_fire_held")

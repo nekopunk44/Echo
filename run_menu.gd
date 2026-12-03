@@ -7,6 +7,7 @@ signal campaign_requested(hero: String)
 signal endless_requested(hero: String)
 signal endless_continue_requested
 signal menu_requested
+signal settings_requested  # шестерёнка на стартовой сцене: экран настроек живёт в pause_ui.gd, общий с паузой
 
 const Upgrades := preload("res://upgrades.gd")
 const Art := preload("res://art.gd")
@@ -93,6 +94,7 @@ var counter_label: Label
 var campaign_button: Button
 var endless_button: Button
 var menu_button: Button
+var settings_button: Button  # шестерёнка на стартовой сцене
 var selected_hero := "clerk"
 var victory_visible := false
 var _card_styles: Array = []  # [обычная, выбранная]
@@ -267,6 +269,16 @@ func _build_title_page() -> void:
 	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 1136), Vector2(520, 76), Art.PINK)
 	menu_button.pressed.connect(func(): menu_requested.emit())
 	title_page.add_child(menu_button)
+	settings_button = _button("", Vector2(608, 24), Vector2(88, 88), PANEL_BORDER)
+	settings_button.tooltip_text = "Настройки"
+	var gear := Control.new()
+	gear.position = Vector2(16, 16)
+	gear.size = Vector2(56, 56)
+	gear.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gear.draw.connect(_draw_gear.bind(gear))
+	settings_button.add_child(gear)
+	settings_button.pressed.connect(func(): settings_requested.emit())
+	title_page.add_child(settings_button)
 
 
 func _build_select_page() -> void:
@@ -301,6 +313,22 @@ func _build_select_page() -> void:
 	endless_button = _button("БЕСКОНЕЧНЫЙ РЕЖИМ", Vector2(100, 1136), Vector2(520, 72), LILAC)
 	endless_button.pressed.connect(_on_endless_pressed)
 	select_page.add_child(endless_button)
+
+
+## Шестерёнка: зубцы по кругу и отверстие; в шрифтах игры такого значка нет.
+func _draw_gear(gear: Control) -> void:
+	var c := gear.size / 2.0
+	for i in 8:
+		gear.draw_set_transform(c, i * TAU / 8.0, Vector2.ONE)
+		gear.draw_rect(Rect2(-5, -25, 10, 12), Art.WHITE)
+	gear.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	gear.draw_circle(c, 16.0, Art.WHITE)
+	gear.draw_circle(c, 7.0, PANEL)
+
+
+## Со страницы выбора героя на стартовую сцену («Назад» на телефоне и стрелка в углу).
+func back_to_title() -> void:
+	_back_to_title()
 
 
 func _back_to_title() -> void:

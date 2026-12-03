@@ -33,6 +33,7 @@ const RewindUiScript := preload("res://rewind_ui.gd")
 const HeroDeathScript := preload("res://hero_death_fx.gd")
 const SpawnerScript := preload("res://spawner.gd")
 const FinaleScript := preload("res://finale.gd")
+const PauseScript := preload("res://pause_ui.gd")
 const FocusScript := preload("res://focus.gd")
 
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
@@ -115,6 +116,7 @@ var vhs
 var cam
 var spawner  # spawner.gd: где и какие враги появляются
 var finale  # finale.gd: «СНЯТО!» и титры после последнего Цензора
+var pause_ui  # pause_ui.gd: пауза, настройки, «Назад» и автопауза на телефоне
 var backdrop
 var hit_fx
 var cassettes  # cassettes.gd: полка кассет и статистика по ним
@@ -169,6 +171,9 @@ func _ready() -> void:
 	finale.main = self
 	add_child(finale)
 	finale.finished.connect(func(): run_menu.show_victory(kills, level))
+	pause_ui = PauseScript.new()
+	pause_ui.main = self
+	add_child(pause_ui)
 	rewind_ui.menu_requested.connect(rewind.request_menu)
 	var progress := ConfigFile.new()
 	if progress.load(progress_path) == OK:
@@ -406,6 +411,7 @@ func _on_menu_requested() -> void:
 	state = State.MENU
 	focus.cancel()  # замедление и кнопки боя гаснут сразу, а не на следующем кадре
 	hud.show_focus(false, false, 0.0, focus.cooldown_remaining())
+	pause_ui.sync_button()
 	run_menu.show_menu(Recorder.hero, endless_unlocked)
 
 
@@ -944,7 +950,6 @@ func _process(_delta: float) -> void:
 	hud.show_focus(state == State.PLAY, focus.active, focus.remaining(), focus.cooldown_remaining())
 	hud.refresh_loadout(loadout, armor_charges)
 	vhs.rewind_hold = state == State.REWIND
-	Sound.muffled = state == State.PICK or state == State.LAST_CHANCE or get_tree().paused
 	if is_instance_valid(player):
 		var blink := invuln > 0.0 and fmod(invuln, 0.2) < 0.1
 		player.modulate = PlayerScript.INVULN_TINT if blink else Color.WHITE  # не прозрачность: героя видно всегда
