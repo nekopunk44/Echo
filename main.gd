@@ -479,6 +479,7 @@ func player_died() -> void:
 		cam.shake(0.5)
 		cam.hitstop(0.06)
 		return
+	film_cut.snapshot()  # кадр мира до вспышки смерти: его отпечатают на плёнке «заново»
 	state = State.DEAD
 	dead_time = 0.0
 	Sound.play("death")
