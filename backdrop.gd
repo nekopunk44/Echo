@@ -38,7 +38,8 @@ func _process(_delta: float) -> void:
 ## Квадраты, которые закрывают кадр камеры с запасом.
 func _chunk_span() -> Rect2i:
 	var center := cam.position if cam != null else ARENA / 2.0
-	var half := VIEW / 2.0 + Vector2.ONE * MARGIN
+	var view := cam.get_viewport_rect().size if cam != null else VIEW
+	var half := view / 2.0 + Vector2.ONE * MARGIN
 	var from := Vector2i(floori((center.x - half.x) / CHUNK), floori((center.y - half.y) / CHUNK))
 	var to := Vector2i(floori((center.x + half.x) / CHUNK), floori((center.y + half.y) / CHUNK))
 	return Rect2i(from, to - from + Vector2i.ONE)

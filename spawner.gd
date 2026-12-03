@@ -75,7 +75,8 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> void:
 
 ## Точка за краем кадра: враг выходит из-за экрана со случайной стороны.
 func _spawn_point() -> Vector2:
-	var view := Rect2(main.cam.position - main.VIEW / 2.0, main.VIEW).grow(SPAWN_MARGIN)
+	var size: Vector2 = main.cam.get_viewport_rect().size / main.cam.zoom
+	var view := Rect2(main.cam.position - size / 2.0, size).grow(SPAWN_MARGIN)
 	var p := Vector2.ZERO
 	match randi() % 4:
 		0:

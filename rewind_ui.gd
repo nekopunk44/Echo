@@ -36,6 +36,7 @@ const BUTTONS := [
 ]
 
 var root: Control
+var frame: Control  # вёрстка 720×1280 посреди экрана
 var rewind_button: Button
 var restart_button: Button
 var menu_button: Button
@@ -57,19 +58,20 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10  # как у выбора плёнки, ниже меню (20)
 	root = Control.new()
-	root.size = Vector2(720, 1280)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.visible = false
 	add_child(root)
 	_burn = Control.new()
-	_burn.size = root.size
+	_burn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_burn.mouse_filter = Control.MOUSE_FILTER_STOP  # съедает тапы мимо кнопок
 	_burn.draw.connect(_draw_burn)
 	root.add_child(_burn)
 	_strips = Control.new()
-	_strips.size = root.size
+	_strips.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_strips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_strips.draw.connect(_draw_strips)
 	root.add_child(_strips)
+	frame = Art.frame(root)
 	for color in [Art.CYAN, Art.PINK, Art.WHITE]:
 		var l := Label.new()
 		l.text = "ОБРЫВ ПЛЁНКИ"
@@ -81,7 +83,7 @@ func _ready() -> void:
 		l.add_theme_font_size_override("font_size", 76)
 		l.add_theme_color_override("font_color", color)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		root.add_child(l)
+		frame.add_child(l)
 		title_labels.append(l)
 	for i in BUTTONS.size():
 		_buttons.append(_button(i))
@@ -245,7 +247,7 @@ func _button(index: int) -> Button:
 	l.add_theme_color_override("font_color", Art.WHITE)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(l)
-	root.add_child(b)
+	frame.add_child(b)
 	return b
 
 
@@ -336,10 +338,11 @@ func _draw_strips() -> void:
 	var scroll := fposmod(_t * FILM_SPEED, HOLE_STEP)
 	for side in 2:
 		var x := 0.0 if side == 0 else 720.0 - STRIP_W
-		var shift := lerpf(-1280.0 if side == 0 else 1280.0, 0.0, k)
-		_strips.draw_rect(Rect2(x, shift, STRIP_W, 1280), Color(0.02, 0.01, 0.04, 0.95))
+		var h := _strips.size.y
+		var shift := lerpf(-h if side == 0 else h, 0.0, k)
+		_strips.draw_rect(Rect2(x, shift, STRIP_W, h), Color(0.02, 0.01, 0.04, 0.95))
 		var y := -HOLE_STEP + (scroll if side == 0 else -scroll)
-		while y < 1280.0 + HOLE_STEP:
+		while y < h + HOLE_STEP:
 			_strips.draw_rect(Rect2(x + 12, y + shift, STRIP_W - 24, 30), Color(LILAC, 0.35))
 			y += HOLE_STEP
 

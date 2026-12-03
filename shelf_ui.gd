@@ -53,8 +53,14 @@ func _ready() -> void:
 	_build_covers()
 	_build_buttons()
 
-
 ## Открыть полку кассет и актуализировать состояние всех карточек.
+	# Вёрстка полки рассчитана на 1280 по высоте: на вытянутом экране она встаёт по центру, фон — на весь экран.
+	var frame := Art.frame(root)
+	for child in root.get_children():
+		if child != dim and child != frame:
+			child.reparent(frame, false)
+
+
 func open() -> void:
 	root.visible = true
 	refresh()

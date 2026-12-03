@@ -23,6 +23,8 @@ const FIRE_CENTER := Vector2(604, 1048)  # огонь под большим па
 const FOCUS_CENTER := Vector2(446, 1108)  # «Фокус» левее и ниже: не нажать вместо огня
 
 var header: Control  # hud_header.gd: REC, дубли, кассета, уровень и опыт
+var bottom: Control  # низ экрана: кнопки боя и сборка прижаты к низу на любом телефоне
+var middle: Control  # середина экрана: крупные надписи
 var loadout_row: Control  # hud_loadout.gd: ячейки оружия и плёнок
 var msg: Label
 var token_slots: Array = []  # иконки жетонов перемотки под полоской опыта
@@ -38,9 +40,11 @@ func _ready() -> void:
 	layer = 2  # над VHS-слоем: надписи плеера остаются чёткими
 	header = HeaderScript.new()
 	add_child(header)
+	bottom = Art.frame(self, 1.0)
+	middle = Art.frame(self, 0.5)
 
 	loadout_row = LoadoutScript.new()
-	add_child(loadout_row)
+	bottom.add_child(loadout_row)
 	loadout_row.position = Vector2(30, 1180)
 
 	msg = Label.new()
@@ -53,7 +57,7 @@ func _ready() -> void:
 	msg.add_theme_color_override("font_outline_color", Art.DARK)
 	msg.add_theme_constant_override("outline_size", 10)
 	msg.add_theme_color_override("font_color", Color("00f0ff"))
-	add_child(msg)
+	middle.add_child(msg)
 	_build_token_slots()
 	_build_focus_button()
 	_build_rewind_flash()
@@ -78,12 +82,12 @@ func _build_token_slots() -> void:
 func _build_focus_button() -> void:
 	fire_button = FireButtonScript.new()
 	fire_button.visible = false
-	add_child(fire_button)
+	bottom.add_child(fire_button)
 	fire_button.position = FIRE_CENTER - fire_button.size / 2.0
 	focus_button = FocusButtonScript.new()
 	focus_button.visible = false
 	focus_button.pressed.connect(func(): focus_requested.emit())
-	add_child(focus_button)
+	bottom.add_child(focus_button)
 	focus_button.position = FOCUS_CENTER - focus_button.size / 2.0
 
 

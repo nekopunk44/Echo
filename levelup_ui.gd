@@ -24,6 +24,7 @@ const FLIP_TIME := 0.32
 const FLIP_STEP := 0.09
 
 var root: Control
+var frame: Control  # вёрстка 720×1280 посреди экрана
 var sub_lbl: Label
 var title_labels: Array = []
 var reroll_btn: Button
@@ -51,21 +52,21 @@ func _ready() -> void:
 	layer = 10
 	icon_atlas = load("res://assets/upgrade_icons.svg")
 	root = Control.new()
-	root.size = Vector2(720, 1280)
-	root.pivot_offset = Vector2(360, 640)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.visible = false
 	add_child(root)
 
 	var dim := ColorRect.new()
 	dim.color = Color(0.05, 0.02, 0.10, 0.88)
-	dim.size = Vector2(720, 1280)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
+	frame = Art.frame(root)
 
 	# Заголовок («УРОВЕНЬ 11», «СВЕЖАЯ ПЛЁНКА») с цветными копиями, как логотип меню.
 	for color in [Art.CYAN, Art.PINK, Art.WHITE]:
 		var l := _label("", Vector2(0, 186), Vector2(720, 90), 60, color, HORIZONTAL_ALIGNMENT_CENTER)
 		l.add_theme_font_override("font", Art.BOLD_FONT)
-		root.add_child(l)
+		frame.add_child(l)
 		title_labels.append(l)
 	sub_lbl = title_labels[2]
 
@@ -86,7 +87,7 @@ func _build_card(i: int) -> void:
 	b.pressed.connect(_choose.bind(i))
 	b.mouse_entered.connect(func(): _hover[i] = true)
 	b.mouse_exited.connect(func(): _hover[i] = false)
-	root.add_child(b)
+	frame.add_child(b)
 	var face := Control.new()
 	face.size = CARD_SIZE
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -150,7 +151,7 @@ func _build_reroll() -> void:
 	reroll_ad_style = _reroll_style(Art.YELLOW)
 	reroll_ad_style.content_margin_left = 44  # текст сдвинут вправо, слева место под значок ▶
 	reroll_btn.pressed.connect(_on_reroll_pressed)
-	root.add_child(reroll_btn)
+	frame.add_child(reroll_btn)
 	reroll_ad_icon = Control.new()
 	reroll_ad_icon.position = Vector2(22, 23)
 	reroll_ad_icon.size = Vector2(20, 24)

@@ -13,6 +13,27 @@ const OSD_FONT := preload("res://assets/fonts/PressStart2P.ttf")
 const BOLD_FONT := preload("res://assets/fonts/ui_bold.tres")
 
 
+## Рамка вёрстки 720×1280 внутри экрана. На вытянутых телефонах экран выше 1280 (ширина всегда 720, высота
+## растёт), а вёрстка рассчитана на 1280: рамка ставит её по центру (anchor 0.5) или прижимает к низу (1.0),
+## фон при этом растягивается на весь экран сам.
+static func frame(parent: Node, anchor: float = 0.5) -> Control:
+	var f := Control.new()
+	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.anchor_right = 1.0
+	f.anchor_top = anchor
+	f.anchor_bottom = anchor
+	f.offset_top = -1280.0 * anchor
+	f.offset_bottom = 1280.0 * (1.0 - anchor)
+	parent.add_child(f)
+	return f
+
+
+## Спрайт героя в полный рост; если его нет — общий спрайт игрока.
+static func hero_texture(hero: String) -> Texture2D:
+	var path := "res://assets/hero_%s.png" % hero
+	return load(path if ResourceLoader.exists(path) else "res://assets/player.png")
+
+
 ## Телефон ли это (Android, iOS). DisplayServer.is_touchscreen_available() не годится: проект включает эмуляцию
 ## касаний мышью, и на ПК он тоже даёт true, а подсказки про клавиши нужны именно там.
 static func is_phone() -> bool:

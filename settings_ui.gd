@@ -34,6 +34,7 @@ const ROWS := [
 ]
 
 var root: Control
+var frame: Control  # вёрстка 720×1280 посреди экрана
 var rows := {}  # id → {"button", "value", "icon"}
 var title_labels: Array = []
 var done_button: Button
@@ -59,9 +60,10 @@ func _ready() -> void:
 	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_frame.draw.connect(_draw_frame)
 	root.add_child(_frame)
+	frame = Art.frame(root)
 	for color in [Art.CYAN, Art.PINK, Art.WHITE]:
 		var l := _label("НАСТРОЙКИ", Vector2(0, 150), Vector2(720, 100), 60, color)
-		root.add_child(l)
+		frame.add_child(l)
 		title_labels.append(l)
 	var actions := {
 		"music": Settings.cycle_music,
@@ -85,7 +87,7 @@ func _ready() -> void:
 	var done_label := _label("ГОТОВО", Vector2.ZERO, done_button.size, 34, Art.WHITE)
 	done_button.add_child(done_label)
 	done_button.pressed.connect(close)
-	root.add_child(done_button)
+	frame.add_child(done_button)
 	rows["done"] = {"button": done_button}
 	Settings.changed.connect(refresh)
 
@@ -163,7 +165,7 @@ func _add_row(index: int, action: Callable) -> void:
 	button.add_theme_stylebox_override("hover", _box(ROW_BG.lightened(0.05), color, 3, 18))
 	button.add_theme_stylebox_override("pressed", _box(ROW_BG.lightened(0.1), Art.WHITE, 3, 18))
 	button.pressed.connect(_on_row.bind(id, action))
-	root.add_child(button)
+	frame.add_child(button)
 	var icon := Control.new()
 	icon.size = Vector2(ICON_W, ROW_H)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -189,12 +191,13 @@ func _draw_frame() -> void:
 	var scroll := fposmod(_t * FILM_SPEED, 56.0)
 	for side in 2:
 		var x := 0.0 if side == 0 else 676.0
-		_frame.draw_rect(Rect2(x, 0, 44, 1280), Color(0.02, 0.01, 0.04, 0.9))
+		var h := _frame.size.y
+		_frame.draw_rect(Rect2(x, 0, 44, h), Color(0.02, 0.01, 0.04, 0.9))
 		var y := -56.0 + (scroll if side == 0 else -scroll)
-		while y < 1336.0:
+		while y < h + 56.0:
 			_frame.draw_rect(Rect2(x + 12, y, 20, 30), Color(LILAC, 0.3))
 			y += 56.0
-	var band := fposmod(_t * 0.18, 1.3) * 1280.0 - 100.0  # медленная полоса трекинга
+	var band := fposmod(_t * 0.18, 1.3) * _frame.size.y - 100.0  # медленная полоса трекинга
 	_frame.draw_rect(Rect2(44, band, 632, 40), Color(1, 1, 1, 0.035))
 	FxKit.glow(_frame, Vector2(360, 200), 260.0, Color(Art.PINK, 0.12))
 

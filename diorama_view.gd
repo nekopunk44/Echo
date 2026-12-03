@@ -17,6 +17,7 @@ var view_dir := Vector3(1.0, 0.88, 1.0)  # из угла комнаты, све�
 var sway := 0.05  # рад: камера медленно покачивается, чтобы была видна глубина
 var glow_threshold := 0.9
 var glow_intensity := 0.9
+var bottom_anchor := false  # true: сцена прижата к низу экрана, как вёрстка поверх неё (выбор героя)
 var viewport: SubViewport
 var world: Node3D
 var camera: Camera3D
@@ -195,7 +196,9 @@ func _build_environment() -> void:
 func _build_camera() -> void:
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = view_size
+	# Ширина кадра постоянна: на вытянутом телефоне сцена не обрезается по бокам, а видна выше и ниже.
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.size = view_size * 720.0 / 1280.0
 	camera.near = 0.1
 	camera.far = 200.0
 	world.add_child(camera)
@@ -206,6 +209,9 @@ func _build_camera() -> void:
 func _place_camera(yaw: float) -> void:
 	var dir := view_dir.normalized().rotated(Vector3.UP, yaw)
 	camera.look_at_from_position(view_target + dir * 40.0, view_target)
+	if bottom_anchor:  # лишняя высота экрана уходит вверх: то, что было у низа, у низа и остаётся
+		var extra := maxf(0.0, float(viewport.size.y) - 1280.0)
+		camera.v_offset = extra / 2.0 / (1280.0 / view_size)
 
 
 ## Холодный лунный «ключ» сверху спереди: даёт форму предметам и тени на полу.

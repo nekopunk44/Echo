@@ -25,14 +25,14 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 30  # поверх меню (20): реклама перекрывает всё
 	root = Control.new()
-	root.size = Vector2(720, 1280)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.visible = false
 	add_child(root)
 
 	# Затемнение фона: съедает тапы по игре под роликом
 	var dim := ColorRect.new()
 	dim.color = Color("07030f")  # непрозрачно: настоящий ролик тоже закрывает игру целиком
-	dim.size = Vector2(720, 1280)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
 
 	# ── верхняя панель ──────────────────────────────────────────────────────────

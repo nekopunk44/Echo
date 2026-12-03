@@ -25,6 +25,7 @@ var autopause := true  # пауза при сворачивании; дымов�
 var settings_ui
 var pause_button: Control
 var root: Control
+var frame: Control  # вёрстка 720×1280 посреди экрана
 var title: Label
 var bars: Control
 var resume_button: Button
@@ -206,6 +207,7 @@ func _build_screen() -> void:
 	dim.color = DIM  # полупрозрачный: замершая арена видна, как стоп-кадр на кассете
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)  # перехватывает касания: под паузой ничего не нажимается
+	frame = Art.frame(root)
 
 	bars = Control.new()
 	bars.position = Vector2(150, 322)
@@ -217,7 +219,7 @@ func _build_screen() -> void:
 		rect.color = Art.YELLOW
 		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bars.add_child(rect)
-	root.add_child(bars)
+	frame.add_child(bars)
 	title = Label.new()
 	title.text = "PAUSE"
 	title.position = Vector2(254, 300)
@@ -227,7 +229,7 @@ func _build_screen() -> void:
 	title.add_theme_font_override("font", Art.OSD_FONT)
 	title.add_theme_font_size_override("font_size", 64)
 	title.add_theme_color_override("font_color", Art.WHITE)
-	root.add_child(title)
+	frame.add_child(title)
 
 	resume_button = _big_button(0)
 	resume_button.pressed.connect(resume)
@@ -275,7 +277,7 @@ func _big_button(index: int) -> Button:
 	label.add_theme_font_size_override("font_size", 34)
 	label.add_theme_color_override("font_color", Art.WHITE)
 	button.add_child(label)
-	root.add_child(button)
+	frame.add_child(button)
 	return button
 
 

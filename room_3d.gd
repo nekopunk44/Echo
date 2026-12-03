@@ -61,6 +61,7 @@ func _init() -> void:
 	view_size = 6.2  # ближе, чем на стартовой сцене: герой и оружие крупные
 	view_target = Vector3(0.5, 1.8, 0.5)  # те же числа стоят в menu_rooms.py
 	sway = 0.035
+	bottom_anchor = true  # лента героев и кнопки внизу экрана: герой и оружие держатся рядом с ними
 	# Ламп в комнатах больше, чем в проекционной: свечение подхватывает только самое яркое.
 	glow_threshold = 1.15
 	glow_intensity = 0.7
@@ -164,11 +165,11 @@ func _add_flashlight_beam(anchor: Node3D) -> void:
 	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func draw_switch(ci: CanvasItem) -> void:
+func draw_switch(ci: Control) -> void:
 	if _switch >= 1.0:
 		return
 	var strength := sin(PI * _switch)
-	ci.draw_rect(Rect2(0, 0, 720, 1280), Color(Color("0b0416"), 0.75 * strength))
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color(Color("0b0416"), 0.75 * strength))
 	for i in 9:
 		var y := _rng.randf_range(0, 900)
 		var h := _rng.randf_range(4, 26)
