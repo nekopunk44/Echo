@@ -1,36 +1,28 @@
-extends CanvasLayer
-## «Заново» на экране смерти: герой сам отрезает неудачный дубль (слой 11, над экраном смерти).
-## Поперёк экрана въезжает плёнка с номером дубля и меткой монтажёра, герой входит слева с большими ножницами,
-## ножницы щёлкают по метке, половины плёнки обвисают и падают, экран гаснет — main под темнотой открывает
-## выбор героя, и темнота расходится. Работает на паузе: мир за спиной застыл в момент смерти.
+extends CanvasLaye
+## «Заново»: рука Цензора режет вертикальную плёнку.
 
 signal covered  # экран полностью тёмный: пора подменить картинку под ним
 
 const Art := preload("res://art.gd")
 const FxKit := preload("res://fx_kit.gd")
-
-const SLIDE_IN := 0.3  # плёнка въезжает справа
-const WALK := 0.55  # герой входит слева
-const LIFT_AT := 0.45  # ножницы поднимаются к метке
-const CUT_AT := 0.85  # лезвия смыкаются
-const FALL := 0.8  # половины плёнки обвисают и падают
+const CUT_AT := 0.85
+const FALL := 0.8
 const FADE_AT := 1.5
 const END := 1.9
-const REVEAL := 0.45  # темнота расходится над выбором героя
-const STRIP_H := 150.0
-const FRAME_W := 150.0
+const REVEAL := 0.45
+const FILM_W := 224.0
+const FRAME_H := 128.0
 const HOLE_STEP := 30.0
-const HERO_H := 340.0
-const CUT_X := 410.0
-const BLADE := 170.0
-const HANDLE := 150.0
 const NIGHT := Color("0b0416")
 const LILAC := Color("b69cff")
-const STEEL := Color("d8d4ea")
-const STEEL_DARK := Color("8a84a6")
+const OUTLINE := Color("28143e")
+const SUIT := Color("fff9f5")
+const SUIT_SHADE := Color("d9d0e8")
+const GLOVE := Color("fffdf8")
+const SCISSORS := Color("f278bb")
+const SCISSORS_SHADE := Color("9e397e")
 
 var root: Control
-var hero_tex: Texture2D
 var take := 1
 var _t := -1.0
 var _snipped := false
@@ -43,15 +35,14 @@ func _ready() -> void:
 	layer = 11
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_STOP  # пока режут плёнку, под ней ничего не нажимается
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.visible = false
 	root.draw.connect(_draw)
 	add_child(root)
 
 
-## texture — спрайт героя, take_no — номер отрезаемого дубля (он на кадрах плёнки).
-func play(texture: Texture2D, take_no: int) -> void:
-	hero_tex = texture
+## Номер дубля остаётся на кадрах плёнки.
+func play(_texture: Texture2D, take_no: int) -> void:
 	take = take_no
 	_t = 0.0
 	_snipped = false
@@ -92,137 +83,222 @@ func _draw() -> void:
 	var s := root.size
 	var dark := clampf((_t - FADE_AT) / (END - FADE_AT), 0.0, 1.0)
 	if _t < END:
-		var strip_y := s.y * 0.38
-		root.draw_rect(Rect2(Vector2.ZERO, s), Color(NIGHT, 0.82 * clampf(_t / 0.25, 0.0, 1.0)))
-		_draw_film(s, strip_y)
-		_draw_hero(strip_y)
-		_draw_scissors(strip_y)
-		_draw_snap(s, strip_y)
+		var entrance := clampf(_t / 0.24, 0.0, 1.0)
+		root.draw_rect(Rect2(Vector2.ZERO, s), Color(NIGHT, 0.82 * entrance))
+		var cut_y := s.y * 0.51
+		_draw_film(s, entrance)
+		_draw_cut_mark(s, cut_y)
+		_draw_arm(s, cut_y)
+		_draw_snap(s, cut_y)
 	else:
 		dark = 1.0 - clampf((_t - END) / REVEAL, 0.0, 1.0)
 	if dark > 0.0:
 		root.draw_rect(Rect2(Vector2.ZERO, s), Color(NIGHT, dark))
 
 
-## Плёнка: до щелчка въезжает и ползёт, после — две половины обвисают на краях экрана и падают.
-func _draw_film(s: Vector2, strip_y: float) -> void:
-	var slide := s.x * pow(1.0 - clampf(_t / SLIDE_IN, 0.0, 1.0), 3.0)
-	var scroll := 180.0 * (1.0 - pow(1.0 - clampf(_t / CUT_AT, 0.0, 1.0), 2.0))
+## Плёнка движется вниз, а после щелчка части падают в стороны.
+func _draw_film(s: Vector2, entrance: float) -> void:
+	var cx := s.x * 0.5
+	var slide := s.y * pow(1.0 - entrance, 3.0)
+	var scroll := 210.0 * (1.0 - pow(1.0 - clampf(_t / CUT_AT, 0.0, 1.0), 2.0))
 	var fall := clampf((_t - CUT_AT) / FALL, 0.0, 1.0) if _snipped else 0.0
 	var f2 := fall * fall
-	for half in 2:
-		var x0 := -40.0 if half == 0 else CUT_X
-		var x1 := CUT_X if half == 0 else s.x + 40.0
-		var pivot := Vector2(x0 if half == 0 else x1, strip_y)
-		var angle := (0.85 if half == 0 else -0.85) * f2
-		var apart := (-14.0 if half == 0 else 14.0) * minf(fall * 4.0, 1.0)
-		root.draw_set_transform(pivot + Vector2(slide + apart, 640.0 * f2), angle, Vector2.ONE)
-		_draw_strip(x0, x1, pivot.x, scroll)
-	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if not _snipped and _t > SLIDE_IN and fposmod(_t, 0.24) < 0.16:
-		_draw_mark(strip_y)
+	if fall < 0.01:
+		_draw_film_section(cx, s, -s.y, s.y, -slide, 0.0, scroll)
+		return
+	_draw_film_section(cx, s, -s.y, 0.0, -slide - 300.0 * f2, -0.16 * f2, scroll)
+	_draw_film_section(cx, s, 0.0, s.y, -slide + 380.0 * f2, 0.19 * f2, scroll)
 
 
-## Кусок ленты от x0 до x1 (координаты экрана), нарисованный вокруг своей точки подвеса pivot_x:
-## тёмная основа, перфорация сверху и снизу, кадры с номером дубля.
-func _draw_strip(x0: float, x1: float, pivot_x: float, scroll: float) -> void:
-	var top := -STRIP_H / 2.0
-	var band := Rect2(x0, top, x1 - x0, STRIP_H)
-	var ofs := Vector2(-pivot_x, 0.0)
-	root.draw_rect(Rect2(band.position + ofs, band.size), Color(0.05, 0.02, 0.09))
-	var x := floorf((x0 + scroll) / FRAME_W) * FRAME_W - scroll
-	while x < x1:
-		var cell := Rect2(x + 12.0, top + 30.0, FRAME_W - 24.0, STRIP_H - 60.0)
-		var seen := cell.intersection(band)
-		if seen.size.x > 2.0:
-			root.draw_rect(Rect2(seen.position + ofs, seen.size), Color(LILAC, 0.16))
-			if seen.size.x >= cell.size.x - 0.5:
-				var at := Vector2(cell.position.x - pivot_x, 17.0)
-				var digits := "%02d" % take
+## Рисует одну часть ленты вокруг линии разреза.
+func _draw_film_section(
+	cx: float, s: Vector2, y0: float, y1: float, shift_y: float, angle: float, scroll: float
+) -> void:
+	var pivot := Vector2(cx, s.y * 0.51 + shift_y)
+	root.draw_set_transform(pivot, angle, Vector2.ONE)
+	var left := -FILM_W * 0.5
+	var right := FILM_W * 0.5
+	root.draw_rect(Rect2(left, y0, FILM_W, y1 - y0), Color(0.045, 0.018, 0.075))
+	var frame_y := floorf((y0 - scroll) / FRAME_H) * FRAME_H + scroll
+	while frame_y < y1:
+		var top := maxf(frame_y + 10.0, y0)
+		var bottom := minf(frame_y + FRAME_H - 10.0, y1)
+		if bottom > top:
+			var cell := Rect2(left + 27.0, top, FILM_W - 54.0, bottom - top)
+			root.draw_rect(cell, Color(LILAC, 0.16))
+			root.draw_rect(cell, Color(LILAC, 0.34), false, 1.5)
+			if bottom - top > FRAME_H - 22.0:
 				root.draw_string(
-					Art.OSD_FONT, at, digits, HORIZONTAL_ALIGNMENT_CENTER, cell.size.x, 34, Color(Art.WHITE, 0.75)
+					Art.OSD_FONT,
+					Vector2(-(FILM_W - 36.0) * 0.5, frame_y + 48.0),
+					"%02d" % take,
+					HORIZONTAL_ALIGNMENT_CENTER,
+					FILM_W - 36.0,
+					30,
+					Color(Art.WHITE, 0.82)
 				)
-		x += FRAME_W
-	var hx := floorf((x0 + scroll) / HOLE_STEP) * HOLE_STEP - scroll
-	while hx < x1:
-		if hx + 8.0 >= x0 and hx + 22.0 <= x1:
-			root.draw_rect(Rect2(hx - pivot_x + 8.0, top + 8.0, 14.0, 12.0), Color(LILAC, 0.45))
-			root.draw_rect(Rect2(hx - pivot_x + 8.0, -top - 20.0, 14.0, 12.0), Color(LILAC, 0.45))
-		hx += HOLE_STEP
+		frame_y += FRAME_H
+	var hole_y := floorf((y0 - scroll) / HOLE_STEP) * HOLE_STEP + scroll
+	while hole_y < y1:
+		if hole_y >= y0 and hole_y + 12.0 <= y1:
+			root.draw_rect(Rect2(left + 7.0, hole_y, 14.0, 12.0), Color(LILAC, 0.48))
+			root.draw_rect(Rect2(right - 21.0, hole_y, 14.0, 12.0), Color(LILAC, 0.48))
+		hole_y += HOLE_STEP
+	root.draw_line(Vector2(left, y0), Vector2(right, y0), OUTLINE, 4.0)
+	root.draw_line(Vector2(left + 22.0, y0), Vector2(left + 22.0, y1), Color(LILAC, 0.28), 2.0)
+	root.draw_line(Vector2(right - 22.0, y0), Vector2(right - 22.0, y1), Color(LILAC, 0.28), 2.0)
+	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## Метка монтажёра «резать здесь»: мигающий пунктир поперёк ленты и засечки над и под ней.
-func _draw_mark(strip_y: float) -> void:
-	var top := strip_y - STRIP_H / 2.0
-	var y := top - 6.0
-	while y < top + STRIP_H + 6.0:
-		root.draw_line(Vector2(CUT_X, y), Vector2(CUT_X, y + 12.0), Art.PINK, 4.0)
-		y += 20.0
-	for side in [-1.0, 1.0]:
-		var tip_y: float = strip_y + side * (STRIP_H / 2.0 + 10.0)
-		var base_y: float = tip_y + side * 18.0
-		root.draw_colored_polygon(
-			PackedVector2Array([Vector2(CUT_X, tip_y), Vector2(CUT_X - 12.0, base_y), Vector2(CUT_X + 12.0, base_y)]),
+## Рука в белом рукаве сжимает ножницы и отдёргивается вправо.
+## Метка мигает на плёнке, пока ножницы наводятся на линию разреза.
+func _draw_cut_mark(s: Vector2, cut_y: float) -> void:
+	if _snipped or _t < 0.24 or fposmod(_t, 0.28) > 0.2:
+		return
+	var cx := s.x * 0.5
+	var left := cx - FILM_W * 0.5 + 4.0
+	var right := cx + FILM_W * 0.5 - 4.0
+	var x := left
+	while x < right:
+		root.draw_line(Vector2(x, cut_y), Vector2(minf(x + 12.0, right), cut_y), Art.PINK, 4.0, true)
+		x += 20.0
+	(
+		root
+		. draw_colored_polygon(
+			PackedVector2Array(
+				[
+					Vector2(left, cut_y),
+					Vector2(left + 12.0, cut_y - 10.0),
+					Vector2(left + 12.0, cut_y + 10.0),
+				]
+			),
 			Art.PINK
 		)
+	)
+	(
+		root
+		. draw_colored_polygon(
+			PackedVector2Array(
+				[
+					Vector2(right, cut_y),
+					Vector2(right - 12.0, cut_y - 10.0),
+					Vector2(right - 12.0, cut_y + 10.0),
+				]
+			),
+			Art.PINK
+		)
+	)
 
 
-## Где стоят ноги героя: он входит слева, покачиваясь на ходу, а в момент щелчка подпрыгивает.
-func _hero_feet(strip_y: float) -> Vector2:
-	var k := clampf(_t / WALK, 0.0, 1.0)
-	var x := lerpf(-180.0, CUT_X - 200.0, 1.0 - pow(1.0 - k, 3.0))
-	var bob := -absf(sin(_t * 16.0)) * 10.0 * (1.0 - k)
+func _draw_arm(s: Vector2, cut_y: float) -> void:
+	var approach := smoothstep(0.08, 0.68, _t)
+	var retract := smoothstep(CUT_AT + 0.04, CUT_AT + 0.34, _t)
+	var eased := approach * (1.0 - retract)
+	var swing := sin(clampf((_t - 0.24) / 0.58, 0.0, 1.0) * PI)
+	var wrist := Vector2(
+		lerpf(s.x + 130.0, s.x * 0.5 + 112.0, eased), cut_y - 12.0 + swing * 16.0 - smoothstep(0.65, 0.85, _t) * 12.0
+	)
+	var elbow := Vector2(s.x + 150.0, cut_y + 118.0)
+	var cuff := wrist + Vector2(38.0, 14.0)
+	root.draw_line(elbow, cuff, OUTLINE, 94.0, true)
+	root.draw_line(elbow, cuff, SUIT_SHADE, 82.0, true)
+	root.draw_line(elbow + Vector2(4.0, -5.0), cuff + Vector2(-3.0, -6.0), SUIT, 62.0, true)
+	root.draw_line(elbow + Vector2(20.0, -19.0), cuff + Vector2(-8.0, -14.0), SUIT_SHADE, 3.0, true)
+	root.draw_line(elbow + Vector2(14.0, 24.0), cuff + Vector2(-2.0, 16.0), Color(OUTLINE, 0.65), 3.0, true)
+	root.draw_circle(elbow + Vector2(-4.0, -8.0), 5.0, Color(OUTLINE, 0.75))
+	root.draw_circle(elbow + Vector2(-4.0, -8.0), 2.0, Art.YELLOW)
+	root.draw_line(cuff + Vector2(-18.0, -25.0), cuff + Vector2(18.0, 23.0), OUTLINE, 12.0, true)
+	root.draw_line(cuff + Vector2(-16.0, -22.0), cuff + Vector2(16.0, 20.0), SUIT_SHADE, 7.0, true)
+	root.draw_line(cuff + Vector2(-12.0, -18.0), cuff + Vector2(12.0, 15.0), SUIT, 3.0, true)
+
+	_draw_scissors(wrist, cut_y, approach, retract)
+	_draw_glove(wrist)
+
+
+func _draw_glove(wrist: Vector2) -> void:
+	var squeeze := smoothstep(CUT_AT - 0.15, CUT_AT, _t)
+	var finger_spread := lerpf(8.0, 2.5, squeeze)
+	var palm := PackedVector2Array(
+		[
+			wrist + Vector2(12.0, -29.0),
+			wrist + Vector2(30.0, -20.0),
+			wrist + Vector2(32.0, 4.0),
+			wrist + Vector2(20.0, 23.0),
+			wrist + Vector2(2.0, 29.0),
+			wrist + Vector2(-14.0, 20.0),
+			wrist + Vector2(-48.0, 10.0),
+			wrist + Vector2(-58.0, 2.0),
+			wrist + Vector2(-55.0, -5.0),
+			wrist + Vector2(-34.0, -5.0),
+			wrist + Vector2(-58.0, -16.0),
+			wrist + Vector2(-53.0, -24.0),
+			wrist + Vector2(-30.0, -14.0),
+			wrist + Vector2(-43.0, -27.0),
+			wrist + Vector2(-35.0, -34.0),
+			wrist + Vector2(-13.0, -20.0),
+			wrist + Vector2(-2.0, -31.0),
+		]
+	)
+	root.draw_colored_polygon(palm, OUTLINE)
+	var inset := PackedVector2Array()
+	for point in palm:
+		inset.append(wrist + (point - wrist) * 0.91)
+	root.draw_colored_polygon(inset, GLOVE)
+	var contour := palm.duplicate()
+	contour.append(contour[0])
+	root.draw_polyline(contour, OUTLINE, 3.0, true)
+
+	for finger in 3:
+		var y := -15.0 + finger * finger_spread
+		root.draw_line(wrist + Vector2(-13.0, y), wrist + Vector2(-42.0, y + 3.0), SUIT_SHADE, 2.0, true)
+	root.draw_line(wrist + Vector2(5.0, -18.0), wrist + Vector2(-9.0, -8.0), SUIT_SHADE, 2.0, true)
+	root.draw_line(wrist + Vector2(3.0, 19.0), wrist + Vector2(18.0, 7.0), SUIT_SHADE, 2.0, true)
+
+
+func _draw_scissors(wrist: Vector2, cut_y: float, approach: float, retract: float) -> void:
+	var pivot := Vector2(lerpf(wrist.x - 22.0, root.size.x * 0.5, approach), cut_y + 2.0)
+	pivot.x = lerpf(pivot.x, root.size.x + 80.0, retract)
+	var close := smoothstep(CUT_AT - 0.11, CUT_AT, _t)
+	var open_angle := lerpf(0.34, 0.018, close)
 	if _snipped:
-		bob -= 26.0 * sin(clampf((_t - CUT_AT) / 0.3, 0.0, 1.0) * PI)
-	return Vector2(x, strip_y + 480.0 + bob)
-
-
-func _draw_hero(strip_y: float) -> void:
-	if hero_tex == null:
-		return
-	var feet := _hero_feet(strip_y)
-	var w := HERO_H * hero_tex.get_width() / hero_tex.get_height()
-	FxKit.glow(root, feet, 120.0, Color(Art.CYAN, 0.22))
-	root.draw_texture_rect(hero_tex, Rect2(feet - Vector2(w / 2.0, HERO_H), Vector2(w, HERO_H)), false)
-
-
-## Большие ножницы в руке героя: пока он идёт, они опущены и раскрыты, потом поднимаются к метке,
-## в CUT_AT лезвия смыкаются на ленте, после щелчка ножницы чуть отдёргиваются.
-func _draw_scissors(strip_y: float) -> void:
-	var hand := _hero_feet(strip_y) + Vector2(60.0, -HERO_H * 0.48)
-	var to_cut := Vector2(CUT_X, strip_y) - hand
-	var lift := smoothstep(LIFT_AT, CUT_AT - 0.12, _t)
-	var dir := to_cut.normalized().rotated(0.6 * (1.0 - lift))
-	var reach := lerpf(HANDLE, to_cut.length() - BLADE * 0.55, lift)
-	if _snipped:
-		reach -= 24.0 * sin(clampf((_t - CUT_AT) / 0.25, 0.0, 1.0) * PI)
-	var pivot := hand + dir * reach
-	var open := 0.55 * (1.0 - smoothstep(CUT_AT - 0.1, CUT_AT, _t))
+		open_angle += 0.16 * (1.0 - smoothstep(CUT_AT, CUT_AT + 0.16, _t))
 	for side in [-1.0, 1.0]:
-		var d := dir.rotated(side * open / 2.0)
-		var n: Vector2 = d.orthogonal() * side
-		var ring: Vector2 = pivot - d * HANDLE + dir.orthogonal() * side * 22.0
-		root.draw_line(pivot, ring, NIGHT, 17.0)
-		root.draw_line(pivot, ring, STEEL_DARK, 12.0)
-		root.draw_arc(ring, 25.0, 0.0, TAU, 28, NIGHT, 16.0, true)
-		root.draw_arc(ring, 25.0, 0.0, TAU, 28, Art.PINK, 11.0, true)
-		var tip := pivot + d * BLADE
-		var blade := PackedVector2Array([pivot + n * 16.0, pivot + d * BLADE * 0.45 + n * 12.0, tip, pivot - n * 8.0])
-		root.draw_colored_polygon(blade, STEEL)
-		blade.append(blade[0])
-		root.draw_polyline(blade, NIGHT, 3.0, true)  # тёмный контур: лезвие читается и на светлой плёнке
-		root.draw_line(pivot - n * 8.0, tip, Color(1, 1, 1, 0.8), 2.0)  # заточенная кромка
-	root.draw_circle(pivot, 11.0, NIGHT)
+		var blade_dir := Vector2.LEFT.rotated(side * open_angle)
+		var tip := pivot + blade_dir * 132.0
+		var edge: Vector2 = Vector2(-blade_dir.y, blade_dir.x) * side
+		var blade := PackedVector2Array(
+			[
+				pivot + edge * 8.0,
+				pivot + blade_dir * 42.0 + edge * 6.0,
+				tip,
+				pivot + blade_dir * 32.0 - edge * 4.0,
+				pivot - edge * 5.0,
+			]
+		)
+		root.draw_colored_polygon(blade, SCISSORS)
+		var blade_outline := blade.duplicate()
+		blade_outline.append(blade_outline[0])
+		root.draw_polyline(blade_outline, OUTLINE, 4.0, true)
+		root.draw_line(pivot + edge * 4.0, tip, Color(1.0, 0.84, 0.95, 0.9), 2.0, true)
+		root.draw_line(tip, tip + blade_dir.rotated(side * 0.12) * 15.0, OUTLINE, 4.0, true)
+
+		var ring := pivot - blade_dir * 76.0 + Vector2(0.0, side * 21.0)
+		root.draw_line(pivot + edge * 5.0, ring, OUTLINE, 18.0, true)
+		root.draw_line(pivot + edge * 5.0, ring, SCISSORS_SHADE, 11.0, true)
+		root.draw_line(pivot + edge * 5.0, ring, SCISSORS, 6.0, true)
+		root.draw_arc(ring, 19.0, 0.0, TAU, 32, OUTLINE, 16.0, true)
+		root.draw_arc(ring, 19.0, 0.0, TAU, 32, SCISSORS, 10.0, true)
+		root.draw_arc(ring, 13.0, 0.0, TAU, 24, Color(1.0, 0.78, 0.92), 2.0, true)
+	root.draw_circle(pivot, 12.0, OUTLINE)
 	root.draw_circle(pivot, 8.0, Art.YELLOW)
-	root.draw_circle(pivot, 3.0, NIGHT)
+	root.draw_circle(pivot, 4.0, SCISSORS_SHADE)
 
 
-## Щелчок: вспышка на весь экран, свет и искры из точки разреза.
-func _draw_snap(s: Vector2, strip_y: float) -> void:
+func _draw_snap(s: Vector2, cut_y: float) -> void:
 	if not _snipped or _t > CUT_AT + 0.4:
 		return
-	var k := (_t - CUT_AT) / 0.4
-	var at := Vector2(CUT_X, strip_y)
+	var k := clampf((_t - CUT_AT) / 0.4, 0.0, 1.0)
+	var at := Vector2(s.x * 0.5, cut_y)
 	if k < 0.25:
 		root.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, 0.3 * (1.0 - k / 0.25)))
 	FxKit.glow(root, at, 40.0 + 140.0 * (1.0 - k), Color(Art.YELLOW, 0.7 * (1.0 - k)))
