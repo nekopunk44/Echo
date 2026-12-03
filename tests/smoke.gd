@@ -24,6 +24,7 @@ const MAX_FRAMES := 250000
 const PROGRESS_PATH := "user://smoke_progress.cfg"
 const SHOW_FRAMES := 75  # показ экрана смерти (rewind_ui.SHOW_TIME) в кадрах, с запасом
 const BEAT_FRAMES := 150  # такт смерти в замедлении с хитстопом укладывается в ~80 кадров
+const CUT_FRAMES := 200  # «заново»: ножницы и раскрытие выбора героя (film_cut.gd) — ~140 кадров
 
 var main
 var frames := 0
@@ -39,6 +40,7 @@ func _ready() -> void:
 	main = MainScene.instantiate()
 	main.progress_path = PROGRESS_PATH
 	main.auto_fire = true
+	main.play_intro = false
 	add_child(main)
 	main.pause_ui.autopause = false  # окно прогона может потерять фокус, пока он идёт; автопаузу проверяет smoke_pause
 	_run.call_deferred()
@@ -58,6 +60,7 @@ func _run() -> void:
 	await _check_ad_reroll()
 	await _check_hit_fx()
 	await _check_death()
+	await _check_stale_enemies()
 	await _check_death_fx()
 	await _check_rewind()
 	await _check_rewind_early()
@@ -106,6 +109,7 @@ func _frames(n: int) -> void:
 ## Монтаж — всегда, если он есть в тройке; иначе карточки по кругу. Каждый пятый выбор — после переброса.
 func _pick() -> void:
 	picks += 1
+	_expect(not main.take_fx.busy(), "выбор плёнки открылся под хлопушкой или перемоткой: они застынут поверх карточек")
 	if picks % 5 == 0:
 		main.picker.reroll_requested.emit()
 	var choices: Array = main.choices
@@ -209,7 +213,7 @@ func _check_hit_fx() -> void:
 
 
 ## Смерть без жетонов и без рекламы: экран смерти всё равно открывается, «вернуться» погашено;
-## Enter — заново (с одним жетоном), Esc — в меню.
+## Enter — заново (ножницы, выбор героя, новый забег с одним жетоном), Esc — в меню.
 func _check_death() -> void:
 	main.run_menu.campaign_requested.emit("guard")
 	await _frames(30)
@@ -219,8 +223,9 @@ func _check_death() -> void:
 	await _press(KEY_SPACE)
 	_expect(main.state == main.State.LAST_CHANCE, "без жетона пробел вернул героя")
 	await _press(KEY_ENTER)
-	_expect(main.state == main.State.PLAY and main.take == 1, "«заново» с клавиатуры не начал забег")
-	_expect(not get_tree().paused and not main.rewind_ui.is_open(), "экран смерти остался после нового забега")
+	await _until_cut()
+	main.run_menu.campaign_requested.emit("guard")
+	_expect(main.state == main.State.PLAY and main.take == 1, "после «заново» забег не начался с первого дубля")
 	_expect(main.rewind_tokens == 1, "новый забег начался с %d жетонами вместо одного" % main.rewind_tokens)
 	await _frames(30)
 	main.rewind_tokens = 0
@@ -564,8 +569,8 @@ func _check_tokens() -> void:
 	_expect(main.state == main.State.LAST_CHANCE, "жетон с земли не открыл экран выбора")
 
 
-## Выходы с экрана смерти: «заново» (с клавиатуры и сигналом) и «в меню»; жетон «заново» не тратит, режим
-## забега сохраняется. Заодно — бесконечный режим даёт один жетон.
+## Выходы с экрана смерти: «заново» (с клавиатуры и сигналом) ведёт через ножницы к выбору героя, «в меню» —
+## в главное меню. Заодно — бесконечный режим даёт один жетон.
 func _check_panel() -> void:
 	main.run_menu.endless_requested.emit("critic")
 	_expect(main.rewind_tokens == 1, "бесконечный режим начался с %d жетонами" % main.rewind_tokens)
@@ -573,8 +578,8 @@ func _check_panel() -> void:
 	await _to_panel()
 	_expect(not main.rewind_ui.is_ad_mode(), "с жетоном на руках «вернуться» предлагает ролик")
 	await _press(KEY_ENTER)
-	_expect(main.state == main.State.PLAY and main.run_mode == "endless", "«заново» сменило режим забега")
-	_expect(main.rewind_tokens == 1 and not get_tree().paused, "«заново» потратило жетон или не сняло паузу")
+	await _until_cut()
+	main.run_menu.endless_requested.emit("critic")
 	await _frames(5)
 	await _to_panel()
 	main.rewind_ui.menu_requested.emit()
@@ -584,8 +589,7 @@ func _check_panel() -> void:
 	await _frames(5)
 	await _to_panel()
 	main.rewind_ui.restart_requested.emit()
-	_expect(main.state == main.State.PLAY and not get_tree().paused, "перезапуск не снял паузу")
-	_expect(not main.rewind_ui.is_open(), "экран смерти остался после перезапуска")
+	await _until_cut()
 
 
 ## «Вернуться» за рекламу: без жетона на кнопке знак ролика; досмотренный ролик даёт откат, жетоны не тратятся,
@@ -613,6 +617,8 @@ func _check_ad_rewind() -> void:
 	await _to_panel()
 	_expect(not main.rewind_ui.is_ad_mode(), "реклама: знак ролика при жетоне на руках")
 	main.rewind_ui.restart_requested.emit()
+	await _until_cut()
+	main.run_menu.campaign_requested.emit("courier")
 	Ads.enabled = false
 	await _frames(30)
 	main.rewind_tokens = 0
@@ -675,8 +681,9 @@ func _check_panel_taps() -> void:
 	await _tap(Vector2(60.0, 300.0))
 	_expect(main.state == main.State.LAST_CHANCE and main.rewind_tokens == 1, "тап мимо кнопок что-то сделал")
 	await _tap(_center(ui.restart_button))
-	_expect(main.state == main.State.PLAY and main.take == 1, "тап по «заново» не начал забег")
-	_expect(not get_tree().paused, "после «заново» осталась пауза")
+	await _tap(Vector2(360.0, 1000.0))  # пока режут плёнку, тап ничего не делает
+	await _until_cut()
+	main.run_menu.campaign_requested.emit("guard")
 	await _frames(10)
 	await _to_panel()
 	await _tap(_center(ui.menu_button))
@@ -786,6 +793,35 @@ func _to_panel() -> void:
 	await _until_panel()
 	await _frames(SHOW_FRAMES)
 	_expect(not main.rewind_ui.is_locked(), "показ экрана смерти не закончился")
+
+
+## «Заново»: экран смерти закрыт, мир стоит на паузе, пока герой режет плёнку; потом — выбор героя без паузы.
+func _until_cut() -> void:
+	_expect(main.film_cut.is_playing() and get_tree().paused, "«заново» не запустило ножницы")
+	_expect(not main.rewind_ui.is_open(), "экран смерти остался под ножницами")
+	_expect(main.state == main.State.LAST_CHANCE, "пока режут плёнку, забег уже сменился: state=%d" % main.state)
+	var guard := 0
+	while main.film_cut.is_playing() and guard < CUT_FRAMES:
+		await _step()
+		guard += 1
+	_expect(not main.film_cut.is_playing(), "ножницы не закончились за %d кадров" % CUT_FRAMES)
+	_expect(main.state == main.State.MENU and not get_tree().paused, "после ножниц нет меню: state=%d" % main.state)
+	_expect(main.run_menu.select_page.visible, "после ножниц открылась не страница выбора героя")
+
+
+## Враги прошлого забега доживают до конца кадра, в котором их убрали: нового героя они трогать не должны
+## (раньше перезапуск сразу же убивал героя врагом, стоявшим на месте появления).
+func _check_stale_enemies() -> void:
+	main.run_menu.campaign_requested.emit("guard")
+	await _frames(10)
+	main.spawner.spawn_enemy(0, main.ARENA / 2.0)
+	await get_tree().physics_frame
+	main.restart_run()
+	main.invuln = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_expect(main.state == main.State.PLAY, "враг прошлого забега убил нового героя: state=%d" % main.state)
+	main._on_menu_requested()
 
 
 ## Ждёт конца такта смерти: экран смерти только что открылся, показ ещё идёт.

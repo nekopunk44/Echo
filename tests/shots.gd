@@ -24,6 +24,7 @@ func _ready() -> void:
 	main = MainScene.instantiate()
 	main.progress_path = "user://shots_progress.cfg"
 	main.auto_fire = true
+	main.play_intro = false
 	add_child(main)
 	main.pause_ui.autopause = false  # окно снимков теряет фокус, если на ПК переключиться в другое окно
 	_run.call_deferred()
@@ -127,9 +128,11 @@ func _run() -> void:
 	await _wait(0.05)
 	await _shot("04_glitch")
 	main.finish_take()
+	await _wait(0.7)
+	await _shot("05a_take_clap")
 	while main.state != main.State.REWIND:
 		await get_tree().process_frame
-	await _wait(0.3)
+	await _wait(0.15)
 	await _shot("05_rewind")
 	for g in main.GENRES.size():
 		main.forced_genre = g
@@ -138,6 +141,7 @@ func _run() -> void:
 		await _shot("06_genre_%d" % g)
 	await _last_chance_shots()
 	await _finale_shots()
+	await _intro_shots()
 	get_tree().quit(0)
 
 
@@ -239,8 +243,21 @@ func _ad_panel_shots() -> void:
 	Ads._fake.skip()  # закрыт без награды: панель говорит, что можно ещё раз
 	await _wait(0.3)
 	await _shot("07d_last_chance_ad_declined")
-	main.rewind_ui.restart_requested.emit()
 	Ads.enabled = false
+	main.rewind_ui.restart_requested.emit()
+	await _film_cut_shots()
+
+
+## «Заново»: герой подносит ножницы к метке, щелчок, половины плёнки падают, под темнотой — выбор героя.
+## Ножницы идут по своему времени (_t), поэтому ждём по нему, а не по настенным часам.
+func _film_cut_shots() -> void:
+	for pair in [[0.35, "18a_cut_walk"], [0.72, "18b_cut_aim"], [0.9, "18c_cut_snap"], [1.25, "18d_cut_fall"]]:
+		while main.film_cut.is_playing() and main.film_cut._t < pair[0]:
+			await get_tree().process_frame
+		await _shot(pair[1])
+	while main.film_cut.is_playing():
+		await get_tree().process_frame
+	await _shot("18e_cut_select")
 
 
 ## Финал «СНЯТО!»: взрывы в замедлении, штамп на стоп-кадре и титры.
@@ -269,6 +286,17 @@ func _finale_shots() -> void:
 	main.finale._finish()
 	await _wait(0.4)
 	await _shot("14e_finale_victory")
+
+
+## Заставка при запуске: снег с кассетой, логотип из помех и раскрытие экрана.
+func _intro_shots() -> void:
+	main.go_to_menu()
+	var intro = load("res://intro.gd").new()
+	add_child(intro)
+	for pair in [[0.9, "17a_intro_cassette"], [2.0, "17b_intro_logo"], [2.95, "17c_intro_open"]]:
+		while is_instance_valid(intro) and intro._t < pair[0]:
+			await get_tree().process_frame
+		await _shot(pair[1])
 
 
 ## Играет seconds секунд: выбор плёнки закрывается сразу, игрок неуязвим.

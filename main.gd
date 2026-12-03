@@ -7,13 +7,7 @@ enum State { MENU, PLAY, REWIND, DEAD, PICK, BANKING, VICTORY, LAST_CHANCE }
 const PlayerScript := preload("res://player.gd")
 const GhostScript := preload("res://ghost.gd")
 const EnemyScript := preload("res://enemy.gd")
-const BoomerangScript := preload("res://boomerang.gd")
-const SwingScript := preload("res://swing_fx.gd")
 const PulseScript := preload("res://pulse_fx.gd")
-const BeamScript := preload("res://beam.gd")
-const FlashFxScript := preload("res://flash_fx.gd")
-const PopKernelScript := preload("res://popkernel.gd")
-const TagShotScript := preload("res://tagshot.gd")
 const WeaponsScript := preload("res://weapons.gd")
 const BurstScript := preload("res://glitch_burst.gd")
 const CassettesScript := preload("res://cassettes.gd")
@@ -32,9 +26,14 @@ const RewindScript := preload("res://rewind.gd")
 const RewindUiScript := preload("res://rewind_ui.gd")
 const HeroDeathScript := preload("res://hero_death_fx.gd")
 const SpawnerScript := preload("res://spawner.gd")
+const WeaponFireScript := preload("res://weapon_fire.gd")
 const FinaleScript := preload("res://finale.gd")
 const PauseScript := preload("res://pause_ui.gd")
+const TakeFxScript := preload("res://take_fx.gd")
+const FilmCutScript := preload("res://film_cut.gd")
+const IntroScript := preload("res://intro.gd")
 const FocusScript := preload("res://focus.gd")
+const Art := preload("res://art.gd")
 
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
 const AD_REROLLS_PER_PICK := 1  # реклама добровольная, но барабан за роликами не должен крутиться без конца
@@ -115,8 +114,12 @@ var hud
 var vhs
 var cam
 var spawner  # spawner.gd: где и какие враги появляются
+var weapon_fire  # weapon_fire.gd: выстрелы каждого оружия
 var finale  # finale.gd: «СНЯТО!» и титры после последнего Цензора
 var pause_ui  # pause_ui.gd: пауза, настройки, «Назад» и автопауза на телефоне
+var take_fx  # take_fx.gd: хлопушка в конце дубля и плёнка перемотки
+var film_cut  # film_cut.gd: «заново» — герой отрезает дубль ножницами
+var play_intro := true  # заставка при запуске; дымовой прогон и снимки выключают
 var backdrop
 var hit_fx
 var cassettes  # cassettes.gd: полка кассет и статистика по ним
@@ -125,6 +128,9 @@ var forced_genre := -1
 var boss_spawned := false
 var boss_defeated := false
 var auto_fire := false  # огонь без кнопки: для дымового прогона и снимков, в игре выключен
+
+var _rewind_after_pick := false  # дубль снят: после выбора плёнок начнётся перемотка
+var _fresh_for := 0  # для какого дубля свежая плёнка уже выдана в конце прошлого
 
 
 func _ready() -> void:
@@ -137,6 +143,8 @@ func _ready() -> void:
 	backdrop.cam = cam
 	spawner = SpawnerScript.new()
 	spawner.main = self
+	weapon_fire = WeaponFireScript.new()
+	weapon_fire.main = self
 	hit_fx = HitFxScript.new()
 	add_child(hit_fx)
 	vhs = VhsScript.new()
@@ -174,6 +182,13 @@ func _ready() -> void:
 	pause_ui = PauseScript.new()
 	pause_ui.main = self
 	add_child(pause_ui)
+	take_fx = TakeFxScript.new()
+	add_child(take_fx)
+	film_cut = FilmCutScript.new()
+	add_child(film_cut)
+	film_cut.covered.connect(_on_cut_covered)
+	if play_intro:
+		add_child(IntroScript.new())
 	rewind_ui.menu_requested.connect(rewind.request_menu)
 	var progress := ConfigFile.new()
 	if progress.load(progress_path) == OK:
@@ -238,6 +253,9 @@ func magnet_radius() -> float:
 
 func _start_run(mode: String = "campaign") -> void:
 	finale.stop()
+	take_fx.clear()
+	_rewind_after_pick = false
+	_fresh_for = 0
 	get_tree().paused = false
 	run_menu.hide_panel()
 	picker.close()
@@ -306,13 +324,16 @@ func _start_take() -> void:
 	invuln = 0.0
 	rerolls_left = 1
 	cam.reset()
-	if take >= 2:  # бесплатная плёнка в начале каждого нового дубля
+	if take >= 2 and _fresh_for != take:  # бесплатная плёнка в начале дубля, если её не дали в конце прошлого
 		pending.append({"key": "%d_t%d" % [run_seed, take], "title": "СВЕЖАЯ ПЛЁНКА"})
 
 
 func _clear_world() -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.dead = true  # до конца кадра враг ещё в дереве: пусть уже никого не трогает
 	for group in ["enemies", "bullets", "ghosts", "fx", "pickups"]:
 		for n in get_tree().get_nodes_in_group(group):
+			n.remove_from_group(group)
 			n.queue_free()
 	if hit_fx:
 		hit_fx.clear()
@@ -320,14 +341,25 @@ func _clear_world() -> void:
 
 func finish_take() -> void:
 	state = State.BANKING
-	Sound.play("rewind")
 	bank_timer = 3.0
 	player.active = false
 	vhs.pulse(0.4)
-	hud.msg.text = "ПЕРЕМОТКА\n\nОСКОЛКИ ВОЗВРАЩАЮТСЯ К ТЕБЕ"
+	hud.msg.text = ""
+	take_fx.clap(take)  # хлопушка «снято», пока осколки летят к герою
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.target = player
 		p.attracted = true
+
+
+## Дубль снят: сначала выбор плёнок — уровни за собранные осколки и свежая плёнка следующего дубля,
+## и только после последнего выбора перемотка. Плёнка перемотки не застывает поверх карточек.
+func _end_take() -> void:
+	for p in get_tree().get_nodes_in_group("pickups"):
+		p.collect()  # недолетевшие осколки засчитываются до выбора, а не после
+	_fresh_for = take + 1
+	pending.append({"key": "%d_t%d" % [run_seed, take + 1], "title": "СВЕЖАЯ ПЛЁНКА"})
+	_rewind_after_pick = true
+	_open_picker()
 
 
 func _complete_take() -> void:
@@ -338,10 +370,12 @@ func _complete_take() -> void:
 	cassettes.add_take(genre)
 	take += 1
 	state = State.REWIND
-	rewind_timer = 0.8
+	Sound.play("rewind")
+	rewind_timer = TakeFxScript.WIPE_TIME / 2.0  # новый дубль начнётся, когда плёнка закроет экран
 	player.active = false
 	_clear_world()
-	hud.msg.text = "REWIND"
+	hud.msg.text = ""
+	take_fx.wipe(take)
 
 
 func is_boss_take() -> bool:
@@ -401,6 +435,8 @@ func _on_endless_continue_requested() -> void:
 
 func _on_menu_requested() -> void:
 	finale.stop()
+	take_fx.clear()
+	_rewind_after_pick = false
 	get_tree().paused = false
 	rewind.reset()
 	_clear_world()
@@ -418,6 +454,16 @@ func _on_menu_requested() -> void:
 ## Выход в главное меню с экрана смерти.
 func go_to_menu() -> void:
 	_on_menu_requested()
+
+
+## «Заново» с экрана смерти: герой отрезает дубль ножницами (film_cut.gd), под темнотой — выбор героя.
+func cut_take() -> void:
+	film_cut.play(Art.hero_texture(Recorder.hero), take)
+
+
+func _on_cut_covered() -> void:
+	_on_menu_requested()
+	run_menu.open_select(false)
 
 
 func player_died() -> void:
@@ -516,8 +562,15 @@ func _on_picked(id: String) -> void:
 	Sound.play("pick")
 	_apply_pick(id)
 	picker.close()
+	if _rewind_after_pick and not pending.is_empty():
+		_open_picker()  # следующий выбор сразу: между ними дубль не идёт
+		return
 	get_tree().paused = false
 	player.reset_input()
+	if _rewind_after_pick:
+		_rewind_after_pick = false
+		_complete_take()
+		return
 	state = State.PLAY
 
 
@@ -578,7 +631,7 @@ func _physics_process(delta: float) -> void:
 		State.MENU, State.VICTORY:
 			pass
 		State.PLAY:
-			if pending.size() > 0:
+			if pending.size() > 0 and not take_fx.busy():  # выбор ждёт, пока плёнка перемотки не уйдёт
 				_open_picker()
 				return
 			take_time += delta
@@ -606,8 +659,11 @@ func _physics_process(delta: float) -> void:
 				_start_take()
 		State.BANKING:
 			bank_timer -= delta
-			if bank_timer <= 0.0 or get_tree().get_nodes_in_group("pickups").is_empty():
-				_complete_take()
+			# Выбор плёнок ставит игру на паузу, а хлопушка живёт в игровом времени: откроешь выбор раньше,
+			# чем она уехала, — и она застынет поверх карточек. Поэтому ждём её до конца.
+			var collected := bank_timer <= 0.0 or get_tree().get_nodes_in_group("pickups").is_empty()
+			if collected and not take_fx.busy():
+				_end_take()
 		State.DEAD:
 			dead_time += delta
 			if rewind.beat and dead_time >= rewind.DEATH_BEAT:
@@ -639,27 +695,27 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 		var dir := Vector2.ZERO
 		match id:
 			"cassette":
-				dir = _fire_cassette(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_cassette(prm, actor, source, dmg, size)
 			"bat":
-				dir = _fire_bat(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_bat(prm, actor, source, dmg, size)
 			"remote":
-				dir = _fire_remote(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_remote(prm, actor, source, dmg, size)
 			"flash":
-				dir = _fire_flash(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_flash(prm, actor, source, dmg, size)
 			"rewind":
-				dir = _fire_cassette(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_cassette(prm, actor, source, dmg, size)
 			"homerun":
-				dir = _fire_bat(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_bat(prm, actor, source, dmg, size)
 			"stopframe":
-				dir = _fire_stopframe(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_stopframe(prm, actor, source, dmg, size)
 			"clearance":
-				dir = _fire_pricetags(prm, actor, source, dmg, size, lo)
+				dir = weapon_fire.fire_pricetags(prm, actor, source, dmg, size, lo)
 			"flashlight":
-				dir = _fire_flashlight(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_flashlight(prm, actor, source, dmg, size)
 			"popgun":
-				dir = _fire_popgun(prm, actor, source, dmg, size)
+				dir = weapon_fire.fire_popgun(prm, actor, source, dmg, size)
 			"pricetags":
-				dir = _fire_pricetags(prm, actor, source, dmg, size, lo)
+				dir = weapon_fire.fire_pricetags(prm, actor, source, dmg, size, lo)
 		if dir != Vector2.ZERO:
 			if source == "player":  # копии стреляют молча: их выстрелы утонули бы в общем шуме
 				Sound.play(SHOT_SOUNDS.get(id, "shot_cassette"))
@@ -678,220 +734,6 @@ func _manual_weapon(id: String) -> bool:
 	var start := UpgradesScript.start_weapon(Recorder.hero)
 	var def: Dictionary = UpgradesScript.CATALOG[id]
 	return id == start or start in def.get("parts", [])
-
-
-## Ближайшие живые враги: [[расстояние, враг], ...] по возрастанию.
-func _nearest_enemies(pos: Vector2, max_dist: float, count: int) -> Array:
-	var arr: Array = []
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
-			continue
-		var d: float = pos.distance_to(e.position)
-		if d <= max_dist:
-			arr.append([d, e])
-	arr.sort_custom(func(a, b): return a[0] < b[0])
-	return arr.slice(0, count)
-
-
-func _fire_cassette(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var n := int(prm["count"])
-	var near := _nearest_enemies(actor.position, 600.0, n)
-	if near.is_empty():
-		return Vector2.ZERO
-	var dir1: Vector2 = (near[0][1].position - actor.position).normalized()
-	var dirs: Array = []
-	for i in n:
-		if i < near.size():
-			dirs.append((near[i][1].position - actor.position).normalized())
-		else:  # врагов меньше, чем кассет: лишние летят веером
-			dirs.append(dir1.rotated(0.45 * float(i - near.size() + 1) * (1.0 if i % 2 == 1 else -1.0)))
-	for d in dirs:
-		var b := BoomerangScript.new()
-		b.position = actor.position
-		b.owner_node = actor
-		b.source = source
-		b.dir = d
-		b.damage = dmg
-		b.size_mult = size
-		b.pierce = int(prm["pierce"])
-		b.ret_mult = float(prm["ret"])
-		b.pull_r = float(prm.get("pull_r", 0.0)) * size
-		b.pull = float(prm.get("pull", 0.0))
-		add_child(b)
-	return dir1
-
-
-func _fire_bat(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var radius: float = float(prm["radius"]) * size
-	var near := _nearest_enemies(actor.position, radius * 1.4, 1)
-	if near.is_empty():
-		return Vector2.ZERO
-	var dir: Vector2 = (near[0][1].position - actor.position).normalized()
-	var arc: float = prm["arc"]
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
-			continue
-		var v: Vector2 = e.position - actor.position
-		if v.length() > radius + e.hit_r * 0.5:
-			continue
-		if arc < 359.0 and absf(angle_difference(dir.angle(), v.angle())) > deg_to_rad(arc) / 2.0:
-			continue
-		e.hit(dmg, source)
-		if not e.dead and e.kind != 6:
-			e.position += v.normalized() * 36.0  # отбрасывание
-	var col := Color("fff44f") if source == "player" else Color("00f0ff")
-	var fx := SwingScript.new()
-	fx.position = actor.position
-	fx.dir_angle = dir.angle()
-	fx.radius = radius
-	fx.arc_deg = arc
-	fx.color = col
-	add_child(fx)
-	if prm.has("boom_r"):  # Монтаж «Хоум-ран»: ослепляющий взрыв в точке удара
-		var c: Vector2 = actor.position + dir * radius * 0.7
-		var boom_r: float = float(prm["boom_r"]) * size
-		var k: float = dmg / float(prm["dmg"])
-		for e in get_tree().get_nodes_in_group("enemies"):
-			if not e.dead and c.distance_to(e.position) <= boom_r + e.hit_r * 0.5:
-				e.blind(float(prm["blind"]), float(prm["hit"]) * k, source)
-		var bfx := PulseScript.new()
-		bfx.position = c
-		bfx.radius = boom_r
-		bfx.color = Color("ffffff")
-		bfx.bars = false
-		bfx.life = 0.4
-		add_child(bfx)
-	return dir
-
-
-func _fire_remote(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var radius: float = float(prm["radius"]) * size
-	var near := _nearest_enemies(actor.position, radius * 1.1, 1)
-	if near.is_empty():
-		return Vector2.ZERO
-	var dir: Vector2 = (near[0][1].position - actor.position).normalized()
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
-			continue
-		if actor.position.distance_to(e.position) > radius + e.hit_r * 0.3:
-			continue
-		e.hit(dmg, source)
-		e.freeze(float(prm["freeze"]))
-	var fx := PulseScript.new()
-	fx.position = actor.position
-	fx.radius = radius
-	fx.color = Color("fff44f") if source == "player" else Color("00f0ff")
-	add_child(fx)
-	return dir
-
-
-func _fire_flash(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var radius: float = float(prm["radius"]) * size
-	var near := _nearest_enemies(actor.position, radius, 1)
-	if near.is_empty():
-		return Vector2.ZERO
-	var dir: Vector2 = (near[0][1].position - actor.position).normalized()
-	var arc: float = prm["arc"]
-	var k: float = dmg / float(prm["dmg"])
-	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
-			continue
-		var v: Vector2 = e.position - actor.position
-		if v.length() > radius + e.hit_r * 0.5:
-			continue
-		if arc < 359.0 and absf(angle_difference(dir.angle(), v.angle())) > deg_to_rad(arc) / 2.0:
-			continue
-		e.hit(dmg, source)
-		e.blind(float(prm["blind"]), float(prm["hit"]) * k, source)
-	var fx := FlashFxScript.new()
-	fx.position = actor.position
-	fx.dir_angle = dir.angle()
-	fx.radius = radius
-	fx.arc_deg = arc
-	fx.color = Color("fff44f") if source == "player" else Color("00f0ff")
-	add_child(fx)
-	return dir
-
-
-## Монтаж «Стоп-кадр»: волна паузы пульта, затем луч сжигает замороженных.
-func _fire_stopframe(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var dir := _fire_remote(prm, actor, source, dmg, size)
-	if dir == Vector2.ZERO:
-		return Vector2.ZERO
-	var k: float = dmg / float(prm["dmg"])
-	var b := BeamScript.new()
-	b.owner_node = actor
-	b.main = self
-	b.source = source
-	b.dir = dir
-	b.damage = float(prm["bdmg"]) * k
-	b.length = float(prm["len"]) * size
-	b.width = float(prm["w"]) * size
-	b.duration = float(prm["dur"])
-	b.ramp = float(prm["ramp"])
-	b.position = actor.position
-	add_child(b)
-	return dir
-
-
-func _fire_flashlight(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var length: float = float(prm["len"]) * size
-	var near := _nearest_enemies(actor.position, length, 1)
-	if near.is_empty():
-		return Vector2.ZERO
-	var b := BeamScript.new()
-	b.owner_node = actor
-	b.main = self
-	b.source = source
-	b.dir = (near[0][1].position - actor.position).normalized()
-	b.damage = dmg
-	b.length = length
-	b.width = float(prm["w"]) * size
-	b.duration = float(prm["dur"])
-	b.ramp = float(prm["ramp"])
-	b.position = actor.position
-	add_child(b)
-	return b.dir
-
-
-func _fire_popgun(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
-	var near := _nearest_enemies(actor.position, 520.0, 1)
-	if near.is_empty():
-		return Vector2.ZERO
-	var dir1: Vector2 = (near[0][1].position - actor.position).normalized()
-	var n := int(prm["count"])
-	for i in n:
-		var spread := (float(i) - (n - 1) / 2.0) * 0.16  # веером; при чётном числе зёрен ни одно не улетает мимо
-		var k := PopKernelScript.new()
-		k.position = actor.position
-		k.main = self
-		k.source = source
-		k.vel = dir1.rotated(spread) * 520.0
-		k.damage = dmg
-		k.radius = float(prm["radius"]) * size
-		add_child(k)
-	return dir1
-
-
-func _fire_pricetags(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float, lo) -> Vector2:
-	var near := _nearest_enemies(actor.position, 520.0, int(prm["count"]))
-	if near.is_empty():
-		return Vector2.ZERO
-	for item in near:
-		var t := TagShotScript.new()
-		t.position = actor.position
-		t.main = self
-		t.target = item[1]
-		t.source = source
-		t.damage = dmg
-		t.mark_dur = float(prm["dur"]) * lo.mult("mark_time")
-		t.mark_mult = float(prm["mult"])
-		t.boom_r = float(prm["boom_r"]) * size
-		t.boom_dmg = float(prm["boom_dmg"]) * lo.mult("damage") * _dmg_scale(source)
-		t.pop_r = float(prm.get("pop_r", 0.0)) * size
-		t.pop_dmg = float(prm.get("pop_dmg", 0.0)) * lo.mult("damage") * _dmg_scale(source)
-		add_child(t)
-	return (near[0][1].position - actor.position).normalized()
 
 
 ## Взрыв по области: урон всем живым врагам в радиусе + круг-эффект.

@@ -110,10 +110,11 @@ func _on_ad_done(rewarded: bool) -> void:
 	apply()
 
 
-## «Заново»: новый забег тем же героем и в том же режиме.
+## «Заново»: герой ножницами отрезает неудачный дубль, и забег начинается заново с выбора героя.
+## Пауза не снимается: пока режут плёнку, мир за ней стоит.
 func request_restart() -> void:
-	if _leave():
-		main.restart_run()
+	if _leave(false):
+		main.cut_take()
 
 
 ## «В меню»: забег закончен, главное меню.
@@ -123,12 +124,13 @@ func request_menu() -> void:
 
 
 ## Уйти с экрана смерти: убийства этого дубля записываются на кассету, экран закрывается, пауза снимается.
-func _leave() -> bool:
+func _leave(unpause: bool = true) -> bool:
 	if main.state != main.State.LAST_CHANCE or ui.is_locked() or ad_waiting:
 		return false
 	main.cassettes.sync_kills(main.genre, main.kills)
 	ui.close()
-	main.get_tree().paused = false
+	if unpause:
+		main.get_tree().paused = false
 	return true
 
 
