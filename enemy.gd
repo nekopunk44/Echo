@@ -90,7 +90,9 @@ func _physics_process(delta: float) -> void:
 	if mark_t <= 0.0 and mark_mult != 1.0:
 		mark_mult = 1.0
 		mark_boom_r = 0.0
-	if not main.is_playing() or not is_instance_valid(target):
+	# Убить можно только нынешнего героя: враги прошлого забега живут до конца кадра, в котором их убрали,
+	# и без этой проверки задевали только что появившегося героя.
+	if dead or not main.is_playing() or not is_instance_valid(target) or target != main.player:
 		queue_redraw()
 		return
 	if freeze_t > 0.0:
