@@ -1,4 +1,4 @@
-extends CanvasLaye
+extends CanvasLayer
 ## «Заново»: рука Цензора режет вертикальную плёнку.
 
 signal covered  # экран полностью тёмный: пора подменить картинку под ним
