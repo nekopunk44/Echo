@@ -109,3 +109,29 @@ jobs:
           name: echo-debug-apk
           path: build/echo.apk
           retention-days: 14
+
+  # Свежая сборка для телефона: после зелёного прогона на main APK выкладывается в выпуск «latest»
+  # с постоянной ссылкой releases/download/latest/echo.apk. Выпуск пересоздаётся на каждый push.
+  release:
+    name: Выпуск APK
+    needs: [lint, smoke, android]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: echo-debug-apk
+      - name: Обновить выпуск latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create latest echo.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "ECHO — свежая сборка для Android" \
+            --notes "Отладочная сборка из main, коммит ${GITHUB_SHA::7}. Ставится поверх прежней: все сборки подписаны одним отладочным ключом. На телефоне разреши установку из этого источника."
