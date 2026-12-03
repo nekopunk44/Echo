@@ -8,6 +8,7 @@ const HITSTOP_SCALE := 0.05
 const VIEW := Vector2(720, 1280)  # кадр игры
 const FOLLOW := 9.0  # как быстро камера догоняет героя: чуть мягче мгновенного, но без отставания в толпе
 const ZOOM_SPEED := 2.6
+const BUZZ_MS := 200.0  # вибрация при amount = 1: смерть Цензора; удар по броне выходит в 100 мс
 
 var trauma := 0.0
 var focus_scale := 1.0  # скорость мира, которую просит «Фокус» или такт смерти
@@ -36,8 +37,11 @@ func zoom_to(amount: float) -> void:
 
 
 ## Тряска копится: несколько ударов подряд трясут сильнее одного.
+## Трясут только крупные события, поэтому здесь же и вибрация телефона; обе выключаются в настройках по отдельности.
 func shake(amount: float) -> void:
-	trauma = minf(1.0, trauma + amount)
+	Settings.buzz(int(amount * BUZZ_MS))
+	if Settings.shake:
+		trauma = minf(1.0, trauma + amount)
 
 
 ## Мир почти замирает на seconds реального времени.

@@ -42,6 +42,7 @@ func _process(delta: float) -> void:
 	_rewind_left = maxf(0.0, _rewind_left - real)
 	var target := 1.0 if rewind_hold or _rewind_left > 0.0 else 0.0
 	rewind = move_toward(rewind, target, REWIND_FADE * real)
+	_mat.set_shader_parameter("strength", Settings.vhs_strength())
 	_mat.set_shader_parameter("glitch", glitch)
 	_mat.set_shader_parameter("slow", slow)
 	_mat.set_shader_parameter("rewind", rewind)
