@@ -334,6 +334,18 @@ def sfx():
     n = n_of(0.6)
     s["stamp"] = fade(soft(osc("sine", sweep(110, 42, n), n) * decay(n, 0.45) + lowpass(noise(n), 600) * decay(n, 0.2), 1.6))
 
+    # Заставка: шум нарастает и обрывается аккордом с эхом — логотип ECHO собрался.
+    n = n_of(2.4)
+    riser_n = n_of(0.45)
+    riser = lowpass(noise(riser_n), sweep(300, 6000, riser_n)) * np.linspace(0, 1, riser_n) ** 2 * 0.6
+    stab = np.zeros(n)
+    m = n - riser_n
+    for f in ("A3", "E4", "G4", "B4", "C5"):
+        tone = osc("saw", note(f), m) + osc("saw", note(f) * 1.005, m)
+        stab[riser_n:] += lowpass(tone, 600 + 3200 * decay(m, 0.6)) * decay(m, 1.4) * 0.16
+    stab[riser_n:] += osc("sine", sweep(110, 40, m), m) * decay(m, 0.5) * 0.7
+    s["intro"] = fade(soft(echo(np.concatenate([riser, np.zeros(m)]) + stab, 0.24, 0.4, 4, 0.45), 1.3))
+
     # Проектор для стартовой проекционной: гул мотора и щелчки плёнки 24 кадра в секунду, ровно 2 с — петля.
     n = n_of(2.0)
     motor = lowpass(osc("saw", 50, n) + osc("saw", 100, n) * 0.4, 380) * 0.35
@@ -343,6 +355,19 @@ def sfx():
         gate[a : a + n_of(0.004)] = 1.0
     clacks = lowpass(noise(n) * gate, 3000) * 0.9
     s["projector"] = motor + clacks + lowpass(noise(n), 900) * 0.04
+
+    # Ножницы режут плёнку: короткий скрежет лезвий, звонкий щелчок смыкания и глухой рывок ленты.
+    # Свой генератор шума и эхо без случайности: общий rng не сдвигается, музыка остаётся прежней.
+    cut_rng = np.random.default_rng(2207)
+    n = n_of(0.45)
+    slide_n = n_of(0.09)
+    snip = np.zeros(n)
+    snip[:slide_n] = highpass(cut_rng.uniform(-1, 1, slide_n), 2500) * np.linspace(0.2, 1.0, slide_n) * 0.5
+    m = n - slide_n
+    snip[slide_n : slide_n + n_of(0.004)] += cut_rng.uniform(-1, 1, n_of(0.004)) * 1.6
+    ring = osc("sine", 3150, m) + osc("sine", 4870, m) * 0.6 + osc("sine", 2210, m) * 0.4
+    snip[slide_n:] += ring * decay(m, 0.12) * 0.35 + osc("sine", sweep(160, 60, m), m) * decay(m, 0.1) * 0.5
+    s["snip"] = fade(echo(snip, 0.045, 0.3, 3, 0.25))
 
     for name, x in s.items():
         peak = 0.6 if name == "projector" else 0.85

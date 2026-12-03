@@ -9,6 +9,7 @@ signal finished
 
 const Art := preload("res://art.gd")
 const UpgradesScript := preload("res://upgrades.gd")
+const Logo := preload("res://logo_art.gd")
 
 const SLOWMO := 0.3
 const ZOOM := 1.45
@@ -53,7 +54,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 15  # над HUD и экраном выбора, под меню
 	root = Control.new()
-	root.size = Vector2(720, 1280)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.visible = false
 	root.draw.connect(_draw_overlay)
@@ -154,14 +155,14 @@ func _freeze() -> void:
 
 
 func _roll(real: float) -> void:
-	var stop_at := _credits_h - 640.0 - 60.0  # «КОНЕЦ» встаёт посреди экрана
+	var stop_at := _credits_h - root.size.y / 2.0 - 60.0  # «КОНЕЦ» встаёт посреди экрана
 	if _scroll < stop_at:
 		_scroll = minf(stop_at, _scroll + real * CREDITS_SPEED * (FAST if _hold else 1.0))
 	else:
 		_end_left -= real * (FAST if _hold else 1.0)
 		if _end_left <= 0.0:
 			_finish()
-	credits.position.y = 1280.0 - _scroll
+	credits.position.y = root.size.y - _scroll
 
 
 ## Пропустить финал сразу к экрану победы («Назад» на телефоне).
@@ -199,7 +200,7 @@ func _build_credits(hero: String, stats: Dictionary) -> void:
 	y = _text("ECHO", y, 96, Art.WHITE, Art.OSD_FONT, true) + 20.0
 	y = _text("КИНОТЕАТР «ЭХО» ПРЕДСТАВЛЯЕТ", y, 22, LILAC) + 120.0
 	y = _text("В ГЛАВНОЙ РОЛИ", y, 24, Art.CYAN) + 16.0
-	y = _sprite(_hero_texture(hero), Vector2(360, y), 230.0) + 12.0
+	y = _sprite(Art.hero_texture(hero), Vector2(360, y), 230.0) + 12.0
 	y = _text(UpgradesScript.HERO_INFO[hero]["name"], y, 48, Art.WHITE) + 110.0
 	y = _text("ЗЛОДЕЙ", y, 24, Art.PINK) + 16.0
 	y = _sprite(load("res://assets/enemy_censor.png"), Vector2(360, y), 230.0) + 12.0
@@ -269,11 +270,6 @@ func _sprite(tex: Texture2D, top: Vector2, height: float) -> float:
 	return top.y + height
 
 
-func _hero_texture(hero: String) -> Texture2D:
-	var path := "res://assets/hero_%s.png" % hero
-	return load(path if ResourceLoader.exists(path) else "res://assets/player.png")
-
-
 # ---------- стоп-кадр, хлопушка, штамп ----------
 
 
@@ -298,9 +294,9 @@ func _draw_overlay() -> void:
 func _draw_film_edges(alpha: float) -> void:
 	var scroll := fposmod(_scroll, 56.0)
 	for x in [0.0, 676.0]:
-		root.draw_rect(Rect2(x, 0, 44, 1280), Color(0.02, 0.01, 0.04, alpha))
+		root.draw_rect(Rect2(x, 0, 44, root.size.y), Color(0.02, 0.01, 0.04, alpha))
 		var y := -56.0 - scroll
-		while y < 1336.0:
+		while y < root.size.y + 56.0:
 			root.draw_rect(Rect2(x + 12, y, 20, 30), Color(LILAC, 0.35 * alpha))
 			y += 56.0
 
@@ -308,40 +304,11 @@ func _draw_film_edges(alpha: float) -> void:
 ## Хлопушка падает сверху и щёлкает: верхняя планка закрывается в CLAP_AT.
 func _draw_board(k: float, fade: float) -> void:
 	var drop := clampf(k / 0.2, 0.0, 1.0)
-	var center := Vector2(360, lerpf(-200.0, 470.0, 1.0 - pow(1.0 - drop, 3.0)))
-	var body := Rect2(center - Vector2(190, 0), Vector2(380, 230))
-	root.draw_rect(body.grow(6.0), Color(Art.WHITE, 0.9 * fade))
-	root.draw_rect(body, Color(0.08, 0.06, 0.1, fade))
-	var font: Font = Art.OSD_FONT
-	for i in 3:
-		var line: String = ["ECHO", "ДУБЛЬ 12", "СЦЕНА: ФИНАЛ"][i]
-		root.draw_line(
-			body.position + Vector2(16, 70 + i * 62),
-			body.position + Vector2(364, 70 + i * 62),
-			Color(1, 1, 1, 0.3 * fade),
-			2.0
-		)
-		var bold: Font = Art.BOLD_FONT
-		root.draw_string(
-			bold if i > 0 else font,
-			body.position + Vector2(24, 54 + i * 62),
-			line,
-			HORIZONTAL_ALIGNMENT_LEFT,
-			330,
-			30,
-			Color(Art.WHITE, fade)
-		)
+	var oy := (root.size.y - 1280.0) / 2.0  # на вытянутом экране сцена в середине, а не выше неё
+	var center := Vector2(360, lerpf(-200.0, 470.0 + oy, 1.0 - pow(1.0 - drop, 3.0)))
 	var open := 0.0 if k >= CLAP_AT else lerpf(-0.55, -0.35, k / CLAP_AT)
-	var hinge := body.position + Vector2(0, -6)
-	root.draw_set_transform(hinge, open, Vector2.ONE)
-	root.draw_rect(Rect2(0, -44, 380, 44), Color(0.08, 0.06, 0.1, fade))
-	for i in 6:  # косые полосы планки
-		var x := 14.0 + i * 62.0
-		root.draw_colored_polygon(
-			PackedVector2Array([Vector2(x, -44), Vector2(x + 30, -44), Vector2(x + 8, 0), Vector2(x - 22, 0)]),
-			Color(Art.WHITE, fade)
-		)
-	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	Logo.clapperboard(root, center, open, ["ECHO", "ДУБЛЬ 12", "СЦЕНА: ФИНАЛ"], fade)
+	var hinge := center + Vector2(-190, -6)
 	if k >= CLAP_AT and k < CLAP_AT + 0.12:  # щелчок: вспышка у шарнира
 		root.draw_circle(hinge, 60.0 * (1.0 - (k - CLAP_AT) / 0.12), Color(Art.YELLOW, 0.8 * fade))
 
@@ -352,7 +319,7 @@ func _draw_stamp(k: float, fade: float) -> void:
 		return
 	var s := clampf((k - SLAM_AT) / 0.18, 0.0, 1.0)
 	var size_k := lerpf(2.6, 1.0, s * s)
-	var center := Vector2(360, 820)
+	var center := Vector2(360, 820.0 + (root.size.y - 1280.0) / 2.0)
 	root.draw_set_transform(center, -0.18, Vector2.ONE * size_k)
 	var alpha := s * fade
 	var box := Rect2(-230, -70, 460, 140)

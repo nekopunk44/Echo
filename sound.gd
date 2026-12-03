@@ -39,6 +39,8 @@ const SOUNDS := {
 	"armor": [-6.0, 0.2, 0.0],
 	"clap": [-2.0, 0.2, 0.0],
 	"stamp": [-3.0, 0.2, 0.0],
+	"intro": [-3.0, 1.0, 0.0],
+	"snip": [-4.0, 0.3, 0.0],
 }
 const MUSIC_DB := -9.0
 const CROSSFADE := 0.8

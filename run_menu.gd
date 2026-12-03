@@ -79,7 +79,6 @@ var root: Control
 var title_page: Control
 var select_page: Control
 var title_labels: Array = []  # голубой и розовый сдвиг под основным текстом
-var tagline_label: Label
 var detail_label: Label
 var detail_plate: Panel  # тёмная плашка под итогами на экране победы
 var start_button: Button
@@ -95,6 +94,8 @@ var campaign_button: Button
 var endless_button: Button
 var menu_button: Button
 var settings_button: Button  # шестерёнка на стартовой сцене
+var title_bottom: Control  # низ стартовой сцены прижат к низу экрана на любом телефоне
+var select_bottom: Control  # низ выбора героя: лента, кнопки, табличка оружия
 var selected_hero := "clerk"
 var victory_visible := false
 var _card_styles: Array = []  # [обычная, выбранная]
@@ -180,12 +181,11 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 	root.visible = true
 	victory_visible = false
 	_set_title("ECHO", 112)
-	tagline_label.visible = true
 	detail_label.visible = false
 	detail_plate.visible = false
 	start_button.visible = true
 	menu_button.visible = false
-	endless_button.reparent(select_page)
+	endless_button.reparent(select_bottom)
 	endless_button.position = Vector2(100, 1136)
 	endless_button.disabled = not endless_available
 	endless_button.text = "БЕСКОНЕЧНЫЙ РЕЖИМ" if endless_available else "БЕСКОНЕЧНЫЙ — ПОСЛЕ КАМПАНИИ"
@@ -207,12 +207,11 @@ func show_victory(kills: int, level: int) -> void:
 	title_page.modulate.a = 1.0
 	select_page.visible = false
 	_set_title("THE END", 72)
-	tagline_label.visible = false
 	detail_label.visible = true
 	detail_plate.visible = true
 	detail_label.text = "ФИНАЛЬНЫЙ КАДР, ЦЕНЗОР ПОВЕРЖЕН\nУБИЙСТВ: %d, УРОВЕНЬ: %d" % [kills, level]
 	start_button.visible = false
-	endless_button.reparent(title_page)
+	endless_button.reparent(title_bottom)
 	endless_button.position = Vector2(100, 1040)
 	endless_button.disabled = false
 	endless_button.text = "ПРОДОЛЖИТЬ В БЕСКОНЕЧНОМ"
@@ -249,9 +248,6 @@ func _build_title_page() -> void:
 		l.add_theme_font_override("font", Art.OSD_FONT)
 		title_page.add_child(l)
 		title_labels.append(l)
-	tagline_label = _label("КИНОТЕАТР «ЭХО», НОЧНАЯ СМЕНА", Vector2(40, 222), Vector2(640, 36), 22, Art.CYAN)
-	tagline_label.add_theme_font_override("font", Art.BOLD_FONT)
-	title_page.add_child(tagline_label)
 	# Итоги победы ложатся поверх афиши и бобины, поэтому под ними плашка.
 	detail_plate = Panel.new()
 	detail_plate.position = Vector2(40, 226)
@@ -263,12 +259,13 @@ func _build_title_page() -> void:
 	detail_label.add_theme_font_override("font", Art.BOLD_FONT)
 	title_page.add_child(detail_label)
 
+	title_bottom = Art.frame(title_page, 1.0)
 	start_button = _glow_button("НАЧАТЬ СМЕНУ", "", Vector2(100, 1110))
 	start_button.pressed.connect(open_select)
-	title_page.add_child(start_button)
+	title_bottom.add_child(start_button)
 	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 1136), Vector2(520, 76), Art.PINK)
 	menu_button.pressed.connect(func(): menu_requested.emit())
-	title_page.add_child(menu_button)
+	title_bottom.add_child(menu_button)
 	settings_button = _button("", Vector2(608, 24), Vector2(88, 88), PANEL_BORDER)
 	settings_button.tooltip_text = "Настройки"
 	var gear := Control.new()
@@ -294,7 +291,8 @@ func _build_select_page() -> void:
 	hero_stage.hero_height = HERO_HEIGHT
 	hero_stage.show_ring = false
 	select_page.add_child(hero_stage)
-	select_page.add_child(BottomShade.new())
+	select_bottom = Art.frame(select_page, 1.0)
+	select_bottom.add_child(BottomShade.new())
 
 	var back := _button("", Vector2(24, 26), Vector2(88, 88), PANEL_BORDER)
 	back.tooltip_text = "Назад"
@@ -309,10 +307,10 @@ func _build_select_page() -> void:
 
 	campaign_button = _glow_button("КАМПАНИЯ", "", Vector2(100, 1028))
 	campaign_button.pressed.connect(func(): campaign_requested.emit(selected_hero))
-	select_page.add_child(campaign_button)
+	select_bottom.add_child(campaign_button)
 	endless_button = _button("БЕСКОНЕЧНЫЙ РЕЖИМ", Vector2(100, 1136), Vector2(520, 72), LILAC)
 	endless_button.pressed.connect(_on_endless_pressed)
-	select_page.add_child(endless_button)
+	select_bottom.add_child(endless_button)
 
 
 ## Шестерёнка: зубцы по кругу и отверстие; в шрифтах игры такого значка нет.
@@ -361,7 +359,7 @@ func _build_hero_info() -> void:
 	tag.size = Vector2(294, 76)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tag.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.82), Color(Art.YELLOW, 0.7), 2))
-	select_page.add_child(tag)
+	select_bottom.add_child(tag)
 	var caption := _label("СТАРТОВОЕ ОРУЖИЕ", Vector2(0, 6), Vector2(294, 28), 18, LILAC)
 	tag.add_child(caption)
 	weapon_label = _label("", Vector2(0, 34), Vector2(294, 34), 24, Art.YELLOW)
@@ -383,7 +381,7 @@ func _build_strip() -> void:
 	var strip := Control.new()
 	var width := Upgrades.HEROES.size() * THUMB_SIZE.x + (Upgrades.HEROES.size() - 1) * THUMB_GAP
 	strip.position = Vector2((720.0 - width) / 2.0, STRIP_TOP)
-	select_page.add_child(strip)
+	select_bottom.add_child(strip)
 	for i in Upgrades.HEROES.size():
 		var card := _hero_card(Upgrades.HEROES[i])
 		card.position = Vector2(i * (THUMB_SIZE.x + THUMB_GAP), 0)
@@ -436,7 +434,7 @@ func _select_hero(hero: String, animate: bool = true) -> void:
 		# Выбранная карточка приподнята над лентой.
 		hero_cards[i].position.y = -8.0 if chosen else 0.0
 	room.show_room(hero, animate)
-	hero_stage.show_hero(_hero_texture(hero), animate)
+	hero_stage.show_hero(Art.hero_texture(hero), animate)
 	var info: Dictionary = Upgrades.HERO_INFO[hero]
 	room_label.text = RoomScript.title_of(hero)
 	hero_name_label.text = info["name"]
@@ -444,11 +442,6 @@ func _select_hero(hero: String, animate: bool = true) -> void:
 	hero_name_label.add_theme_font_size_override("font_size", 40 if info["name"].length() <= 12 else 34)
 	trait_label.text = info["trait"]
 	weapon_label.text = Upgrades.CATALOG[info["start_weapon"]]["name"]
-
-
-func _hero_texture(hero: String) -> Texture2D:
-	var path := "res://assets/hero_%s.png" % hero
-	return load(path if ResourceLoader.exists(path) else "res://assets/player.png")
 
 
 func _hero_card(hero: String) -> Button:
@@ -465,7 +458,7 @@ func _hero_card(hero: String) -> Button:
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait.position = Vector2(8, 8)
 	portrait.size = THUMB_SIZE - Vector2(16, 16)
-	portrait.texture = _hero_texture(hero)
+	portrait.texture = Art.hero_texture(hero)
 	card.add_child(portrait)
 	return card
 
