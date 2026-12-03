@@ -33,6 +33,8 @@ var facing_target := 0.0
 var aim_hold := 0.0
 var bob_t := 0.0
 var bob := 0.0
+var lean := 0.0
+var breathe := 0.0
 var flash_t := 0.0
 var jitter := 0.0
 var jitter_x := 0.0
@@ -71,6 +73,8 @@ func seek(tick: int) -> void:
 		lo.add(events[ev_i][1])
 		ev_i += 1
 	cds.clear()
+	lean = 0.0
+	breathe = 0.0
 
 
 func _physics_process(delta: float) -> void:
@@ -93,6 +97,12 @@ func _physics_process(delta: float) -> void:
 		frame = IDLE_FRAME
 	bob_t += ratio * delta * 14.0
 	bob = sin(bob_t) * ratio
+	var vx := step.x / delta if delta > 0.0 else 0.0
+	var spd := step.length() / delta if delta > 0.0 else 0.0
+	lean = lerpf(lean, clampf(vx / 340.0, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
+	# Сглаживаем дыхание, чтобы при остановке и старте не было резкого скачка по высоте.
+	var breathe_target := sin(t * 2.4) if spd < 10.0 else 0.0
+	breathe = lerpf(breathe, breathe_target, 1.0 - exp(-12.0 * delta))
 	aim_hold = maxf(0.0, aim_hold - delta)
 	flash_t = maxf(0.0, flash_t - delta)
 
@@ -139,9 +149,9 @@ func _draw() -> void:
 		return
 	if tex:
 		Art.shadow(self, 24.0, 0.5 * a, SPRITE_H / 2.0 - 4.0)
-		Art.sprite(self, sil, SPRITE_H, flip, bob, red, ofs + Vector2(-3, 0))
-		Art.sprite(self, sil, SPRITE_H, flip, bob, cyan, ofs + Vector2(3, 0))
-		Art.sprite(self, tex, SPRITE_H, flip, bob, Color(1, 1, 1, 0.45 * a), ofs)
+		Art.sprite(self, sil, SPRITE_H, flip, bob, red, ofs + Vector2(-3, 0), lean, breathe)
+		Art.sprite(self, sil, SPRITE_H, flip, bob, cyan, ofs + Vector2(3, 0), lean, breathe)
+		Art.sprite(self, tex, SPRITE_H, flip, bob, Color(1, 1, 1, 0.45 * a), ofs, lean, breathe)
 		_stripes()
 		return
 

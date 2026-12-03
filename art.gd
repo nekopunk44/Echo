@@ -47,13 +47,27 @@ static func shadow(ci: CanvasItem, r: float, alpha: float = 0.35, y: float = 8.0
 
 
 ## Спрайт по центру узла (смотрит вправо в исходнике). flip = зеркалить влево.
-## bob (-1..1) даёт шаг: подпрыгивание, лёгкий наклон и сжатие.
-static func sprite(ci: CanvasItem, tex: Texture2D, h: float, flip: bool, bob: float, tint: Color, ofs: Vector2) -> void:
+## bob (-1..1) даёт шаг, lean (-1..1) — наклон вокруг ступней, breathe (-1..1) — дыхание от ступней.
+static func sprite(
+	ci: CanvasItem,
+	tex: Texture2D,
+	h: float,
+	flip: bool,
+	bob: float,
+	tint: Color,
+	ofs: Vector2,
+	lean: float = 0.0,
+	breathe: float = 0.0
+) -> void:
 	var w := h * tex.get_width() / tex.get_height()
-	var sq := absf(bob) * 0.05
-	var sx := (-1.0 if flip else 1.0) * (1.0 + sq)
-	ci.draw_set_transform(ofs + Vector2(0, -absf(bob) * 4.0), bob * 0.05, Vector2(sx, 1.0 - sq))
-	ci.draw_texture_rect(tex, Rect2(-w / 2.0, -h / 2.0, w, h), false, tint)
+	var ab := absf(bob)
+	# Опора на ступни (y = h / 2), чтобы при наклоне и дыхании ноги не уезжали от тени.
+	var step_d := 0.04 * ab  # вытягивается в шаге; в покое (bob = 0) рост прежний, без сжатия
+	var sx := (-1.0 if flip else 1.0) * (1.0 - step_d * 0.5) * (1.0 - breathe * 0.015)
+	var sy := (1.0 + step_d) * (1.0 + breathe * 0.025)
+	var rot := bob * 0.05 + lean * 0.12
+	ci.draw_set_transform(ofs + Vector2(0.0, h * 0.5 - ab * 4.0), rot, Vector2(sx, sy))
+	ci.draw_texture_rect(tex, Rect2(-w * 0.5, -h, w, h), false, tint)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

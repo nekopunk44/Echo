@@ -55,6 +55,7 @@ var tex: Texture2D
 var sil: Texture2D
 var h := 0.0
 var flip := false
+var lean := 0.0
 
 
 func _ready() -> void:
@@ -119,6 +120,8 @@ func _physics_process(delta: float) -> void:
 	var to := target.position - position
 	look = to.normalized()
 	facing = to.angle()
+	# Босс наклоняется вдвое слабее обычных врагов, чтобы крупный силуэт оставался устойчивым.
+	lean = lerpf(lean, look.x * (0.5 if kind == 6 else 1.0), 1.0 - exp(-12.0 * delta))
 	if absf(to.x) > 4.0:
 		flip = to.x < 0.0
 	position += look * speed * delta
@@ -243,18 +246,22 @@ func _draw() -> void:
 				bob = sin(age * 6.0) * 0.5  # робот: медленный и тяжёлый
 			6:
 				bob = sin(age * 4.0) * 0.4  # Цензор: размеренный шаг
+		var cur_lean := lean
+		var breathe := sin(age * 2.4)
 		if freeze_t > 0.0:
 			bob = 0.0
+			cur_lean = 0.0
+			breathe = 0.0
 		var pop_k := (HIT_POP * 0.5 if kind == 6 else HIT_POP) * (hit_flash / HIT_FLASH)
 		var cur_h := h * (1.0 + pop_k)
 		Art.shadow(self, h * 0.3, 0.3, h / 2.0 - 4.0)
-		Art.sprite(self, tex, cur_h, flip, bob, Color.WHITE, ofs)
+		Art.sprite(self, tex, cur_h, flip, bob, Color.WHITE, ofs, cur_lean, breathe)
 		if freeze_t > 0.0:
-			Art.sprite(self, sil, cur_h, flip, bob, Color(0.55, 0.9, 1.0, 0.4), ofs)
+			Art.sprite(self, sil, cur_h, flip, bob, Color(0.55, 0.9, 1.0, 0.4), ofs, cur_lean, breathe)
 		if blind_t > 0.0:
-			Art.sprite(self, sil, cur_h, flip, bob, Color(1.0, 1.0, 0.7, 0.3), ofs)
+			Art.sprite(self, sil, cur_h, flip, bob, Color(1.0, 1.0, 0.7, 0.3), ofs, cur_lean, breathe)
 		if sync_flash > 0.0 or hit_flash > 0.0:
-			Art.sprite(self, sil, cur_h, flip, bob, Color(col, 0.85), ofs)
+			Art.sprite(self, sil, cur_h, flip, bob, Color(col, 0.85), ofs, cur_lean, breathe)
 		_draw_status(-cur_h / 2.0 - 6.0 + ofs.y)
 		return
 

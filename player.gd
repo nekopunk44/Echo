@@ -43,6 +43,9 @@ var facing_target := 0.0
 var aim_hold := 0.0
 var bob_t := 0.0
 var bob := 0.0
+var t := 0.0
+var lean := 0.0
+var breathe := 0.0
 var flash_t := 0.0
 
 
@@ -100,9 +103,14 @@ func _physics_process(delta: float) -> void:
 	else:
 		anim_t = float(IDLE_FRAME)
 		frame = IDLE_FRAME
+	t += delta
 	# для запасных вариантов
 	bob_t += ratio * delta * 14.0
 	bob = sin(bob_t) * ratio
+	lean = lerpf(lean, clampf(velocity.x / SPEED, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
+	# Сглаживаем дыхание, чтобы при остановке и старте не было резкого скачка по высоте.
+	var breathe_target := sin(t * 2.4) if velocity.length() < 10.0 else 0.0
+	breathe = lerpf(breathe, breathe_target, 1.0 - exp(-12.0 * delta))
 	aim_hold = maxf(0.0, aim_hold - delta)
 	flash_t = maxf(0.0, flash_t - delta)
 
@@ -168,7 +176,7 @@ func _draw() -> void:
 		return
 	if tex:
 		Art.shadow(self, 24.0, 0.35, SPRITE_H / 2.0 - 4.0)
-		Art.sprite(self, tex, SPRITE_H, flip, bob, Color.WHITE, Vector2.ZERO)
+		Art.sprite(self, tex, SPRITE_H, flip, bob, Color.WHITE, Vector2.ZERO, lean, breathe)
 		_muzzle_flash()
 		return
 	draw_circle(Vector2.ZERO, 28.0, Color(0.0, 0.94, 1.0, 0.07))  # мягкое свечение
