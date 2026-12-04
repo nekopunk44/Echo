@@ -7,15 +7,28 @@ const EnemyScript := preload("res://actors/enemy.gd")
 const SPAWN_MARGIN := 60.0  # враги появляются сразу за краем кадра
 # Кольцо: раз в WAVE_EVERY секунд враги встают кругом вокруг героя и сходятся. Стоять на месте нельзя —
 # окружат; из кольца надо прорываться.
-const WAVE_FIRST := 7.0
-const WAVE_EVERY := 11.0
+# Темп появления: в первых дублях толпа собиралась слишком быстро (~65 врагов за 30 с), теперь ~35.
+const SPAWN_START := 1.4  # интервал между врагами в начале дубля, с
+const SPAWN_RAMP := 0.012  # на сколько интервал короче с каждой секундой дубля
+const SPAWN_PER_TAKE := 0.08  # и с каждым следующим дублем
+const SPAWN_MIN := 0.25
+const WAVE_FIRST := 12.0
+const WAVE_EVERY := 14.0
 const WAVE_RADIUS := 640.0  # чуть за краем кадра по бокам: кольцо видно, но враги не появляются вплотную
-const WAVE_BASE := 10
+const WAVE_BASE := 6
 const WAVE_PER_TAKE := 2
-const WAVE_MAX := 28
+const WAVE_MAX := 24
 const LEVEL_HP := 0.06  # враги крепнут вместе с уровнем героя: сильная сборка не выкашивает всё на подходе
 
 var main
+
+
+## Сколько ждать до следующего врага: короче к концу дубля и с каждым дублем, правило акта меняет темп.
+func next_interval() -> float:
+	var t: float = main.take_time
+	var take: int = main.take
+	var base := maxf(SPAWN_MIN, SPAWN_START - SPAWN_RAMP * t - SPAWN_PER_TAKE * (take - 1))
+	return maxf(0.08, base * float(main.ACT_RULES[main.act_index]["spawn"]) / (1.0 + 0.02 * (take - 1)))
 
 
 ## Кольцо врагов вокруг героя: они появляются со всплеском и сходятся к нему.

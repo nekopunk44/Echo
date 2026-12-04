@@ -304,7 +304,7 @@ func _start_take() -> void:
 	move_child(player, -1)  # игрок рисуется поверх копий
 	Recorder.start_take(loadout.levels)
 	take_time = 0.0
-	spawn_timer = 1.0
+	spawn_timer = 2.0  # пара секунд на то, чтобы осмотреться
 	wave_timer = SpawnerScript.WAVE_FIRST
 	boss_spawned = false
 	boss_defeated = false
@@ -640,10 +640,7 @@ func _physics_process(delta: float) -> void:
 			Recorder.record(player.position)
 			spawn_timer -= delta
 			if spawn_timer <= 0.0:
-				var base_interval := maxf(0.2, 1.1 - 0.015 * take_time - 0.1 * (take - 1))
-				spawn_timer = maxf(
-					0.08, base_interval * float(ACT_RULES[act_index]["spawn"]) / (1.0 + 0.02 * (take - 1))
-				)
+				spawn_timer = spawner.next_interval()
 				spawner.spawn_enemy()
 			wave_timer -= delta
 			if wave_timer <= 0.0:
