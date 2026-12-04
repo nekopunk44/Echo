@@ -6,11 +6,11 @@ extends Node
 ## Ошибки скрипта Godot только печатает, поэтому CI дополнительно ищет их в логе.
 
 const MainScene := preload("res://main.tscn")
-const UpgradesScript := preload("res://upgrades.gd")
-const LoadoutScript := preload("res://loadout.gd")
-const BoomerangScript := preload("res://boomerang.gd")
-const EnemyScript := preload("res://enemy.gd")
-const HeroDeathFxScript := preload("res://hero_death_fx.gd")
+const UpgradesScript := preload("res://weapons/upgrades.gd")
+const LoadoutScript := preload("res://weapons/loadout.gd")
+const BoomerangScript := preload("res://weapons/boomerang.gd")
+const EnemyScript := preload("res://actors/enemy.gd")
+const HeroDeathFxScript := preload("res://fx/hero_death_fx.gd")
 const CassetteChecks := preload("res://tests/smoke_cassettes.gd")
 const FocusChecks := preload("res://tests/smoke_focus.gd")
 const SoundChecks := preload("res://tests/smoke_sound.gd")

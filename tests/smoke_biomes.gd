@@ -1,7 +1,7 @@
 extends RefCounted
 ## Проверки биомов: плитки пола всех четырёх жанров и безопасность атак врагов для дымового прогона.
 
-const AttackScript := preload("res://enemy_attack.gd")
+const AttackScript := preload("res://actors/enemy_attack.gd")
 
 var t
 

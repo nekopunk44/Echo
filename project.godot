@@ -13,10 +13,10 @@ boot_splash/minimum_display_time=900
 
 [autoload]
 
-Recorder="*res://recorder.gd"
-Ads="*res://ads.gd"
-Sound="*res://sound.gd"
-Settings="*res://settings.gd"
+Recorder="*res://core/recorder.gd"
+Ads="*res://core/ads.gd"
+Sound="*res://core/sound.gd"
+Settings="*res://core/settings.gd"
 
 [display]
 

@@ -2,7 +2,7 @@ extends RefCounted
 ## Проверки полки кассет для дымового прогона: вынесены из smoke.gd, чтобы он не перерос лимит строк.
 ## t — сам smoke.gd: через него доступны main и общие помощники (_expect, _frames).
 
-const CassettesScript := preload("res://cassettes.gd")
+const CassettesScript := preload("res://core/cassettes.gd")
 const CASSETTES_PATH := "user://smoke_cassettes.cfg"
 
 var t

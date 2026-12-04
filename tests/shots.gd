@@ -8,8 +8,8 @@ extends Node
 ## за рекламу и с погашенным «вернуться»), кадр после отката, анимацию смерти героя и жетон на земле.
 
 const MainScene := preload("res://main.tscn")
-const RewindScript := preload("res://rewind.gd")
-const HeroDeathScript := preload("res://hero_death_fx.gd")
+const RewindScript := preload("res://core/rewind.gd")
+const HeroDeathScript := preload("res://fx/hero_death_fx.gd")
 
 var main
 var out_dir := ""
@@ -291,7 +291,7 @@ func _finale_shots() -> void:
 ## Заставка при запуске: снег с кассетой, логотип из помех и раскрытие экрана.
 func _intro_shots() -> void:
 	main.go_to_menu()
-	var intro = load("res://intro.gd").new()
+	var intro = load("res://fx/intro.gd").new()
 	add_child(intro)
 	for pair in [[0.9, "17a_intro_cassette"], [2.0, "17b_intro_logo"], [2.95, "17c_intro_open"]]:
 		while is_instance_valid(intro) and intro._t < pair[0]:

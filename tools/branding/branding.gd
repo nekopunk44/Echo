@@ -4,9 +4,9 @@ extends Node
 ## Пишет assets/branding/: icon.png (1024, иконка проекта и запасная для Android), icon_foreground.png
 ## и icon_background.png (432, слои адаптивной иконки Android), splash.png (1080×2340, заставка при запуске).
 
-const Art := preload("res://art.gd")
-const FxKit := preload("res://fx_kit.gd")
-const Logo := preload("res://logo_art.gd")
+const Art := preload("res://core/art.gd")
+const FxKit := preload("res://fx/fx_kit.gd")
+const Logo := preload("res://fx/logo_art.gd")
 
 const OUT_DIR := "res://assets/branding/"
 const NIGHT := Color("0b0416")

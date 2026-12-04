@@ -1,7 +1,7 @@
 extends RefCounted
 ## Проверки новых врагов биомов (kind 7–14) и их атак для дымового прогона.
 
-const AttackScript := preload("res://enemy_attack.gd")
+const AttackScript := preload("res://actors/enemy_attack.gd")
 
 var t
 
