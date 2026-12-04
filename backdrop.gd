@@ -1,8 +1,8 @@
 extends Node2D
-## Пол под жанр кассеты. Карта бесконечная: пол собирается из квадратов CHUNK вокруг камеры, и каждый
-## квадрат раскладывается по сиду из своих координат — вернёшься туда же, увидишь те же надгробия.
-## Перерисовка — только когда камера перешла в другой квадрат. Цвета тёмные и неяркие, чтобы герой,
-## копии и враги читались поверх; по плитке, разметке и сетке видно, что герой бежит.
+## Пол под жанр кассеты. Карта бесконечная: пол собирается из квадратов CHUNK вокруг камеры, а плитка пола
+## и расстановка предметов по чанкам строятся по сиду из координат — вернёшься туда же, увидишь те же детали.
+## Перерисовка — только когда камера перешла в другой квадрат. Текстуры притемняются, чтобы герой,
+## копии и враги читались поверх; если картинок биома нет, рисуется запасной процедурный пол.
 
 const ARENA := Vector2(2160, 3840)  # стартовая область: герой появляется в её центре, за край можно уйти
 const CHUNK := 720.0  # кратно плитке (80), полосам (240) и гребням дюн (90): узор стыкуется без швов
@@ -10,10 +10,27 @@ const MARGIN := 240.0  # квадраты рисуются с запасом з�
 const TILE := 80.0
 const BASE := [Color("150a24"), Color("140f1e"), Color("1c0e1c"), Color("0d0a20")]
 const VIEW := Vector2(720, 1280)
+const BIOMES := ["horror", "action", "western", "cyber"]
+const MIRROR := false
+const PROP_FILES := 4  # вариантов предметов на биом: _prop_1 .. _prop_4
+const PROP_COUNT_MAX := 3  # в каждом чанке от 0 до 3 предметов
+const PROP_MIN_SIZE := 45.0  # мельче героя (~80 px): крупный предмет читается как передний план
+const PROP_MAX_SIZE := 75.0
+const FLOOR_COLOR := Color(0.62, 0.62, 0.62, 1.0)  # пол уходит в тень: враги и герой читаются поверх
+const PROP_COLOR := Color(0.36, 0.33, 0.46, 0.85)  # предметы — часть пола: тёмные, в лиловой тени, не спорят с врагами
+const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.12)  # слоёв SHADOW_STEPS: вместе тень ~0.4
+const SHADOW_SQUASH := 0.38
+const SHADOW_STEPS := 4
+const CHUNK_CACHE_LIMIT := 256
+const EMPTY_PROPS := []
 
 var genre := -1
 var cam: Camera2D  # main.cam: по нему видно, какие квадраты сейчас в кадре
 var _drawn := Rect2i()
+var _floor_tex: Texture2D
+var _prop_texs: Array = []
+var _chunk_props := {}
+var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -24,7 +41,24 @@ func set_genre(value: int) -> void:
 	if value == genre:
 		return
 	genre = value
+	_floor_tex = null
+	_prop_texs.clear()
+	_chunk_props.clear()
+	if genre >= 0:
+		_load_biome(BIOMES[genre % BIOMES.size()])
 	queue_redraw()
+
+
+func _load_biome(biome: String) -> void:
+	var floor_path := "res://assets/biomes/%s_floor.png" % biome
+	if ResourceLoader.exists(floor_path):
+		_floor_tex = load(floor_path) as Texture2D
+	for i in range(1, PROP_FILES + 1):
+		var prop_path := "res://assets/biomes/%s_prop_%d.png" % [biome, i]
+		if ResourceLoader.exists(prop_path):
+			var tex := load(prop_path) as Texture2D
+			if tex != null:
+				_prop_texs.append(tex)
 
 
 func _process(_delta: float) -> void:
@@ -51,20 +85,114 @@ func _draw() -> void:
 	_drawn = _chunk_span()
 	var area := Rect2(Vector2(_drawn.position) * CHUNK, Vector2(_drawn.size) * CHUNK)
 	draw_rect(area, BASE[genre % BASE.size()])
+	if _floor_tex == null:
+		_draw_procedural()
+		return
+	_draw_floor(area)
+	if not _prop_texs.is_empty():
+		_draw_props()
+
+
+## Плитки бесшовные (tools/art/seamless.py), кладутся встык. Зеркалить соседей (MIRROR) — запасной путь
+## для небесшовной текстуры: на крупных пятнах он даёт заметный «калейдоскоп».
+func _draw_floor(area: Rect2) -> void:
+	var tile := _floor_tex.get_size()
+	if tile.x <= 0.0 or tile.y <= 0.0:
+		return
+	var tx_from := floori(area.position.x / tile.x)
+	var tx_to := floori((area.end.x - 0.001) / tile.x)
+	var ty_from := floori(area.position.y / tile.y)
+	var ty_to := floori((area.end.y - 0.001) / tile.y)
+	for ty in range(ty_from, ty_to + 1):
+		var flip_y := MIRROR and posmod(ty, 2) == 1
+		var oy := ty * tile.y + (tile.y if flip_y else 0.0)
+		var sy := -1.0 if flip_y else 1.0
+		for tx in range(tx_from, tx_to + 1):
+			var flip_x := MIRROR and posmod(tx, 2) == 1
+			var ox := tx * tile.x + (tile.x if flip_x else 0.0)
+			var sx := -1.0 if flip_x else 1.0
+			draw_set_transform(Vector2(ox, oy), 0.0, Vector2(sx, sy))
+			draw_texture(_floor_tex, Vector2.ZERO, FLOOR_COLOR)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_props() -> void:
+	if _chunk_props.size() > CHUNK_CACHE_LIMIT:
+		_prune_chunk_props()
+	for cy in range(_drawn.position.y, _drawn.end.y):
+		for cx in range(_drawn.position.x, _drawn.end.x):
+			var items := _get_chunk_props(cx, cy)
+			for item in items:
+				_draw_prop(item)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _get_chunk_props(cx: int, cy: int) -> Array:
+	var key := Vector2i(cx, cy)
+	if _chunk_props.has(key):
+		return _chunk_props[key]
+	_rng.seed = hash(Vector3i(genre, cx, cy))
+	var count := _rng.randi_range(0, PROP_COUNT_MAX)
+	if count == 0:
+		_chunk_props[key] = EMPTY_PROPS
+		return EMPTY_PROPS
+	var origin := Vector2(cx, cy) * CHUNK
+	var items: Array = []
+	for i in count:
+		var tex: Texture2D = _prop_texs[_rng.randi_range(0, _prop_texs.size() - 1)]
+		var tex_size := tex.get_size()
+		var long_side := maxf(tex_size.x, tex_size.y)
+		if long_side <= 0.0:
+			continue
+		var pos := _spot(origin, _rng)
+		var scale := _rng.randf_range(PROP_MIN_SIZE, PROP_MAX_SIZE) / long_side
+		var flip_x := _rng.randf() < 0.5
+		var rx := maxf(tex_size.x * scale * 0.42, tex_size.y * scale * 0.16)
+		items.append({"tex": tex, "pos": pos, "scale": scale, "flip_x": flip_x, "shadow_rx": rx})
+	if items.size() > 1:
+		items.sort_custom(_sort_prop_y)
+	_chunk_props[key] = items
+	return items
+
+
+func _prune_chunk_props() -> void:
+	for key in _chunk_props.keys():
+		if not _drawn.has_point(key):
+			_chunk_props.erase(key)
+
+
+func _sort_prop_y(a: Dictionary, b: Dictionary) -> bool:
+	return a["pos"].y < b["pos"].y
+
+
+func _draw_prop(item: Dictionary) -> void:
+	var pos: Vector2 = item["pos"]
+	var rx: float = item["shadow_rx"]
+	draw_set_transform(pos - Vector2(0.0, 2.0), 0.0, Vector2(1.0, SHADOW_SQUASH))
+	for k in SHADOW_STEPS:
+		draw_circle(Vector2.ZERO, rx * (1.0 - k * 0.2), SHADOW_COLOR)
+	var tex: Texture2D = item["tex"]
+	var tex_size := tex.get_size()
+	var scale: float = item["scale"]
+	var sx := -scale if item["flip_x"] else scale
+	draw_set_transform(pos, 0.0, Vector2(sx, scale))
+	draw_texture(tex, Vector2(-tex_size.x * 0.5, -tex_size.y), PROP_COLOR)
+
+
+func _draw_procedural() -> void:
 	for cy in range(_drawn.position.y, _drawn.end.y):
 		for cx in range(_drawn.position.x, _drawn.end.x):
 			var origin := Vector2(cx, cy) * CHUNK
-			var rng := RandomNumberGenerator.new()
-			rng.seed = hash([genre, cx, cy])
+			_rng.seed = hash(Vector3i(genre, cx, cy))
 			match genre % 4:
 				0:
-					_horror(origin, rng)
+					_horror(origin, _rng)
 				1:
-					_action(origin, rng)
+					_action(origin, _rng)
 				2:
-					_western(origin, cy, rng)
+					_western(origin, cy, _rng)
 				3:
-					_cyber(origin, rng)
+					_cyber(origin, _rng)
 
 
 func _spot(origin: Vector2, rng: RandomNumberGenerator) -> Vector2:
