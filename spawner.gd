@@ -32,7 +32,7 @@ func spawn_wave() -> void:
 	Sound.play("wave")
 
 
-func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> void:
+func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 	var e := EnemyScript.new()
 	var p := _spawn_point() if at == Vector2.INF else at
 	var kinds: Array = main.GENRES[main.genre]["kinds"]
@@ -68,9 +68,32 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> void:
 		6:  # Цензор, босс
 			e.speed = 55.0
 			e.hp = (50.0 + 15.0 * (main.take - 1)) * difficulty_mult
+		7:  # сталкер: быстрые рывки, меньше здоровья
+			e.hp = maxf(1.0, e.hp - 0.5)
+		8:  # кукла: медленная, но живучая из-за глитча
+			e.speed *= 0.6
+			e.hp += 1.5
+		9:  # гренадёр: держится на дистанции, плотный
+			e.speed *= 0.85
+			e.hp += 1.5
+		10:  # байкер: несётся рывками, мало здоровья
+			e.hp = maxf(1.0, e.hp - 1.0)
+		11:  # стрелок: держится вдали, хрупкий
+			e.speed *= 0.9
+			e.hp = maxf(1.0, e.hp - 0.5)
+		12:  # перекати-поле: быстрый, легко разбить
+			e.speed *= 1.8
+			e.hp = maxf(1.0, e.hp - 1.0)
+		13:  # сканер: держится вдали, средняя живучесть
+			e.speed *= 0.85
+			e.hp += 0.5
+		14:  # хакер: медленный призыватель, крепкий
+			e.speed *= 0.7
+			e.hp += 2.0
 	e.target = main.player
 	e.main = main
 	main.add_child(e)
+	return e
 
 
 ## Точка за краем кадра: враг выходит из-за экрана со случайной стороны.

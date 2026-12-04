@@ -15,6 +15,7 @@ const CassetteChecks := preload("res://tests/smoke_cassettes.gd")
 const FocusChecks := preload("res://tests/smoke_focus.gd")
 const SoundChecks := preload("res://tests/smoke_sound.gd")
 const PauseChecks := preload("res://tests/smoke_pause.gd")
+const EnemyChecks := preload("res://tests/smoke_enemies.gd")
 
 const HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
 const TAKES_PER_HERO := 4
@@ -79,6 +80,7 @@ func _run() -> void:
 	var focus_checks = FocusChecks.new(self)
 	await focus_checks.run()
 	await PauseChecks.new(self).run()
+	await EnemyChecks.new(self).run()
 	SoundChecks.new(self).run()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_PATH))
 	if failed:
