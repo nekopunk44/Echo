@@ -5,6 +5,7 @@ extends Node2D
 
 const Art := preload("res://art.gd")
 const LoadoutScript := preload("res://loadout.gd")
+const WeaponPropsScript := preload("res://weapon_props.gd")
 const SPRITE_H := 80.0
 const WALK_FRAMES := 8
 const IDLE_FRAME := 2
@@ -38,6 +39,7 @@ var breathe := 0.0
 var flash_t := 0.0
 var jitter := 0.0
 var jitter_x := 0.0
+var weapon_props := WeaponPropsScript.new()
 
 
 func _ready() -> void:
@@ -73,6 +75,7 @@ func seek(tick: int) -> void:
 		lo.add(events[ev_i][1])
 		ev_i += 1
 	cds.clear()
+	weapon_props.clear()
 	lean = 0.0
 	breathe = 0.0
 
@@ -105,6 +108,7 @@ func _physics_process(delta: float) -> void:
 	breathe = lerpf(breathe, breathe_target, 1.0 - exp(-12.0 * delta))
 	aim_hold = maxf(0.0, aim_hold - delta)
 	flash_t = maxf(0.0, flash_t - delta)
+	weapon_props.tick(delta)
 
 	if main.is_playing():
 		var aim: Vector2 = main.tick_weapons(self, "ghost", lo, cds, delta)
@@ -127,6 +131,10 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
+func weapon_fired(id: String, dir: Vector2) -> void:
+	weapon_props.trigger(id, dir)
+
+
 func _stripes() -> void:
 	# бегущие полосы: цвета фона, поэтому на пустом поле их не видно, а на силуэте они режут его
 	for k in 8:
@@ -146,20 +154,19 @@ func _draw() -> void:
 		Art.sprite_frame(self, walk_sil, WALK_FRAMES, frame, SPRITE_H, flip, cyan, ofs + Vector2(3, 0))
 		Art.sprite_frame(self, walk_tex, WALK_FRAMES, frame, SPRITE_H, flip, Color(1, 1, 1, 0.45 * a), ofs)
 		_stripes()
-		return
-	if tex:
+	elif tex:
 		Art.shadow(self, 24.0, 0.5 * a, SPRITE_H / 2.0 - 4.0)
 		Art.sprite(self, sil, SPRITE_H, flip, bob, red, ofs + Vector2(-3, 0), lean, breathe)
 		Art.sprite(self, sil, SPRITE_H, flip, bob, cyan, ofs + Vector2(3, 0), lean, breathe)
 		Art.sprite(self, tex, SPRITE_H, flip, bob, Color(1, 1, 1, 0.45 * a), ofs, lean, breathe)
 		_stripes()
-		return
-
-	Art.shadow(self, 16.0, 0.5 * a)
-	var core := Color(0.9, 0.95, 1.0, 0.35 * a)
-	Art.clerk(self, facing, red, red, red, bob, false, 0.0, ofs + Vector2(-3, 0))
-	Art.clerk(self, facing, cyan, cyan, cyan, bob, false, flash_t / 0.08, ofs + Vector2(3, 0))
-	Art.clerk(self, facing, core, core, core, bob, false, 0.0, ofs)
-	for k in 6:
-		var y := fposmod(k * 8.0 + t * 24.0, 48.0) - 24.0
-		draw_rect(Rect2(-26, y, 52, 2), Art.DARK)
+	else:
+		Art.shadow(self, 16.0, 0.5 * a)
+		var core := Color(0.9, 0.95, 1.0, 0.35 * a)
+		Art.clerk(self, facing, red, red, red, bob, false, 0.0, ofs + Vector2(-3, 0))
+		Art.clerk(self, facing, cyan, cyan, cyan, bob, false, flash_t / 0.08, ofs + Vector2(3, 0))
+		Art.clerk(self, facing, core, core, core, bob, false, 0.0, ofs)
+		for k in 6:
+			var y := fposmod(k * 8.0 + t * 24.0, 48.0) - 24.0
+			draw_rect(Rect2(-26, y, 52, 2), Art.DARK)
+	weapon_props.draw(self, a)

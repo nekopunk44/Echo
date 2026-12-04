@@ -720,6 +720,8 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 		if dir != Vector2.ZERO:
 			if source == "player":  # копии стреляют молча: их выстрелы утонули бы в общем шуме
 				Sound.play(SHOT_SOUNDS.get(id, "shot_cassette"))
+			if actor.has_method("weapon_fired"):
+				actor.weapon_fired(id, dir)
 			var cd: float = float(prm["cd"]) / (lo.mult("fire_rate") * _resonance_factor(actor, source))
 			if id == "flashlight":
 				cd = maxf(cd, float(prm["dur"]) + 0.15)  # луч не накладывается сам на себя

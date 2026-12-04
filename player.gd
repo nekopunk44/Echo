@@ -4,8 +4,11 @@ extends CharacterBody2D
 ## Рисуется кадрами ходьбы из assets/player_walk.png (запасные варианты: одиночный спрайт, затем силуэт из art.gd).
 
 const Art := preload("res://art.gd")
+const WeaponPropsScript := preload("res://weapon_props.gd")
 const SPEED := 340.0
 const SPRITE_H := 80.0  # высота спрайта в игре, px
+const RECOIL_TIME := 0.06  # длительность визуальной отдачи при выстреле, с
+const RECOIL_DIST := 3.0  # сдвиг спрайта назад от цели, px
 const LENS := {  # где на спрайте объектив (для вспышки выстрела)
 	"clerk": Vector2(0.0, -16.0),
 	"courier": Vector2(-1.2, -17.2),
@@ -36,6 +39,11 @@ var stick_pos := Vector2.ZERO
 var cds := {}  # перезарядки оружия
 var firing := false  # зажат огонь: стартовое оружие стреляет
 var main
+var weapon_props := WeaponPropsScript.new()
+var recoil_t := 0.0
+var recoil_dir := Vector2.ZERO
+var manual_aim_dir := Vector2.RIGHT
+var manual_aim_t := 0.0
 
 # анимация процедурной заглушки
 var facing := 0.0
@@ -78,8 +86,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	recoil_t = maxf(0.0, recoil_t - delta)
+	manual_aim_t = maxf(0.0, manual_aim_t - delta)
+	weapon_props.tick(delta)
 	if not active:
 		velocity = Vector2.ZERO
+		weapon_props.set_held("", Vector2.ZERO, delta)
+		queue_redraw()
 		return
 
 	var dir := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
@@ -128,6 +141,9 @@ func _physics_process(delta: float) -> void:
 		if absf(velocity.x) > 10.0:
 			flip = velocity.x < 0.0
 	facing = lerp_angle(facing, facing_target, minf(1.0, 15.0 * delta))
+	var held_id := _manual_weapon_id(lo) if firing else ""
+	var held_dir := manual_aim_dir if manual_aim_t > 0.0 else Vector2.from_angle(facing)
+	weapon_props.set_held(held_id, held_dir, delta)
 	queue_redraw()
 
 
@@ -149,11 +165,32 @@ func reset_input() -> void:
 	touch_index = -1
 
 
-func _muzzle_flash() -> void:
+## Выстрел оружия: запускает вспышку реквизита и короткую отдачу спрайта.
+func weapon_fired(id: String, dir: Vector2) -> void:
+	weapon_props.trigger(id, dir)
+	if dir != Vector2.ZERO:
+		var d := dir.normalized()
+		recoil_dir = -d  # перезаписываем сдвиг, чтобы одновременные залпы не складывались
+		recoil_t = RECOIL_TIME
+		if main._manual_weapon(id):
+			manual_aim_dir = d
+			manual_aim_t = 0.45
+
+
+func _manual_weapon_id(lo) -> String:
+	for id in lo.levels:
+		if main._manual_weapon(id):
+			return id
+	return ""
+
+
+func _muzzle_flash(ofs: Vector2) -> void:
 	if flash_t > 0.0:
 		var dir := -1.0 if flip else 1.0
 		var lens: Vector2 = LENS.get(Recorder.hero, Vector2(0.0, -16.0))
-		draw_circle(Vector2(lens.x * dir + 10.0 * dir, lens.y), 10.0 * flash_t / 0.08, Color(1.0, 0.96, 0.31, 0.9))
+		draw_circle(
+			ofs + Vector2(lens.x * dir + 10.0 * dir, lens.y), 10.0 * flash_t / 0.08, Color(1.0, 0.96, 0.31, 0.9)
+		)
 
 
 ## Голубое кольцо у ног: пока оно есть, героя не убить. Держится всю неуязвимость, а не только в фазе мигания.
@@ -169,17 +206,18 @@ func _draw_invuln_ring() -> void:
 
 func _draw() -> void:
 	_draw_invuln_ring()
+	var ofs := recoil_dir * RECOIL_DIST * (recoil_t / RECOIL_TIME) if recoil_t > 0.0 else Vector2.ZERO
 	if walk_tex:
 		Art.shadow(self, 24.0, 0.35, SPRITE_H / 2.0 - 4.0)
-		Art.sprite_frame(self, walk_tex, WALK_FRAMES, frame, SPRITE_H, flip, Color.WHITE, Vector2.ZERO)
-		_muzzle_flash()
-		return
-	if tex:
+		Art.sprite_frame(self, walk_tex, WALK_FRAMES, frame, SPRITE_H, flip, Color.WHITE, ofs)
+		_muzzle_flash(ofs)
+	elif tex:
 		Art.shadow(self, 24.0, 0.35, SPRITE_H / 2.0 - 4.0)
-		Art.sprite(self, tex, SPRITE_H, flip, bob, Color.WHITE, Vector2.ZERO, lean, breathe)
-		_muzzle_flash()
-		return
-	draw_circle(Vector2.ZERO, 28.0, Color(0.0, 0.94, 1.0, 0.07))  # мягкое свечение
-	Art.shadow(self, 16.0)
-	var rec_on := fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5
-	Art.clerk(self, facing, Art.WHITE, Art.CYAN, Art.YELLOW, bob, rec_on, flash_t / 0.08, Vector2.ZERO)
+		Art.sprite(self, tex, SPRITE_H, flip, bob, Color.WHITE, ofs, lean, breathe)
+		_muzzle_flash(ofs)
+	else:
+		draw_circle(Vector2.ZERO, 28.0, Color(0.0, 0.94, 1.0, 0.07))  # мягкое свечение
+		Art.shadow(self, 16.0)
+		var rec_on := fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.5
+		Art.clerk(self, facing, Art.WHITE, Art.CYAN, Art.YELLOW, bob, rec_on, flash_t / 0.08, ofs)
+	weapon_props.draw(self, 1.0, ofs)
