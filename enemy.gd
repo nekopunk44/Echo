@@ -74,6 +74,7 @@ const SCAN_FUSE := 1.2
 const HACK_CD := 6.0
 const HACK_MAX_DRONES := 3
 const HACK_OFFSET := 55.0
+const AUDIBLE_DIST := 700.0  # дальше этого и за экраном звуки атак не играем, чтобы толпа не шумела
 
 var kind := 0
 var hp := 2.0
@@ -220,6 +221,8 @@ func _tick_ai(delta: float) -> void:
 			if phase_t <= 0.0:
 				dashing = not dashing
 				phase_t = 0.35 if dashing else 0.8
+				if dashing and _is_audible(dist):
+					Sound.play("dash")
 			if dashing:
 				position += look * speed * 3.0 * delta
 		8:  # кукла: идёт медленно, раз в 3 с переносится на 70 px к герою со вспышкой
@@ -229,12 +232,16 @@ func _tick_ai(delta: float) -> void:
 				action_cd = 3.0
 				position += look * minf(70.0, dist)
 				main.spawn_burst(position, _base_color())
+				if _is_audible(dist):
+					Sound.play("glitch")
 		9:  # гренадёр: держится в 280–340 px, раз в 3.5 с бросает гранату в точку героя
 			_move_ranged(dist, 280.0, 340.0, delta)
 			action_cd -= delta
 			if action_cd <= 0.0:
 				action_cd = GRENADE_CD
-				_spawn_zone(target.position, GRENADE_R, GRENADE_FUSE)
+				_spawn_zone(target.position, GRENADE_R, GRENADE_FUSE, "grenade_boom")
+				if _is_audible(dist):
+					Sound.play("grenade_throw")
 		10:  # байкер: 1 с несётся ×2.5 в выбранном направлении без доворота, 0.6 с пауза
 			phase_t -= delta
 			if phase_t <= 0.0:
@@ -242,6 +249,8 @@ func _tick_ai(delta: float) -> void:
 				phase_t = 1.0 if dashing else 0.6
 				if dashing:
 					dash_dir = look
+					if _is_audible(dist):
+						Sound.play("dash", 0.85)
 			if dashing:
 				position += dash_dir * speed * 2.5 * delta
 				if absf(dash_dir.x) > 0.1:
@@ -256,13 +265,15 @@ func _tick_ai(delta: float) -> void:
 			action_cd -= delta
 			if action_cd <= 0.0:
 				action_cd = SCAN_CD
-				_spawn_zone(target.position, SCAN_R, SCAN_FUSE)
+				_spawn_zone(target.position, SCAN_R, SCAN_FUSE, "scan_strike")
+				if _is_audible(dist):
+					Sound.play("scan_mark")
 		14:  # хакер: медленный, раз в 6 с вызывает дрона рядом (не больше 3 живых)
 			position += look * speed * delta
 			action_cd -= delta
 			if action_cd <= 0.0:
 				action_cd = HACK_CD
-				_summon_drone()
+				_summon_drone(dist)
 		_:
 			position += look * speed * delta
 	if position.distance_to(target.position) < touch_r:
@@ -283,11 +294,15 @@ func _tick_gunslinger(dist: float, delta: float) -> void:
 			aim_t = 0.0
 			action_cd = AIM_CD
 			_spawn_bullet(look)
+			if _is_audible(dist):
+				Sound.play("gun_shot")
 		return
 	_move_ranged(dist, 320.0, 380.0, delta)
 	action_cd -= delta
 	if action_cd <= 0.0:
 		aim_t = AIM_TIME
+		if _is_audible(dist):
+			Sound.play("gun_aim")
 
 
 func _tick_tumbleweed(delta: float) -> bool:
@@ -307,7 +322,7 @@ func _tick_tumbleweed(delta: float) -> bool:
 	return false
 
 
-func _spawn_zone(at: Vector2, r: float, fuse_s: float) -> void:
+func _spawn_zone(at: Vector2, r: float, fuse_s: float, boom_sound: String = "grenade_boom") -> void:
 	var atk := AttackScript.new()
 	atk.kind = AttackScript.Kind.ZONE
 	atk.main = main
@@ -315,6 +330,7 @@ func _spawn_zone(at: Vector2, r: float, fuse_s: float) -> void:
 	atk.radius = r
 	atk.fuse = fuse_s
 	atk.color = _base_color()
+	atk.boom_sound = boom_sound
 	main.add_child(atk)
 
 
@@ -328,7 +344,7 @@ func _spawn_bullet(d: Vector2) -> void:
 	main.add_child(atk)
 
 
-func _summon_drone() -> void:
+func _summon_drone(dist: float = 0.0) -> void:
 	for i in range(minions.size() - 1, -1, -1):
 		if not is_instance_valid(minions[i]) or minions[i].dead:
 			minions.remove_at(i)
@@ -339,6 +355,14 @@ func _summon_drone() -> void:
 	if d != null:
 		minions.append(d)
 		main.spawn_burst(d.position, _base_color())
+		if _is_audible(dist):
+			Sound.play("drone_call")
+
+
+func _is_audible(dist: float) -> bool:
+	if dist < AUDIBLE_DIST:
+		return true
+	return get_viewport_rect().has_point(get_canvas_transform() * global_position)
 
 
 func blind(dur: float, hit_dmg: float, source: String) -> void:

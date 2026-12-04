@@ -14,6 +14,7 @@ var radius := 70.0
 var fuse := 1.0
 var dir := Vector2.RIGHT
 var elapsed := 0.0
+var boom_sound := "grenade_boom"
 
 
 func _ready() -> void:
@@ -31,6 +32,8 @@ func _physics_process(delta: float) -> void:
 			if position.distance_to(main.player.position) <= radius:
 				main.player_died()
 			main.spawn_burst(position, color)
+			if boom_sound != "":
+				Sound.play(boom_sound)
 			queue_free()
 			return
 		queue_redraw()

@@ -41,6 +41,15 @@ const SOUNDS := {
 	"stamp": [-3.0, 0.2, 0.0],
 	"intro": [-3.0, 1.0, 0.0],
 	"snip": [-4.0, 0.3, 0.0],
+	"grenade_throw": [-9.0, 0.15, 0.08],
+	"grenade_boom": [-10.0, 0.12, 0.1],
+	"gun_aim": [-9.0, 0.2, 0.04],
+	"gun_shot": [-6.0, 0.12, 0.08],
+	"scan_mark": [-8.0, 0.15, 0.05],
+	"scan_strike": [-6.0, 0.12, 0.08],
+	"dash": [-9.0, 0.18, 0.12],
+	"glitch": [-8.0, 0.15, 0.1],
+	"drone_call": [-7.0, 0.2, 0.06],
 }
 const MUSIC_DB := -9.0
 const CROSSFADE := 0.8

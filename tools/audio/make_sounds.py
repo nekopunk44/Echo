@@ -369,6 +369,67 @@ def sfx():
     snip[slide_n:] += ring * decay(m, 0.12) * 0.35 + osc("sine", sweep(160, 60, m), m) * decay(m, 0.1) * 0.5
     s["snip"] = fade(echo(snip, 0.045, 0.3, 3, 0.25))
 
+    # Атаки новых врагов (kind 7–14): свой генератор, чтобы не сдвигать общий rng и сохранить прежнюю музыку.
+    atk_rng = np.random.default_rng(2026)
+
+    n = n_of(0.24)
+    whoosh = lowpass(atk_rng.uniform(-1.0, 1.0, n), sweep(2400, 650, n)) * np.sin(np.linspace(0, np.pi, n)) * 0.7
+    whistle = osc("sine", sweep(1650, 520, n), n) * adsr(n, 0.02, 0.06, 0.55, 0.1) * 0.45
+    s["grenade_throw"] = fade(whoosh + whistle)
+
+    n = n_of(0.38)
+    boom_body = lowpass(lowpass(atk_rng.uniform(-1.0, 1.0, n), sweep(1600, 140, n)), 1100) * decay(n, 0.24) * 1.4
+    boom_sub = osc("sine", sweep(105, 38, n), n) * decay(n, 0.28)
+    s["grenade_boom"] = fade(soft(boom_body + boom_sub, 1.5))
+
+    n = n_of(0.55)
+    aim_tone = osc("sine", sweep(1400, 3200, n), n) + osc("tri", sweep(2800, 4800, n), n) * 0.25
+    s["gun_aim"] = fade(highpass(aim_tone, 900) * np.linspace(0.08, 1.0, n) ** 1.4 * 0.55, 0.01, 0.03)
+
+    n = n_of(0.22)
+    snap = np.zeros(n)
+    snap_n = n_of(0.012)
+    snap[:snap_n] = highpass(atk_rng.uniform(-1.0, 1.0, snap_n), 1200) * 1.6
+    punch = osc("sine", sweep(260, 65, n), n) * decay(n, 0.07) * 0.9
+    tail = lowpass(highpass(atk_rng.uniform(-1.0, 1.0, n), 500), 3400) * decay(n, 0.09) * 0.8
+    s["gun_shot"] = fade(soft(echo(snap + punch + tail, 0.035, 0.2, 2, 0.2), 1.6))
+
+    n = n_of(0.24)
+    beeps = np.zeros(n)
+    b_len = n_of(0.065)
+    for start, freq in ((0.0, 1320), (0.11, 1760)):
+        a = n_of(start)
+        beeps[a : a + b_len] += lowpass(osc("square", freq, b_len), 3400) * decay(b_len, 0.05) * 0.6
+    s["scan_mark"] = fade(echo(beeps, 0.045, 0.25, 2, 0.2))
+
+    n = n_of(0.32)
+    zap = lowpass(osc("saw", sweep(2200, 180, n), n), sweep(5000, 600, n)) * decay(n, 0.18) * 0.7
+    crack = highpass(atk_rng.uniform(-1.0, 1.0, n), 1600) * decay(n, 0.08) * 0.8
+    thud = osc("sine", sweep(140, 45, n), n) * decay(n, 0.16) * 0.8
+    s["scan_strike"] = fade(soft(zap + crack + thud, 1.5))
+
+    n = n_of(0.18)
+    rush = lowpass(atk_rng.uniform(-1.0, 1.0, n), sweep(700, 2600, n)) * np.sin(np.linspace(0, np.pi, n)) * 1.1
+    growl = lowpass(osc("saw", sweep(110, 220, n), n), 900) * adsr(n, 0.01, 0.05, 0.5, 0.06) * 0.45
+    s["dash"] = fade(soft(rush + growl, 1.3))
+
+    n = n_of(0.20)
+    glitch_buf = np.zeros(n)
+    step_n = n_of(0.025)
+    for pos in range(0, n, step_n):
+        m_step = min(step_n, n - pos)
+        f = atk_rng.uniform(280, 2600)
+        glitch_buf[pos : pos + m_step] = osc("square", f, m_step) * 0.5 + atk_rng.uniform(-1.0, 1.0, m_step) * 0.35
+    s["glitch"] = fade(crush(glitch_buf, 4, 4) * decay(n, 0.16))
+
+    n = n_of(0.36)
+    call = np.zeros(n)
+    for i, freq in enumerate((520, 780, 1040)):
+        a = n_of(0.075 * i)
+        m_call = n - a
+        call[a:] += osc("square", freq, m_call) * decay(m_call, 0.12) * 0.35
+    s["drone_call"] = fade(lowpass(crush(echo(call, 0.06, 0.35, 3, 0.3), 5, 2), 3800))
+
     for name, x in s.items():
         peak = 0.6 if name == "projector" else 0.85
         write_wav(os.path.join(SFX_DIR, name + ".wav"), norm(x, peak))
