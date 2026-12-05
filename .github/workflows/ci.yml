@@ -111,7 +111,8 @@ jobs:
           retention-days: 14
 
   # Свежая сборка для телефона: после зелёного прогона на main APK выкладывается в выпуск «latest»
-  # с постоянной ссылкой releases/download/latest/echo.apk. Выпуск пересоздаётся на каждый push.
+  # с постоянной ссылкой releases/download/latest/echo.apk. Выпуск пересоздаётся на каждый push. Выпуск обычный, а не пред-выпуск:
+  # пред-выпуск GitHub не показывает в блоке Releases на странице репозитория.
   release:
     name: Выпуск APK
     needs: [lint, smoke, android]
@@ -132,6 +133,6 @@ jobs:
           gh release create latest echo.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --prerelease \
+            --latest \
             --title "ECHO — свежая сборка для Android" \
             --notes "Отладочная сборка из main, коммит ${GITHUB_SHA::7}. Ставится поверх прежней: все сборки подписаны одним отладочным ключом. На телефоне разреши установку из этого источника."
