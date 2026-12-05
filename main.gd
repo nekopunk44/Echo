@@ -35,6 +35,7 @@ const IntroScript := preload("res://fx/intro.gd")
 const FocusScript := preload("res://core/focus.gd")
 const Art := preload("res://core/art.gd")
 
+const BIOMES := ["horror", "action", "western", "cyber"]  # имена жанров в файлах: музыка, пол
 const ROUND_TIME := 30.0  # для финальной версии: 90.0
 const AD_REROLLS_PER_PICK := 1  # реклама добровольная, но барабан за роликами не должен крутиться без конца
 const ARENA := BackdropScript.ARENA  # стартовая область: герой появляется в её центре, карта бесконечна
@@ -317,7 +318,7 @@ func _start_take() -> void:
 	var rule: String = ACT_RULES[act_index]["name"]
 	hud.show_cassette(GENRES[genre]["name"], cover["color"], act_index + 1, is_boss_take(), rule)
 	state = State.PLAY
-	Sound.music("boss" if is_boss_take() else "battle")
+	Sound.music("boss" if is_boss_take() else "battle_" + BIOMES[genre % BIOMES.size()])
 	hud.show_focus(true, false, 0.0, focus.cooldown_remaining())
 	hud.msg.text = ""
 	armor_charges = _armor_max()

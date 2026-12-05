@@ -272,7 +272,7 @@ def sfx():
     s["explosion"] = fade(soft(body + sub + crackle * 0.8, 1.8))
 
     n = n_of(0.07)
-    s["pickup"] = fade(osc("tri", 1320, n) * decay(n, 0.05) + osc("sine", 2640, n) * decay(n, 0.02) * 0.3)
+    s["pickup"] = fade(osc("sine", 760, n) * decay(n, 0.05) + osc("tri", 1140, n) * decay(n, 0.02) * 0.15)
 
     n = n_of(0.7)
     sparkle = np.zeros(n)
@@ -468,14 +468,56 @@ def loop_fold(x, length):
     return out
 
 
-def song(bpm, bars, chords, arp_pattern, style):
+# Стили треков. Никаких квадратных волн и шестнадцатых в мелодии: владелец жаловался на «писки» — мелодия
+# мягкая (треугольник, синус, щипок), ниже по частоте и реже; хэты тише и не на каждую шестнадцатую.
+#   kick/snare — доли такта (0..4) для бочки и малого; snare_from — с какой части трека вступает малый;
+#   hats — сколько хэтов на долю (0 — без); bass: long (целая нота), eighths (восьмые), drone (гул), walk (шаг);
+#   lead — тембр мелодии: tri, sine, pluck; lead_len — длительность ноты в шагах; cut — фильтр мелодии, Гц;
+#   lead_from / pad_from — с какой части трека вступают мелодия и пэд; drive — перегруз всего микса.
+STYLES = {
+    "menu": dict(
+        kick=(0, 2), snare=(1, 3), snare_from=0.25, drums=0.5, hats=2, bass="long", lead="tri", lead_len=1.6,
+        cut=2000, lead_from=0.0, pad_from=0.0, pad=0.12, echo=0.45, drive=1.0,
+    ),
+    "horror": dict(
+        kick=(0,), snare=(2,), snare_from=0.5, drums=0.45, hats=0, bass="drone", lead="sine", lead_len=3.0,
+        cut=1300, lead_from=0.25, pad_from=0.0, pad=0.16, echo=0.55, drive=1.0,
+    ),
+    "action": dict(
+        kick=(0, 1, 2, 3), snare=(1, 3), snare_from=0.0, drums=0.7, hats=2, bass="eighths", lead="tri",
+        lead_len=0.9, cut=1500, lead_from=0.5, pad_from=0.25, pad=0.13, echo=0.3, drive=1.3,
+    ),
+    "western": dict(
+        kick=(0, 2.5), snare=(1, 3), snare_from=0.0, drums=0.55, hats=1, bass="walk", lead="pluck",
+        lead_len=1.2, cut=1800, lead_from=0.25, pad_from=0.5, pad=0.08, echo=0.4, drive=1.0,
+    ),
+    "cyber": dict(
+        kick=(0, 1, 2, 3), snare=(1, 3), snare_from=0.25, drums=0.65, hats=2, bass="eighths", lead="tri",
+        lead_len=1.4, cut=1800, lead_from=0.25, pad_from=0.0, pad=0.15, echo=0.5, drive=1.0,
+    ),
+    "boss": dict(
+        kick=(0, 1, 2, 3), snare=(1, 3), snare_from=0.0, drums=0.75, hats=2, bass="eighths", lead="tri",
+        lead_len=0.9, cut=1400, lead_from=0.25, pad_from=0.5, pad=0.12, echo=0.35, drive=1.6,
+    ),
+}
+
+
+def lead_note(kind, f, n):
+    """Нота мелодии: мягкий треугольник, чистый синус или «щипок» струны (пила под быстро закрывающимся фильтром)."""
+    if kind == "pluck":
+        return lowpass(osc("saw", f, n), 300 + 2600 * decay(n, 0.08)) * decay(n, 0.35)
+    return osc(kind, f, n)
+
+
+def song(bpm, bars, chords, pattern, style):
+    st = STYLES[style]
     beat = 60.0 / bpm
     bar = beat * 4
     length = n_of(bar * bars)
     total = length + n_of(bar * 2)  # место под хвосты
     drums = np.zeros(total)
     bass = np.zeros(total)
-    arp = np.zeros(total)
+    lead = np.zeros(total)
     pads = np.zeros(total)
     k = kick(0)
     sn = snare()
@@ -483,56 +525,59 @@ def song(bpm, bars, chords, arp_pattern, style):
         root, tones = chords[b % len(chords)]
         t0 = b * bar
         section = b / bars
+        for q in st["kick"]:
+            place(drums, k, t0 + q * beat, 0.85)
+        if section >= st["snare_from"]:
+            for q in st["snare"]:
+                place(drums, sn, t0 + q * beat, 0.6)
         for q in range(4):
-            if style == "menu":
-                if q in (0, 2):
-                    place(drums, k, t0 + q * beat, 0.55)
-                if q in (1, 3) and section >= 0.25:
-                    place(drums, sn, t0 + q * beat, 0.25)
-            else:
-                place(drums, k, t0 + q * beat, 0.9)
-                if q in (1, 3):
-                    place(drums, sn, t0 + q * beat, 0.7)
-            for e in range(2 if style == "menu" else 4):
-                step = beat / (2 if style == "menu" else 4)
-                place(drums, hat(open_hat=(e == 2 and style != "menu")), t0 + q * beat + e * step, 0.35)
-        # Бас: восьмые с «щипком» фильтра (бой) или длинные ноты (меню).
-        if style == "menu":
+            for e in range(st["hats"]):
+                place(drums, hat(), t0 + q * beat + e * beat / st["hats"], 0.18)
+        if st["bass"] == "long":
             n = n_of(bar)
             tone = osc("saw", note(root), n) + osc("saw", note(root) * 1.004, n)
             place(bass, lowpass(tone, 420) * adsr(n, 0.02, 0.3, 0.7, 0.3) * 0.5, t0)
+        elif st["bass"] == "drone":  # гул на корне аккорда с медленной «дышащей» громкостью
+            n = n_of(bar)
+            tone = osc("saw", note(root), n) + osc("sine", note(root) * 0.5, n)
+            swell = 0.6 + 0.4 * np.sin(np.linspace(0, np.pi, n))
+            place(bass, lowpass(tone, 260) * swell * 0.5, t0)
+        elif st["bass"] == "walk":  # бас вестерна: корень и квинта по четвертям
+            for q in range(4):
+                n = n_of(beat * 0.9)
+                f = note(root) * (1.5 if q % 2 else 1.0)
+                place(bass, lowpass(osc("tri", f, n), 600) * decay(n, 0.5) * 0.6, t0 + q * beat)
         else:
             for e in range(8):
                 n = n_of(beat / 2)
                 f = note(root) * (2 if e % 4 == 3 else 1)
-                tone = osc("saw", f, n) + osc("square", f * 0.5, n) * 0.5
-                place(bass, lowpass(tone, 300 + 1400 * decay(n, 0.12)) * adsr(n, 0.003, 0.08, 0.5, 0.03) * 0.55, t0 + e * beat / 2)
-        # Арпеджио по тонам аккорда.
-        if section >= (0.25 if style != "menu" else 0.0):
-            steps = len(arp_pattern)
-            step = bar / steps
-            for i, idx in enumerate(arp_pattern):
+                tone = osc("saw", f, n) + osc("tri", f * 0.5, n) * 0.5
+                env = adsr(n, 0.003, 0.08, 0.5, 0.03)
+                place(bass, lowpass(tone, 280 + 900 * decay(n, 0.12)) * env * 0.5, t0 + e * beat / 2)
+        if section >= st["lead_from"]:
+            step = bar / len(pattern)
+            for i, idx in enumerate(pattern):
                 if idx is None:
                     continue
-                f = note(tones[idx % len(tones)]) * (2 if idx >= len(tones) else 1)
-                n = n_of(step * (1.6 if style == "menu" else 0.9))
-                kind = "tri" if style == "menu" else "square"
-                place(arp, lowpass(osc(kind, f, n), 2600) * decay(n, step * 2.5) * 0.3, t0 + i * step)
-        # Пэд: аккорд из расстроенных пил, медленная атака.
-        if style == "menu" or section >= 0.5:
+                f = note(tones[idx % len(tones)])
+                n = n_of(step * st["lead_len"])
+                tone = lowpass(lead_note(st["lead"], f, n), st["cut"]) * decay(n, step * 2.5) * 0.24
+                place(lead, tone, t0 + i * step)
+        if section >= st["pad_from"]:
             n = n_of(bar)
             chord = sum(osc("saw", note(f), n) + osc("saw", note(f) * 1.006, n) for f in tones)
-            place(pads, lowpass(chord, 1100) * adsr(n, 0.4, 0.2, 0.8, 0.4) * 0.12, t0)
-    arp = echo(arp, beat * 0.75, 0.45, 5, 0.55)
+            place(pads, lowpass(chord, 1000) * adsr(n, 0.4, 0.2, 0.8, 0.4) * st["pad"], t0)
+    lead = echo(lead, beat * 0.75, st["echo"], 5, 0.5)
     pads = room(pads, 1.0, 0.3)
-    mix = drums * (0.55 if style == "menu" else 0.75) + bass + arp + pads
-    if style == "boss":
-        mix = soft(mix, 1.6)
+    mix = drums * st["drums"] + bass + lead + pads
+    if st["drive"] > 1.0:
+        mix = soft(mix, st["drive"])
     hiss = lowpass(noise(total), 5000) * 0.006  # шум плёнки
     return norm(loop_fold(mix + hiss, length), 0.7)
 
 
 def music():
+    # Боевой трек свой у каждого жанра кассеты (main.gd: "battle_" + жанр), меню и босс — общие.
     tracks = {
         "menu": song(
             88,
@@ -541,18 +586,39 @@ def music():
             [0, 2, 1, 3, 2, 4, 3, 5],
             "menu",
         ),
-        "battle": song(
-            122,
+        "battle_horror": song(
+            92,
             16,
-            [("A1", ["A3", "C4", "E4"]), ("A1", ["A3", "C4", "E4"]), ("F1", ["F3", "A3", "C4"]), ("G1", ["G3", "B3", "D4"])],
-            [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 2, 3],
-            "battle",
+            [("A1", ["A3", "C4", "E4"]), ("F1", ["F3", "A3", "C4"]), ("D2", ["D3", "F3", "A3"]), ("E1", ["E3", "G#3", "B3"])],
+            [0, None, None, 2, None, 1, None, None],
+            "horror",
+        ),
+        "battle_action": song(
+            126,
+            16,
+            [("E1", ["E3", "G3", "B3"]), ("C2", ["C3", "E3", "G3"]), ("D2", ["D3", "F#3", "A3"]), ("B1", ["B2", "D3", "F#3"])],
+            [0, None, 1, 2, None, 1, 0, None],
+            "action",
+        ),
+        "battle_western": song(
+            108,
+            16,
+            [("E1", ["E3", "G3", "B3"]), ("A1", ["A3", "C4", "E4"]), ("B1", ["B2", "D#3", "F#3"]), ("E1", ["E3", "G3", "B3"])],
+            [0, 2, 1, None, 0, 2, None, 1],
+            "western",
+        ),
+        "battle_cyber": song(
+            116,
+            16,
+            [("F#1", ["F#3", "A3", "C#4"]), ("D2", ["D3", "F#3", "A3"]), ("A1", ["A2", "C#3", "E3"]), ("E1", ["E3", "G#3", "B3"])],
+            [0, 1, 2, 1, 0, 1, 2, 3],
+            "cyber",
         ),
         "boss": song(
             132,
             8,
             [("D1", ["D3", "F3", "A3"]), ("D#1", ["D#3", "G3", "A#3"]), ("D1", ["D3", "F3", "A3"]), ("C1", ["C3", "D#3", "G3"])],
-            [0, None, 1, 2, 0, None, 3, 2, 0, 1, None, 2, 4, 3, 2, 1],
+            [0, None, 1, 2, 0, None, 2, 1],
             "boss",
         ),
     }

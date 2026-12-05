@@ -39,6 +39,6 @@ func run() -> void:
 			shots += 1
 	t._expect(shots >= 3, "звук: выстрелы звучат только у %d видов оружия" % shots)
 	t.main.run_menu.campaign_requested.emit("clerk")
-	t._expect(Sound.track == "battle", "звук: в бою играет «%s», а не боевая музыка" % Sound.track)
+	t._expect(Sound.track.begins_with("battle_"), "звук: в бою играет «%s», а не боевая музыка" % Sound.track)
 	t.main._on_menu_requested()
 	t._expect(Sound.track == "menu", "звук: в меню играет «%s»" % Sound.track)

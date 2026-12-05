@@ -7,7 +7,7 @@ extends Node
 
 const SFX_DIR := "res://assets/audio/sfx/"
 const MUSIC_DIR := "res://assets/audio/music/"
-const TRACKS := ["menu", "battle", "boss"]
+const TRACKS := ["menu", "battle_horror", "battle_action", "battle_western", "battle_cyber", "boss"]
 const VOICES := 16
 # Имя: [громкость, дБ; минимальный интервал между повторами, с; разброс высоты].
 const SOUNDS := {
@@ -24,7 +24,7 @@ const SOUNDS := {
 	"hit": [-16.0, 0.035, 0.15],
 	"enemy_die": [-13.0, 0.04, 0.15],
 	"explosion": [-9.0, 0.07, 0.1],
-	"pickup": [-17.0, 0.025, 0.0],
+	"pickup": [-20.0, 0.06, 0.0],
 	"token": [-6.0, 0.1, 0.0],
 	"level_up": [-6.0, 0.2, 0.0],
 	"card": [-12.0, 0.04, 0.1],
@@ -126,10 +126,10 @@ func play(sound_name: String, pitch: float = 1.0, volume: float = 0.0) -> void:
 	p.play()
 
 
-## Осколок опыта: подряд идущие звучат всё выше.
+## Осколок опыта: подряд идущие звучат чуть выше, но не дальше квинты — иначе сбор осколков превращался в писк.
 func pickup() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
-	_combo = mini(_combo + 1, 14) if now - _combo_time < PICKUP_COMBO else 0
+	_combo = mini(_combo + 1, 7) if now - _combo_time < PICKUP_COMBO else 0
 	_combo_time = now
 	play("pickup", pow(2.0, _combo / 12.0))
 
