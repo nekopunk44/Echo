@@ -10,6 +10,7 @@ const MARGIN := 240.0  # квадраты рисуются с запасом з�
 const TILE := 80.0
 const BASE := [Color("150a24"), Color("140f1e"), Color("1c0e1c"), Color("0d0a20")]
 const VIEW := Vector2(720, 1280)
+const FxKit := preload("res://fx/fx_kit.gd")
 const BIOMES := ["horror", "action", "western", "cyber"]
 const MIRROR := false
 const PROP_FILES := 4  # вариантов предметов на биом: _prop_1 .. _prop_4
@@ -18,9 +19,8 @@ const PROP_MIN_SIZE := 45.0  # мельче героя (~80 px): крупный 
 const PROP_MAX_SIZE := 75.0
 const FLOOR_COLOR := Color(0.62, 0.62, 0.62, 1.0)  # пол уходит в тень: враги и герой читаются поверх
 const PROP_COLOR := Color(0.36, 0.33, 0.46, 0.85)  # предметы — часть пола: тёмные, в лиловой тени, не спорят с врагами
-const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.12)  # слоёв SHADOW_STEPS: вместе тень ~0.4
+const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.42)
 const SHADOW_SQUASH := 0.38
-const SHADOW_STEPS := 4
 const CHUNK_CACHE_LIMIT := 256
 const EMPTY_PROPS := []
 
@@ -119,10 +119,19 @@ func _draw_floor(area: Rect2) -> void:
 func _draw_props() -> void:
 	if _chunk_props.size() > CHUNK_CACHE_LIMIT:
 		_prune_chunk_props()
+	var shown := []
 	for cy in range(_drawn.position.y, _drawn.end.y):
 		for cx in range(_drawn.position.x, _drawn.end.x):
-			var items := _get_chunk_props(cx, cy)
-			for item in items:
+			shown.append_array(_get_chunk_props(cx, cy))
+	# Одинаковые картинки подряд видеокарта рисует разом: сначала все тени, потом предметы по видам.
+	for item in shown:
+		var rx: float = item["shadow_rx"]
+		var ry := rx * SHADOW_SQUASH
+		var spot := Rect2(item["pos"] - Vector2(rx, ry + 2.0), Vector2(rx, ry) * 2.0)
+		draw_texture_rect(FxKit.glow_texture(), spot.grow(4.0), false, SHADOW_COLOR)
+	for tex in _prop_texs:
+		for item in shown:
+			if item["tex"] == tex:
 				_draw_prop(item)
 	draw_set_transform(Vector2.ZERO)
 
@@ -167,10 +176,6 @@ func _sort_prop_y(a: Dictionary, b: Dictionary) -> bool:
 
 func _draw_prop(item: Dictionary) -> void:
 	var pos: Vector2 = item["pos"]
-	var rx: float = item["shadow_rx"]
-	draw_set_transform(pos - Vector2(0.0, 2.0), 0.0, Vector2(1.0, SHADOW_SQUASH))
-	for k in SHADOW_STEPS:
-		draw_circle(Vector2.ZERO, rx * (1.0 - k * 0.2), SHADOW_COLOR)
 	var tex: Texture2D = item["tex"]
 	var tex_size := tex.get_size()
 	var scale: float = item["scale"]

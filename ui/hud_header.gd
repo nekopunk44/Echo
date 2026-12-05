@@ -15,6 +15,7 @@ const BADGE := Vector2(52, 112)
 const BAR := Rect2(88, 105, 602, 14)
 const BANNER_Y := 176.0
 const BANNER_TIME := 3.2
+const REDRAW_EVERY := 1.0 / 30.0
 const LILAC := Color("b69cff")
 const RED := Color("ff2e2e")
 const PANEL := Color(0.06, 0.03, 0.12, 0.85)
@@ -37,6 +38,7 @@ var _banner_title := ""
 var _banner_text := ""
 var _banner_left := 0.0
 var _time := 0.0
+var _since_draw := 0.0
 var _sb := StyleBoxFlat.new()  # одна на все плашки: рисуется сразу, поэтому её можно перекрашивать
 
 
@@ -63,7 +65,10 @@ func _process(delta: float) -> void:
 	_time += delta
 	_banner_left = maxf(0.0, _banner_left - delta)
 	_shown_ratio = lerpf(_shown_ratio, xp_ratio, minf(1.0, delta * 8.0)) if xp_ratio >= _shown_ratio else xp_ratio
-	queue_redraw()
+	_since_draw += delta
+	if _since_draw >= REDRAW_EVERY:  # мигание и полоса опыта плавны и так, а шапка — десятки фигур
+		_since_draw = 0.0
+		queue_redraw()
 
 
 func _draw() -> void:
