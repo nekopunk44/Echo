@@ -1,6 +1,7 @@
 extends Node2D
 ## Осколок опыта: разлетается, притягивается магнитом, при касании даёт XP.
-## value: 1 малый, 5 средний, 25 крупный. Жетон перемотки (is_token) ведёт себя так же, но даёт не опыт, а жетон.
+## value: 1 малый, 5 средний, 25 крупный. Осколки рисует crowd.gd, жетон — сам себя.
+## Жетон перемотки (is_token) ведёт себя так же, но даёт не опыт, а жетон.
 
 const TokenTexture := preload("res://assets/pickup_rewind_token.png")
 const Art := preload("res://core/art.gd")
@@ -14,18 +15,15 @@ var age := 0.0
 var attracted := false
 var is_token := false
 var collected := false  # защита от двойного зачёта: queue_free срабатывает только в конце кадра
-var tex: Texture2D
 var size_px := 22.0
+var phase := snappedf(randf() * 6.0, 0.25)  # осколки покачиваются вразнобой
 
 
 func _ready() -> void:
 	add_to_group("pickups")
 	if is_token:
-		tex = TokenTexture
 		size_px = TOKEN_SIZE
 	else:
-		if ResourceLoader.exists("res://assets/pickup_xp_film.png"):
-			tex = load("res://assets/pickup_xp_film.png")
 		size_px = 22.0 if value < 5 else (30.0 if value < 25 else 44.0)
 	vel = Vector2.from_angle(randf() * TAU) * randf_range(60.0, 140.0)
 	age = randf() * 3.0
@@ -47,13 +45,13 @@ func collect() -> void:
 
 func _physics_process(delta: float) -> void:
 	age += delta
-	if not is_instance_valid(target):
+	if is_token:
 		queue_redraw()
+	if not is_instance_valid(target):
 		return
 	if main.is_banking():
 		attracted = true
 	elif not main.is_playing():
-		queue_redraw()
 		return
 	var to := target.position - position
 	var d := to.length()
@@ -66,18 +64,14 @@ func _physics_process(delta: float) -> void:
 	position += vel * delta
 	if d < 28.0:
 		collect()
-		return
-	queue_redraw()
 
 
 func _draw() -> void:
-	var bob := sin(age * 4.0) * 2.0
-	if is_token:  # пульсирующее кольцо: жетон не спутать с осколком
-		var pulse := 0.5 + 0.5 * sin(age * 5.0)
-		draw_arc(Vector2.ZERO, size_px * 0.7 + 4.0 * pulse, 0.0, TAU, 32, Color(Art.CYAN, 0.35 + 0.5 * pulse), 3.0)
-	draw_set_transform(Vector2(0, bob), sin(age * 3.0) * 0.2, Vector2.ONE)
-	if tex:
-		var w := size_px * tex.get_width() / tex.get_height()
-		draw_texture_rect(tex, Rect2(-w / 2.0, -size_px / 2.0, w, size_px), false)
-	else:
-		draw_rect(Rect2(-size_px / 2.0, -size_px / 2.0, size_px, size_px), Color("fff44f"))
+	if not is_token:
+		return
+	# Пульсирующее кольцо: жетон не спутать с осколком.
+	var pulse := 0.5 + 0.5 * sin(age * 5.0)
+	draw_arc(Vector2.ZERO, size_px * 0.7 + 4.0 * pulse, 0.0, TAU, 32, Color(Art.CYAN, 0.35 + 0.5 * pulse), 3.0)
+	draw_set_transform(Vector2(0, sin(age * 4.0) * 2.0), sin(age * 3.0) * 0.2, Vector2.ONE)
+	var w := size_px * TokenTexture.get_width() / TokenTexture.get_height()
+	draw_texture_rect(TokenTexture, Rect2(-w / 2.0, -size_px / 2.0, w, size_px), false)

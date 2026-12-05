@@ -2,7 +2,7 @@ extends Node2D
 ## Враг: идёт к игроку, убивает касанием. Копии он игнорирует.
 ## kind: 0 маньяк, 1 призрак, 2 дрон, 3 бандит, 4 наёмник, 5 робот, 6 Цензор (босс),
 ## 7 сталкер, 8 кукла, 9 гренадёр, 10 байкер, 11 стрелок, 12 перекати-поле, 13 сканер, 14 хакер
-## Если есть спрайты в assets/ — рисуем их, иначе процедурные силуэты из art.gd.
+## Самого врага рисует crowd.gd, вместе со всей толпой; здесь — только метки над ним и линия прицела.
 
 const Art := preload("res://core/art.gd")
 const AttackScript := preload("res://actors/enemy_attack.gd")
@@ -59,7 +59,7 @@ const BURST_COLOR := {
 }
 const NUMBER_INTERVAL := 0.15  # не спамить цифрами урона чаще раза в 0.15 с на врага (фонарик, попкорн)
 const HIT_FLASH := 0.1  # длительность белой вспышки силуэта при попадании
-const HIT_POP := 0.12  # коэффициент вздутия спрайта при вспышке для сочности удара
+const BUMP_LOOK := 0.12  # как часто слепой враг ищет, на кого наткнулся
 const ROLL_TURN_RATE := 0.35  # рад/с: перекати-поле почти не доворачивает, катится по прямой
 const DESPAWN_TIME := 8.0
 const DESPAWN_DIST := 900.0
@@ -108,9 +108,8 @@ var acc_source := "player"  # источник урона последней п�
 var acc_synced := false  # был ли синхро-удар в накопленной порции
 var number_cd := 0.0  # таймер до следующего показа цифры урона
 
-var tex: Texture2D
-var sil: Texture2D
-var h := 0.0
+var h := 0.0  # рост в игре
+var phase := snappedf(randf() * 10.0, 0.25)  # шаг у каждого свой, иначе толпа марширует
 var flip := false
 var lean := 0.0
 var phase_t := 0.0  # таймер рывка или паузы (сталкер, байкер)
@@ -121,6 +120,7 @@ var dashing := false
 var dash_dir := Vector2.ZERO
 var roll_angle := 0.0
 var minions: Array = []  # живые дроны, вызванные хакером
+var _marks_drawn := false
 
 
 func _ready() -> void:
@@ -147,14 +147,7 @@ func _ready() -> void:
 			action_cd = SCAN_CD
 		14:
 			action_cd = HACK_CD
-	var n: String = SPRITE_NAME[kind]
-	var path := "res://assets/enemy_%s.png" % n
-	if ResourceLoader.exists(path):
-		tex = load(path)
-		sil = load("res://assets/enemy_%s_silhouette.png" % n)
-		h = SPRITE_H[kind]
-	else:
-		scale = Vector2(1.5, 1.5)  # процедурная заглушка крупнее
+	h = SPRITE_H[kind]
 
 
 func _base_color() -> Color:
@@ -178,10 +171,10 @@ func _physics_process(delta: float) -> void:
 	# Убить можно только нынешнего героя: враги прошлого забега живут до конца кадра, в котором их убрали,
 	# и без этой проверки задевали только что появившегося героя.
 	if dead or not main.is_playing() or not is_instance_valid(target) or target != main.player:
-		queue_redraw()
+		_refresh_marks()
 		return
 	if freeze_t > 0.0:
-		queue_redraw()
+		_refresh_marks()
 		return
 	if blind_t > 0.0:  # слепой враг игрока не видит: бродит и бьёт всех, на кого наткнётся
 		aim_t = 0.0
@@ -193,6 +186,7 @@ func _physics_process(delta: float) -> void:
 		if absf(wander.x) > 0.1:
 			flip = wander.x < 0.0
 		if bump_cd <= 0.0:
+			bump_cd = BUMP_LOOK  # толпа слепых, где каждый смотрит на каждого 60 раз в секунду, вешала бой
 			for o in get_tree().get_nodes_in_group("enemies"):
 				if o == self or o.dead:
 					continue
@@ -200,10 +194,10 @@ func _physics_process(delta: float) -> void:
 					o.hit(blind_hit, blind_source)
 					bump_cd = 0.5
 					break
-		queue_redraw()
+		_refresh_marks()
 		return
 	_tick_ai(delta)
-	queue_redraw()
+	_refresh_marks()
 
 
 func _tick_ai(delta: float) -> void:
@@ -442,7 +436,7 @@ func hit(dmg: float, source: String) -> void:
 
 
 func _head_pos() -> Vector2:
-	return position + (Vector2(0.0, -h / 2.0) if tex else Vector2(0.0, -30.0))
+	return position + Vector2(0.0, -h / 2.0)
 
 
 func _flush_number() -> void:
@@ -455,89 +449,29 @@ func _flush_number() -> void:
 	number_cd = NUMBER_INTERVAL
 
 
-func _draw() -> void:
-	var col := _base_color()
-	if sync_flash > 0.0:
-		col = Art.YELLOW
-	elif hit_flash > 0.0:
-		col = Art.PINK if kind == 6 else Art.WHITE  # белый костюм Цензора на белой вспышке не видно
+## Стоит на месте: сталкер и байкер между рывками, стрелок, пока целится.
+func stands() -> bool:
+	match kind:
+		7, 10:
+			return not dashing
+		11:
+			return aim_t > 0.0
+	return false
 
-	if kind == 11 and aim_t > 0.0 and freeze_t <= 0.0 and blind_t <= 0.0 and is_instance_valid(target):
+
+## Метки есть у единиц, а врагов сотни: перерисовываются только те, у кого метка есть или только что пропала.
+func _refresh_marks() -> void:
+	var has_marks := mark_t > 0.0 or blind_t > 0.0 or aim_t > 0.0
+	if has_marks or _marks_drawn:
+		queue_redraw()
+	_marks_drawn = has_marks
+
+
+func _draw() -> void:
+	if aim_t > 0.0 and freeze_t <= 0.0 and blind_t <= 0.0 and is_instance_valid(target):
 		var alpha := 0.35 + 0.65 * (1.0 - aim_t / AIM_TIME)
 		draw_line(Vector2.ZERO, to_local(target.position), Color(_base_color(), alpha), 1.5)
-
-	if tex:
-		var ofs := Vector2.ZERO
-		var bob := 0.0
-		match kind:
-			0:
-				bob = sin(age * 9.0) * 0.8  # маньяк: тяжёлый шаг
-			1:
-				ofs.y = sin(age * 3.0) * 4.0 - 6.0  # призрак парит
-			2:  # дрон висит и покачивается
-				ofs.y = sin(age * 5.0) * 3.0 - 8.0
-				bob = sin(age * 6.0) * 0.4
-			3:
-				bob = sin(age * 9.0) * 0.7  # бандит крадётся
-			4:
-				bob = sin(age * 8.0) * 0.6  # наёмник
-			5:
-				bob = sin(age * 6.0) * 0.5  # робот: медленный и тяжёлый
-			6:
-				bob = sin(age * 4.0) * 0.4  # Цензор: размеренный шаг
-			7:
-				bob = sin(age * 11.0) * 0.7 if dashing else 0.0  # сталкер рвётся рывками
-			8:
-				bob = sin(age * 5.0) * 0.4  # кукла: скованный шаг
-			9:
-				bob = sin(age * 7.0) * 0.6  # гренадёр
-			10:
-				bob = sin(age * 14.0) * 0.5 if dashing else 0.0  # байкер вибрирует на разгоне
-			11:
-				bob = 0.0 if aim_t > 0.0 else sin(age * 7.0) * 0.5  # стрелок замирает при прицеле
-			13:
-				ofs.y = sin(age * 4.0) * 3.0 - 5.0  # сканер парит
-			14:
-				bob = sin(age * 5.0) * 0.4  # хакер
-		var cur_lean := lean
-		var breathe := sin(age * 2.4)
-		if freeze_t > 0.0:
-			bob = 0.0
-			cur_lean = 0.0
-			breathe = 0.0
-		var pop_k := (HIT_POP * 0.5 if kind == 6 else HIT_POP) * (hit_flash / HIT_FLASH)
-		var cur_h := h * (1.0 + pop_k)
-		Art.shadow(self, h * 0.3, 0.3, h / 2.0 - 4.0)
-		_draw_sprite_layer(tex, cur_h, bob, Color.WHITE, ofs, cur_lean, breathe)
-		if freeze_t > 0.0:
-			_draw_sprite_layer(sil, cur_h, bob, Color(0.55, 0.9, 1.0, 0.4), ofs, cur_lean, breathe)
-		if blind_t > 0.0:
-			_draw_sprite_layer(sil, cur_h, bob, Color(1.0, 1.0, 0.7, 0.3), ofs, cur_lean, breathe)
-		if sync_flash > 0.0 or hit_flash > 0.0:
-			_draw_sprite_layer(sil, cur_h, bob, Color(col, 0.85), ofs, cur_lean, breathe)
-		_draw_status(-cur_h / 2.0 - 6.0 + ofs.y)
-		return
-
-	match kind:
-		1:
-			Art.phantom(self, age, look, col)
-		2:
-			Art.drone(self, age, col)
-		_:
-			Art.maniac(self, facing, age, col)
-	_draw_status(-34.0)
-
-
-func _draw_sprite_layer(
-	layer_tex: Texture2D, cur_h: float, bob: float, tint: Color, ofs: Vector2, cur_lean: float, breathe: float
-) -> void:
-	if kind == 12:
-		var w := cur_h * layer_tex.get_width() / layer_tex.get_height()
-		draw_set_transform(ofs, roll_angle, Vector2.ONE)
-		draw_texture_rect(layer_tex, Rect2(-w / 2.0, -cur_h / 2.0, w, cur_h), false, tint)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		return
-	Art.sprite(self, layer_tex, cur_h, flip, bob, tint, ofs, cur_lean, breathe)
+	_draw_status(-h / 2.0 - 6.0)
 
 
 func _draw_status(y: float) -> void:

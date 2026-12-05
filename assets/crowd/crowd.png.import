@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dt0tj5te2csv6"
-path="res://.godot/imported/enemy_grenadier_silhouette.png-153ec3e60d07022e93ddbf8cd02b1794.ctex"
+uid="uid://5mkj2lu62lf3"
+path="res://.godot/imported/crowd.png-d9218df12a0d02d9e60f6058d311a49d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/enemy_grenadier_silhouette.png"
-dest_files=["res://.godot/imported/enemy_grenadier_silhouette.png-153ec3e60d07022e93ddbf8cd02b1794.ctex"]
+source_file="res://assets/crowd/crowd.png"
+dest_files=["res://.godot/imported/crowd.png-d9218df12a0d02d9e60f6058d311a49d.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

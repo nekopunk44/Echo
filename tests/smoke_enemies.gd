@@ -2,6 +2,8 @@ extends RefCounted
 ## Проверки новых врагов биомов (kind 7–14) и их атак для дымового прогона.
 
 const AttackScript := preload("res://actors/enemy_attack.gd")
+const CrowdScript := preload("res://actors/crowd.gd")
+const CrowdCells := preload("res://actors/crowd_cells.gd")
 
 var t
 
@@ -15,6 +17,7 @@ func run() -> void:
 	await t._frames(5)
 	for k in range(7, 15):
 		await _check_kind(k)
+	await _check_crowd()
 	await _check_hacker_cap()
 	await _check_tumbleweed_despawn()
 	await _check_grenade_kills()
@@ -31,7 +34,7 @@ func _check_kind(kind: int) -> void:
 	t._expect(e != null and e.kind == kind, "враг kind=%d не появился" % kind)
 	if e == null:
 		return
-	t._expect(e.tex != null, "враг kind=%d без спрайта" % kind)
+	t._expect(CrowdCells.ENEMIES.has(kind), "врага kind=%d нет на листе толпы" % kind)
 	e.hp = 500.0
 	await t._frames(240)
 	t._expect(t.main.state == t.main.State.PLAY, "враг kind=%d нарушил ход боя: state=%d" % [kind, t.main.state])
@@ -148,3 +151,29 @@ func _check_out_of_frame() -> void:
 	await t.get_tree().physics_frame
 	await t.get_tree().physics_frame
 	t._expect(main.state == main.State.DEAD, "герой вышел за рамку и не погиб: state=%d" % main.state)
+
+
+## Толпа рисуется общей сеткой: в ней ровно те, кто в кадре, а убранных нет.
+func _check_crowd() -> void:
+	var main = t.main
+	main._clear_world()
+	main.spawn_timer = 999.0
+	main.wave_timer = 999.0
+	main.take_time = 0.0
+	await t._frames(2)
+	var hero: Vector2 = main.player.position
+	for kind in 15:
+		main.spawner.spawn_enemy(kind, hero + Vector2(-300.0 + kind * 40.0, 300.0)).hp = 500.0
+	main.spawner.spawn_enemy(0, hero + Vector2(4000.0, 0.0))
+	main._drop(hero + Vector2(0.0, -300.0), 1)
+	await t._frames(3)
+	var crowd = null
+	for node in main.get_children():
+		if node.get_script() == CrowdScript:
+			crowd = node
+	crowd._process(0.0)
+	var drawn: int = crowd._mesh.visible_instance_count
+	t._expect(drawn == 16, "в кадре 15 врагов и осколок, а нарисовано %d" % drawn)
+	main._clear_world()
+	crowd._process(0.0)
+	t._expect(crowd._mesh.visible_instance_count == 0, "убранные враги остались на экране")

@@ -7,6 +7,7 @@ enum State { MENU, PLAY, REWIND, DEAD, PICK, BANKING, VICTORY, LAST_CHANCE }
 const PlayerScript := preload("res://actors/player.gd")
 const GhostScript := preload("res://actors/ghost.gd")
 const EnemyScript := preload("res://actors/enemy.gd")
+const CrowdScript := preload("res://actors/crowd.gd")
 const PulseScript := preload("res://weapons/pulse_fx.gd")
 const WeaponsScript := preload("res://weapons/weapons.gd")
 const BurstScript := preload("res://fx/glitch_burst.gd")
@@ -143,6 +144,9 @@ func _ready() -> void:
 	add_child(backdrop)
 	cam = JuiceScript.new()
 	add_child(cam)
+	var crowd := CrowdScript.new()
+	crowd.cam = cam
+	add_child(crowd)  # под героем и копиями: в гуще их видно всегда
 	backdrop.cam = cam
 	spawner = SpawnerScript.new()
 	spawner.main = self
@@ -200,10 +204,18 @@ func _ready() -> void:
 	if progress.load(progress_path) == OK:
 		endless_unlocked = bool(progress.get_value("progress", "endless_unlocked", false))
 	run_menu.show_menu(Recorder.hero, endless_unlocked)
+	run_menu.root.visibility_changed.connect(_sync_layers)
+	_sync_layers()
 	if OS.is_debug_build():
 		var keys := DebugKeysScript.new()
 		keys.main = self
 		add_child(keys)
+
+
+## Меню непрозрачное: под ним незачем считать помехи, пол и HUD.
+func _sync_layers() -> void:
+	for layer in [vhs, hud, backdrop]:
+		layer.visible = not run_menu.root.visible
 
 
 func is_playing() -> bool:

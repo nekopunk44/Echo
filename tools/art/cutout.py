@@ -2,9 +2,9 @@
 
 Фон — область цвета фона, связанная с краями картинки: розовые детали внутри персонажа обведены тёмным
 контуром и не пропадают. Край маски поджимается на 2 px (там фон смешан с контуром) и сглаживается.
-Рядом пишется силуэт: белая заливка той же формы, ею игра подсвечивает врага при попадании.
+После этого враг попадает на общий лист толпы: tools/art/crowd_atlas.tscn.
 
-    python tools/art/cutout.py <исходник.png> <имя>   ->  assets/enemy_<имя>.png и _silhouette.png
+    python tools/art/cutout.py <исходник.png> <имя>   ->  assets/enemy_<имя>.png
 """
 
 import os
@@ -49,9 +49,6 @@ def main():
     sprite = cutout(src)
     sprite = sprite.resize((round(sprite.width * HEIGHT / sprite.height), HEIGHT), Image.LANCZOS)
     sprite.save(os.path.join(root, "enemy_%s.png" % name))
-    sil = Image.new("RGBA", sprite.size, (255, 255, 255, 0))
-    sil.putalpha(sprite.getchannel("A"))
-    sil.save(os.path.join(root, "enemy_%s_silhouette.png" % name))
     print(name, sprite.size)
 
 
