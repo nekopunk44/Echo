@@ -109,6 +109,10 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 20
+	# Комнаты героев грузятся в фоне, пока идёт заставка и игрок на стартовой сцене. Не сразу: в первые
+	# секунды фоновые потоки отнимали бы время у запуска. Без экрана (дымовой прогон) комнаты не нужны.
+	if DisplayServer.get_name() != "headless":
+		get_tree().create_timer(1.5).timeout.connect(RoomScript.warm_up)
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)

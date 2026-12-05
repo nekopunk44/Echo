@@ -6,14 +6,10 @@ extends "res://menu3d/diorama_view.gd"
 
 const Art := preload("res://core/art.gd")
 
-const ROOMS := {
-	"clerk": preload("res://assets/menu/room_clerk.glb"),
-	"courier": preload("res://assets/menu/room_courier.glb"),
-	"guard": preload("res://assets/menu/room_guard.glb"),
-	"projectionist": preload("res://assets/menu/room_projectionist.glb"),
-	"popcorn": preload("res://assets/menu/room_popcorn.glb"),
-	"critic": preload("res://assets/menu/room_critic.glb"),
-}
+## Комнаты не грузятся вместе с игрой (6 МБ моделей — секунды на телефоне): прелоад их заставлял ждать
+## ещё до первой картинки. Их грузят фоновые потоки, пока игрок смотрит на стартовую сцену (warm_up()).
+const ROOM_PATH := "res://assets/menu/room_%s.glb"
+const ROOM_HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
 const TITLES := {
 	"clerk": "КАССА И ПРОКАТ",
 	"courier": "СЛУЖЕБНЫЙ ВХОД",
@@ -43,6 +39,7 @@ class Glitch:
 		room.draw_switch(self)
 
 
+static var _scenes := {}  # путь -> PackedScene загруженных комнат
 var hero := ""
 var _pending := ""
 var _switch := 1.0
@@ -68,6 +65,25 @@ func _init() -> void:
 
 
 ## Название рабочего места для подписи над именем героя.
+## Запросить фоновую загрузку всех комнат: к выбору героя они уже в памяти.
+static func warm_up() -> void:
+	for hero in ROOM_HEROES:
+		var path := ROOM_PATH % hero
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_request(path)
+
+
+## Сцена комнаты: из фоновой загрузки (дождаться, если ещё идёт) или обычной, если фон не запрашивали.
+static func _room_scene(hero_id: String) -> PackedScene:
+	var path := ROOM_PATH % (hero_id if hero_id in ROOM_HEROES else "clerk")
+	if not _scenes.has(path):  # держим загруженное: иначе при повторном выборе комната читалась бы с диска заново
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			_scenes[path] = ResourceLoader.load_threaded_get(path)
+		else:
+			_scenes[path] = load(path)
+	return _scenes[path]
+
+
 static func title_of(hero_id: String) -> String:
 	return TITLES.get(hero_id, "")
 
@@ -136,7 +152,7 @@ func _load(hero_id: String) -> void:
 	if _model != null:
 		world.remove_child(_model)
 		_model.queue_free()
-	_model = ROOMS.get(hero_id, ROOMS["clerk"]).instantiate()
+	_model = _room_scene(hero_id).instantiate()
 	world.add_child(_model)
 	prepare(_model)
 	_hero_spot = find_prefixed(_model, "HeroSpot")
