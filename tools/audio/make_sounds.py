@@ -430,6 +430,10 @@ def sfx():
         call[a:] += osc("square", freq, m_call) * decay(m_call, 0.12) * 0.35
     s["drone_call"] = fade(lowpass(crush(echo(call, 0.06, 0.35, 3, 0.3), 5, 2), 3800))
 
+    n = n_of(2.6)  # дальний гром: сухой треск вдалеке и долгий раскат
+    roll = lowpass2(noise(n), sweep(420, 60, n)) * (0.55 + np.abs(lowpass(noise(n), 5) * 6.0).clip(0, 0.45))
+    crackle = lowpass(noise(n), 900) * decay(n, 0.12) * 0.5
+    s["thunder"] = fade(soft(room(roll * adsr(n, 0.05, 0.5, 0.6, 1.6) * 2.4 + crackle, 1.4, 0.4), 1.4), 0.02, 0.5)
     for name, x in s.items():
         peak = 0.6 if name == "projector" else 0.85
         write_wav(os.path.join(SFX_DIR, name + ".wav"), norm(x, peak))
