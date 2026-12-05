@@ -146,6 +146,7 @@ func _ready() -> void:
 	add_child(cam)
 	var crowd := CrowdScript.new()
 	crowd.cam = cam
+	crowd.arena = backdrop.arena_set
 	add_child(crowd)  # под героем и копиями: в гуще их видно всегда
 	backdrop.cam = cam
 	spawner = SpawnerScript.new()
@@ -815,6 +816,7 @@ func _process(_delta: float) -> void:
 	hud.refresh_loadout(loadout, armor_charges)
 	vhs.rewind_hold = state == State.REWIND
 	if is_instance_valid(player):
+		backdrop.arena_set.hero = player.position
 		var blink := invuln > 0.0 and fmod(invuln, 0.2) < 0.1
 		player.modulate = PlayerScript.INVULN_TINT if blink else Color.WHITE  # не прозрачность: героя видно всегда
 	queue_redraw()
@@ -825,8 +827,10 @@ func _draw() -> void:
 		# Стик живёт в координатах экрана, а рисуется в мире, по которому едет камера.
 		var to_world := get_canvas_transform().affine_inverse()
 		var origin: Vector2 = to_world * player.stick_origin
-		draw_arc(origin, 100.0, 0.0, TAU, 40, Color(1, 1, 1, 0.25), 3.0)
-		draw_circle(origin + (player.stick_pos - player.stick_origin).limit_length(100.0), 34.0, Color(1, 1, 1, 0.35))
+		var k: float = 1.0 / cam.zoom.x
+		draw_arc(origin, 100.0 * k, 0.0, TAU, 40, Color(1, 1, 1, 0.25), 3.0 * k)
+		var pull: Vector2 = (player.stick_pos - player.stick_origin).limit_length(100.0)
+		draw_circle(origin + pull * k, 34.0 * k, Color(1, 1, 1, 0.35))
 	# «Резонанс»: связь между игроком и копией, пока они рядом
 	if is_instance_valid(player) and loadout != null and state == State.PLAY and loadout.bonus("resonance") > 0.0:
 		for g in get_tree().get_nodes_in_group("ghosts"):

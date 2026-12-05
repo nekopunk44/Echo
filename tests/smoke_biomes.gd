@@ -2,6 +2,7 @@ extends RefCounted
 ## Проверки биомов: плитки пола всех четырёх жанров и безопасность атак врагов для дымового прогона.
 
 const AttackScript := preload("res://actors/enemy_attack.gd")
+const Obstacles := preload("res://fx/obstacles.gd")
 
 var t
 
@@ -26,9 +27,80 @@ func _check_floor(genre: int) -> void:
 	await t._frames(5)
 	var backdrop = t.main.backdrop
 	t._expect(backdrop.genre == genre, "жанр %d не включился: %d" % [genre, backdrop.genre])
+	var has_set: bool = backdrop.SETS.has(backdrop.BIOMES[genre])
+	t._expect(backdrop.arena_set.visible == has_set, "жанр %d: декорации не те" % genre)
+	if has_set:
+		await _check_set(backdrop.arena_set, backdrop.SETS[backdrop.BIOMES[genre]])
+		return
 	t._expect(backdrop._floor_tex != null, "у жанра %d нет плитки пола" % genre)
 	if backdrop._floor_tex != null:
 		t._expect(backdrop._floor_tex.get_size().x > 0.0, "плитка пола жанра %d пустая" % genre)
+
+
+## Каждый предмет сценок есть на листе, сквозь склеп не пройти, а рядом с местом появления героя пусто.
+func _check_set(arena, description: GDScript) -> void:
+	var cells: Dictionary = description.Cells.CELLS
+	for scene in description.SCENES:
+		for entry in scene:
+			t._expect(cells.has(entry[0]), "предмета «%s» нет на листе декораций" % entry[0])
+	for names in [description.LIGHTS, description.SOLID]:
+		for item_name in names:
+			t._expect(cells.has(item_name), "«%s» светит или мешает пройти, но на листе его нет" % item_name)
+	await t._frames(3)
+	t._expect(not arena._items.is_empty(), "вокруг героя нет декораций")
+	for item in arena._items:
+		t._expect(
+			item[1].distance_to(arena.START) > arena.START_CLEAR, "«%s» стоит там, где появляется герой" % item[0]
+		)
+	var far := Vector2(1e5, 1e5)
+	t._expect(arena.obstacles.outside(far, 13.0) == far, "декорации сдвинули того, кто от них далеко")
+	for item_name in cells:
+		var is_low: bool = item_name in ["bones", "ticket"]
+		t._expect(description.SOLID.has(item_name) != is_low, "«%s»: сквозь предмет можно пройти" % item_name)
+	_check_walls()
+	await _check_detour()
+
+
+## Стена, круг и здание выталкивают наружу; вдоль стены можно скользить.
+func _check_walls() -> void:
+	var solids = Obstacles.new()
+	solids.add(PackedVector2Array([Vector2(-60, -36), Vector2(60, 36)]), 14.0)
+	solids.add(PackedVector2Array([Vector2(400, 0)]), 30.0)
+	solids.add(PackedVector2Array([Vector2(700, 0), Vector2(800, -60), Vector2(900, 0), Vector2(800, 60)]), 2.0)
+	for spot in [Vector2(3, 2), Vector2(40, 30), Vector2(404, 3), Vector2(800, 5), Vector2(760, 0)]:
+		var out: Vector2 = solids.outside(spot, 13.0)
+		t._expect(out != spot, "предмет не вытолкнул из точки %s" % spot)
+		t._expect(solids.outside(out, 12.5).distance_to(out) < 1.0, "из точки %s вытолкнуло внутрь предмета" % spot)
+
+
+## Враг за стеной обходит её и добирается до героя, призрак идёт насквозь.
+func _check_detour() -> void:
+	var main = t.main
+	_prepare_battle()
+	var solids = main.backdrop.arena_set.obstacles
+	solids.clear()
+	var hero: Vector2 = main.player.position
+	var feet := Vector2(0, 40)
+	solids.add(PackedVector2Array([hero + feet + Vector2(-150, -90), hero + feet + Vector2(150, -90)]), 14.0)
+	main.auto_fire = false
+	for kind in [0, 1]:
+		var e = main.spawner.spawn_enemy(kind, hero + Vector2(0, -210))
+		e.hp = 1e6
+		e.speed = 130.0
+		var crossed := false
+		var arrived := false
+		for i in 420:
+			await t._frames(1)
+			main.take_time = 0.0
+			main.player.position = hero
+			var foot: Vector2 = e.position + Vector2(0, e.h / 2.0 - 6.0) - hero - feet
+			crossed = crossed or (absf(foot.x) < 140.0 and absf(foot.y + 90.0) < 10.0)
+			arrived = arrived or e.position.distance_to(hero) < 40.0
+		t._expect(arrived, "враг kind=%d застрял за стеной" % kind)
+		t._expect(crossed == (kind == 1), "враг kind=%d: насквозь через стену — %s" % [kind, crossed])
+		e.dead = true
+		e.queue_free()
+	main.auto_fire = true
 
 
 func _check_grenade_away() -> void:

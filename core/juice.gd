@@ -6,6 +6,7 @@ const MAX_SHAKE := 22.0  # смещение в px при trauma = 1
 const SHAKE_DECAY := 1.8  # trauma в секунду реального времени
 const HITSTOP_SCALE := 0.05
 const VIEW := Vector2(720, 1280)  # кадр игры
+const BASE_ZOOM := 1.25  # герой и враги крупнее: на телефоне их видно, а кадр ещё вмещает толпу
 const FOLLOW := 9.0  # как быстро камера догоняет героя: чуть мягче мгновенного, но без отставания в толпе
 const ZOOM_SPEED := 2.6
 const BUZZ_MS := 200.0  # вибрация при amount = 1: смерть Цензора; удар по броне выходит в 100 мс
@@ -27,7 +28,7 @@ func _ready() -> void:
 func follow(node: Node2D) -> void:
 	target = node
 	_zoom_goal = 1.0
-	zoom = Vector2.ONE
+	zoom = Vector2.ONE * BASE_ZOOM
 	position = _goal()
 
 
@@ -67,7 +68,7 @@ func _process(delta: float) -> void:
 	var k := trauma * trauma * MAX_SHAKE
 	offset = Vector2(randf_range(-k, k), randf_range(-k, k))
 	# По реальному времени: в «Фокусе» и на хитстопе камера не должна отставать от героя.
-	zoom = zoom.lerp(Vector2.ONE * _zoom_goal, 1.0 - exp(-real * ZOOM_SPEED))
+	zoom = zoom.lerp(Vector2.ONE * BASE_ZOOM * _zoom_goal, 1.0 - exp(-real * ZOOM_SPEED))
 	if is_instance_valid(target):
 		position = position.lerp(_goal(), 1.0 - exp(-real * FOLLOW))
 

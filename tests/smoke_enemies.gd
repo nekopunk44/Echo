@@ -172,8 +172,8 @@ func _check_crowd() -> void:
 		if node.get_script() == CrowdScript:
 			crowd = node
 	crowd._process(0.0)
-	var drawn: int = crowd._mesh.visible_instance_count
+	var drawn: int = crowd.actors_drawn
 	t._expect(drawn == 16, "в кадре 15 врагов и осколок, а нарисовано %d" % drawn)
 	main._clear_world()
 	crowd._process(0.0)
-	t._expect(crowd._mesh.visible_instance_count == 0, "убранные враги остались на экране")
+	t._expect(crowd.actors_drawn == 0, "убранные враги остались на экране")

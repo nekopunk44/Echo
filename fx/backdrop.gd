@@ -11,6 +11,9 @@ const TILE := 80.0
 const BASE := [Color("150a24"), Color("140f1e"), Color("1c0e1c"), Color("0d0a20")]
 const VIEW := Vector2(720, 1280)
 const FxKit := preload("res://fx/fx_kit.gd")
+const ArenaSetScript := preload("res://fx/arena_set.gd")
+# Биомы с большими декорациями; остальные пока на плитке с мелкими предметами.
+const SETS := {"horror": preload("res://fx/sets/horror.gd")}
 const BIOMES := ["horror", "action", "western", "cyber"]
 const MIRROR := false
 const PROP_FILES := 4  # вариантов предметов на биом: _prop_1 .. _prop_4
@@ -26,6 +29,7 @@ const EMPTY_PROPS := []
 
 var genre := -1
 var cam: Camera2D  # main.cam: по нему видно, какие квадраты сейчас в кадре
+var arena_set  # arena_set.gd: земля, предметы, свет и туман
 var _drawn := Rect2i()
 var _floor_tex: Texture2D
 var _prop_texs: Array = []
@@ -33,8 +37,14 @@ var _chunk_props := {}
 var _rng := RandomNumberGenerator.new()
 
 
+func _init() -> void:
+	arena_set = ArenaSetScript.new()
+
+
 func _ready() -> void:
+	add_child(arena_set)
 	z_index = -10
+	arena_set.z_as_relative = false
 
 
 func set_genre(value: int) -> void:
@@ -45,7 +55,11 @@ func set_genre(value: int) -> void:
 	_prop_texs.clear()
 	_chunk_props.clear()
 	if genre >= 0:
-		_load_biome(BIOMES[genre % BIOMES.size()])
+		var biome: String = BIOMES[genre % BIOMES.size()]
+		arena_set.cam = cam
+		arena_set.open(SETS.get(biome))
+		if not SETS.has(biome):
+			_load_biome(biome)
 	queue_redraw()
 
 
@@ -62,7 +76,7 @@ func _load_biome(biome: String) -> void:
 
 
 func _process(_delta: float) -> void:
-	if genre < 0:
+	if genre < 0 or arena_set.visible:
 		return
 	var span := _chunk_span()
 	if span != _drawn:
@@ -80,7 +94,7 @@ func _chunk_span() -> Rect2i:
 
 
 func _draw() -> void:
-	if genre < 0:
+	if genre < 0 or arena_set.visible:
 		return
 	_drawn = _chunk_span()
 	var area := Rect2(Vector2(_drawn.position) * CHUNK, Vector2(_drawn.size) * CHUNK)

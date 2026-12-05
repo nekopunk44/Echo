@@ -57,6 +57,10 @@ const BURST_COLOR := {
 	13: Art.CYAN,
 	14: Art.PINK,
 }
+const GHOSTLY := [1, 2, 13]  # призрак проходит насквозь, дрон и сканер летают: предметы им не помеха
+const BODY := 13.0  # полуширина ступней; у Цензора такая же, иначе он застрял бы там, где волна обхода проходит
+const AROUND := 0.07  # с: как часто уточнять направление обхода
+const DETOUR := 0.4  # с: упёрся в стену — идёт в обход и раз в столько смотрит, не открылась ли прямая дорога
 const NUMBER_INTERVAL := 0.15  # не спамить цифрами урона чаще раза в 0.15 с на врага (фонарик, попкорн)
 const HIT_FLASH := 0.1  # длительность белой вспышки силуэта при попадании
 const BUMP_LOOK := 0.12  # как часто слепой враг ищет, на кого наткнулся
@@ -86,7 +90,12 @@ var sync_flash := 0.0
 var hit_flash := 0.0
 var age := randf() * 10.0
 var facing := 0.0
-var look := Vector2.RIGHT
+var look := Vector2.RIGHT  # к герою: туда смотрит и стреляет
+var way := Vector2.RIGHT  # куда идёт: в обходе — не к герою
+var in_detour := false
+var around := Vector2.ZERO  # направление обхода
+var around_t := 0.0  # до следующего уточнения направления
+var detour_t := 0.0  # до следующего взгляда на прямую дорогу
 var dead := false
 var freeze_t := 0.0  # пауза от пульта: враг стоит и получает больше урона
 var mark_t := 0.0  # метка ценника: больше урона, взрыв при смерти (уровни 4+)
@@ -196,8 +205,43 @@ func _physics_process(delta: float) -> void:
 					break
 		_refresh_marks()
 		return
+	detour_t = maxf(0.0, detour_t - delta)
+	around_t = maxf(0.0, around_t - delta)
+	var before := position
 	_tick_ai(delta)
+	if not kind in GHOSTLY:
+		_keep_outside(before)
 	_refresh_marks()
+
+
+## Сквозь предметы не ходят: скользят вдоль, а если предмет съел шаг — идут в обход, за общей волной от героя.
+func _keep_outside(before: Vector2) -> void:
+	var foot := position + Vector2(0.0, h / 2.0 - 6.0)
+	var free: Vector2 = main.backdrop.arena_set.obstacles.outside(foot, BODY)
+	if free == foot:
+		return
+	var step := position - before
+	position += free - foot
+	if (position - before).dot(step) < step.length_squared() * 0.5:
+		in_detour = true
+		detour_t = maxf(detour_t, 0.05)
+
+
+## Куда шагать: к герою напрямик, а в обходе — от клетки к клетке.
+func _find_way() -> void:
+	way = look
+	if not in_detour:
+		return
+	var arena = main.backdrop.arena_set
+	var foot := position + Vector2(0.0, h / 2.0 - 6.0)
+	if detour_t <= 0.0:
+		detour_t = DETOUR
+		in_detour = not arena.obstacles.is_clear(foot, arena.hero_foot, BODY)
+	if around_t <= 0.0:
+		around_t = AROUND
+		around = arena.obstacles.way_from(foot)
+	if in_detour and around != Vector2.ZERO:
+		way = around
 
 
 func _tick_ai(delta: float) -> void:
@@ -205,6 +249,7 @@ func _tick_ai(delta: float) -> void:
 	var dist := to.length()
 	look = to / dist if dist > 0.001 else Vector2.RIGHT
 	facing = look.angle()
+	_find_way()
 	# Босс наклоняется вдвое слабее обычных врагов, чтобы крупный силуэт оставался устойчивым.
 	lean = lerpf(lean, look.x * (0.5 if kind == 6 else 1.0), 1.0 - exp(-12.0 * delta))
 	if absf(to.x) > 4.0:
@@ -218,13 +263,13 @@ func _tick_ai(delta: float) -> void:
 				if dashing and _is_audible(dist):
 					Sound.play("dash")
 			if dashing:
-				position += look * speed * 3.0 * delta
+				position += way * speed * 3.0 * delta
 		8:  # кукла: идёт медленно, раз в 3 с переносится на 70 px к герою со вспышкой
-			position += look * speed * delta
+			position += way * speed * delta
 			action_cd -= delta
 			if action_cd <= 0.0:
 				action_cd = 3.0
-				position += look * minf(70.0, dist)
+				position += way * minf(70.0, dist)
 				main.spawn_burst(position, _base_color())
 				if _is_audible(dist):
 					Sound.play("glitch")
@@ -242,7 +287,7 @@ func _tick_ai(delta: float) -> void:
 				dashing = not dashing
 				phase_t = 1.0 if dashing else 0.6
 				if dashing:
-					dash_dir = look
+					dash_dir = way
 					if _is_audible(dist):
 						Sound.play("dash", 0.85)
 			if dashing:
@@ -263,20 +308,20 @@ func _tick_ai(delta: float) -> void:
 				if _is_audible(dist):
 					Sound.play("scan_mark")
 		14:  # хакер: медленный, раз в 6 с вызывает дрона рядом (не больше 3 живых)
-			position += look * speed * delta
+			position += way * speed * delta
 			action_cd -= delta
 			if action_cd <= 0.0:
 				action_cd = HACK_CD
 				_summon_drone(dist)
 		_:
-			position += look * speed * delta
+			position += way * speed * delta
 	if position.distance_to(target.position) < touch_r:
 		main.player_died()
 
 
 func _move_ranged(dist: float, min_d: float, max_d: float, delta: float) -> void:
 	if dist > max_d:
-		position += look * speed * delta
+		position += way * speed * delta
 	elif dist < min_d:
 		position -= look * speed * 0.8 * delta
 

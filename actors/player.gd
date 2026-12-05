@@ -7,6 +7,7 @@ const Art := preload("res://core/art.gd")
 const WeaponPropsScript := preload("res://weapons/weapon_props.gd")
 const SPEED := 340.0
 const SPRITE_H := 80.0  # высота спрайта в игре, px
+const BODY := 12.0  # полуширина ступней: ближе к стене не подойти
 const RECOIL_TIME := 0.06  # длительность визуальной отдачи при выстреле, с
 const RECOIL_DIST := 3.0  # сдвиг спрайта назад от цели, px
 const LENS := {  # где на спрайте объектив (для вспышки выстрела)
@@ -107,6 +108,10 @@ func _physics_process(delta: float) -> void:
 	var lo = main.loadout
 	velocity = dir * SPEED * lo.mult("speed")
 	move_and_slide()  # карта бесконечная: границ нет
+	var feet := Vector2(0.0, SPRITE_H / 2.0 - 6.0)
+	var arena = main.backdrop.arena_set
+	position = arena.obstacles.outside(position + feet, BODY) - feet
+	arena.hero_foot = position + feet
 
 	var ratio := clampf(velocity.length() / SPEED, 0.0, 1.0)
 	# кадры ходьбы: темп зависит от скорости, на остановке — кадр покоя

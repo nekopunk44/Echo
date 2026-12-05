@@ -1,10 +1,12 @@
 shader_type canvas_item;
 
-// Толпа одним вызовом: процессор сообщает только место, рост и вспышку каждого, а походку считает видеокарта.
-// INSTANCE_CUSTOM: вид (номер ячейки листа), сдвиг фазы, наклон, флаги (1 — шагает, 2 — дышит, 4 — смотрит влево).
+// Толпа и стоячие декорации арены одним вызовом, по глубине: процессор сообщает только место, рост и вспышку каждого, а походку считает видеокарта.
+// INSTANCE_CUSTOM: вид (номер ячейки листа), сдвиг фазы, наклон, флаги (1 — шагает, 2 — дышит, 4 — смотрит влево,
+// 8 — здесь только тень, сам спрайт в верхнем слое). Виды от SCENERY — полосы декораций с другого листа.
 // Тем же данным служит второй проход со is_shadow: пятно под ногами.
 
-const int KINDS = 16;
+const int KINDS = 96;
+const int SCENERY = 16;
 
 uniform vec4 cells[KINDS];  // ячейка листа
 uniform vec4 gait[KINDS];  // частота шага, размах, поворот на размах, подскок в долях роста
@@ -12,15 +14,26 @@ uniform vec4 hover[KINDS];  // покачивание в воздухе: час�
 uniform vec4 shadow_cell;
 uniform bool is_shadow = false;
 uniform float clock = 0.0;  // игровое время: «Фокус» замедляет и походку
+uniform sampler2D scenery : filter_linear_mipmap;
+uniform float flash_light = 0.0;  // молния на декорациях
+uniform vec2 hero = vec2(1e6);  // предметы перед героем тают вокруг него: за стеной его не потерять
 
 varying flat vec4 flash;
+varying flat int is_scenery;
+varying vec2 place;
 
 void vertex() {
 	int kind = int(INSTANCE_CUSTOM.x + 0.5);
 	int flags = int(INSTANCE_CUSTOM.w + 0.5);
 	vec4 cell = cells[kind];
 	flash = COLOR;
-	if (is_shadow) {
+	is_scenery = kind >= SCENERY ? 1 : 0;
+	if (kind >= SCENERY) {
+		VERTEX *= is_shadow ? 0.0 : 1.0;
+		UV = cell.xy + vec2((flags & 4) != 0 ? 1.0 - UV.x : UV.x, UV.y) * cell.zw;
+	} else if (!is_shadow && (flags & 8) != 0) {
+		VERTEX = vec2(0.0);
+	} else if (is_shadow) {
 		// Ширина прямоугольника — по спрайту, а тени — по росту.
 		float aspect = cell.z / cell.w;
 		VERTEX = vec2(VERTEX.x * 0.6 / aspect, 0.46 + VERTEX.y * 0.27) * hover[kind].w;
@@ -42,9 +55,16 @@ void vertex() {
 		VERTEX = vec2(p.x * cell.w / cell.z, p.y);
 		UV = cell.xy + UV * cell.zw;
 	}
+	place = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 }
 
 void fragment() {
-	vec4 sprite = texture(TEXTURE, UV);
-	COLOR = is_shadow ? sprite : vec4(mix(sprite.rgb, flash.rgb, flash.a), sprite.a);
+	if (is_scenery == 1) {
+		vec4 set_piece = texture(scenery, UV);
+		float clear = mix(0.35, 1.0, smoothstep(45.0, 120.0, length(place - hero)));
+		COLOR = vec4(set_piece.rgb * (1.0 + flash_light * vec3(0.35, 0.4, 0.6)), set_piece.a * clear);
+	} else {
+		vec4 sprite = texture(TEXTURE, UV);
+		COLOR = is_shadow ? sprite : vec4(mix(sprite.rgb, flash.rgb, flash.a), sprite.a);
+	}
 }

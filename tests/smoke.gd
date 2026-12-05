@@ -266,7 +266,7 @@ func _check_death_fx() -> void:
 			break
 	_expect(not still_alive, "death_fx: узел hero_death_fx не удалился к концу такта")
 	_expect(not main.player.visible, "death_fx: герой стал видимым раньше отката")
-	_expect(main.cam.zoom.x > 1.05, "death_fx: камера не наехала на героя")
+	_expect(main.cam.zoom.x > main.cam.BASE_ZOOM * 1.05, "death_fx: камера не наехала на героя")
 	_expect(Engine.time_scale == 1.0, "death_fx: на экране смерти время не вернулось к обычному")
 	await _frames(SHOW_FRAMES)
 	await _press(KEY_ESCAPE)
