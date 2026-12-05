@@ -16,6 +16,9 @@ var out_dir := ""
 
 
 func _ready() -> void:
+	# Окно открывается поверх чужой работы: клики мимо него, иначе они выбирают карточки вместо скрипта.
+	get_window().mouse_passthrough = true
+	get_window().unfocusable = true
 	Ads.enabled = false  # старые проверки ждут прежний поток без рекламы; рекламные включают её сами
 	var args := OS.get_cmdline_user_args()
 	out_dir = args[0] if args.size() > 0 else OS.get_user_data_dir().path_join("shots")
@@ -132,6 +135,8 @@ func _run() -> void:
 	await _shot("05a_take_clap")
 	while main.state != main.State.REWIND:
 		await get_tree().process_frame
+		if main.state == main.State.PICK:  # перемотка ждёт выбора плёнки
+			main.picker.picked.emit(main.choices[0])
 	await _wait(0.15)
 	await _shot("05_rewind")
 	for g in main.GENRES.size():

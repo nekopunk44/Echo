@@ -1,7 +1,7 @@
 extends Control
-## Сборка героя внизу экрана: четыре ячейки оружия и четыре ячейки плёнок. Занятая ячейка — иконка в рамке
-## цвета вида (оружие голубое, плёнка розовая, эхо-плёнка сиреневая, монтаж золотой) и засечки уровня под ней;
-## пустая — тусклый контур, по нему видно, сколько места осталось. Без подписей и цифр.
+## Сборка героя внизу экрана: взятое оружие, за чертой — плёнки. Иконка в рамке цвета вида (оружие голубое,
+## плёнка розовая, эхо-плёнка сиреневая, монтаж золотой) и засечки уровня под ней. Без подписей и цифр;
+## пустых мест не видно: они закрывали бы арену, ничего не говоря.
 ## Перерисовывается, только когда сборка изменилась.
 
 const Upgrades := preload("res://weapons/upgrades.gd")
@@ -42,29 +42,21 @@ func set_loadout(loadout) -> void:
 
 func _draw() -> void:
 	var x := 0.0
-	for i in Upgrades.MAX_WEAPON_SLOTS:
-		_draw_slot(Vector2(x, 0), _weapons[i] if i < _weapons.size() else [])
+	for entry in _weapons:
+		_draw_slot(Vector2(x, 0), entry)
 		x += TILE + GAP
+	if _films.is_empty():
+		return
 	x += DIVIDER - GAP
-	draw_line(
-		Vector2(x - DIVIDER / 2.0 + GAP / 2.0, 10),
-		Vector2(x - DIVIDER / 2.0 + GAP / 2.0, TILE - 10),
-		Color(LILAC, 0.3),
-		2.0
-	)
-	for i in Upgrades.MAX_FILM_SLOTS:
-		_draw_slot(Vector2(x, 0), _films[i] if i < _films.size() else [])
+	var line := x - DIVIDER / 2.0 + GAP / 2.0
+	draw_line(Vector2(line, 10), Vector2(line, TILE - 10), Color(LILAC, 0.3), 2.0)
+	for entry in _films:
+		_draw_slot(Vector2(x, 0), entry)
 		x += TILE + GAP
 
 
 func _draw_slot(pos: Vector2, entry: Array) -> void:
 	var rect := Rect2(pos, Vector2.ONE * TILE)
-	if entry.is_empty():
-		_sb.bg_color = Color(BG, 0.35)
-		_sb.border_color = Color(LILAC, 0.18)
-		_sb.set_border_width_all(2)
-		draw_style_box(_sb, rect)
-		return
 	var id: String = entry[0]
 	var level: int = entry[1]
 	var def: Dictionary = Upgrades.CATALOG[id]
