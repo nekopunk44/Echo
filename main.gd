@@ -33,6 +33,7 @@ const TakeFxScript := preload("res://fx/take_fx.gd")
 const FilmCutScript := preload("res://fx/film_cut.gd")
 const IntroScript := preload("res://fx/intro.gd")
 const FocusScript := preload("res://core/focus.gd")
+const CensorFrameScript := preload("res://fx/censor_frame.gd")
 const Art := preload("res://core/art.gd")
 
 const BIOMES := ["horror", "action", "western", "cyber"]  # имена жанров в файлах: музыка, пол
@@ -119,6 +120,7 @@ var weapon_fire  # weapon_fire.gd: выстрелы каждого оружия
 var finale  # finale.gd: «СНЯТО!» и титры после последнего Цензора
 var pause_ui  # pause_ui.gd: пауза, настройки, «Назад» и автопауза на телефоне
 var take_fx  # take_fx.gd: хлопушка в конце дубля и плёнка перемотки
+var censor_frame  # censor_frame.gd: время вышло, а Цензор жив — кадр сжимается
 var film_cut  # film_cut.gd: «заново» — герой отрезает дубль ножницами
 var play_intro := true  # заставка при запуске; дымовой прогон и снимки выключают
 var backdrop
@@ -148,6 +150,9 @@ func _ready() -> void:
 	weapon_fire.main = self
 	hit_fx = HitFxScript.new()
 	add_child(hit_fx)
+	censor_frame = CensorFrameScript.new()
+	censor_frame.main = self
+	add_child(censor_frame)
 	vhs = VhsScript.new()
 	add_child(vhs)
 	hud = HudScript.new()
@@ -320,7 +325,6 @@ func _start_take() -> void:
 	state = State.PLAY
 	Sound.music("boss" if is_boss_take() else "battle_" + BIOMES[genre % BIOMES.size()])
 	hud.show_focus(true, false, 0.0, focus.cooldown_remaining())
-	hud.msg.text = ""
 	armor_charges = _armor_max()
 	invuln = 0.0
 	rerolls_left = 1
@@ -338,6 +342,8 @@ func _clear_world() -> void:
 			n.queue_free()
 	if hit_fx:
 		hit_fx.clear()
+	if censor_frame:
+		censor_frame.clear()
 
 
 func finish_take() -> void:
@@ -345,7 +351,6 @@ func finish_take() -> void:
 	bank_timer = 3.0
 	player.active = false
 	vhs.pulse(0.4)
-	hud.msg.text = ""
 	take_fx.clap(take)  # хлопушка «снято», пока осколки летят к герою
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.target = player
@@ -375,7 +380,6 @@ func _complete_take() -> void:
 	rewind_timer = TakeFxScript.WIPE_TIME / 2.0  # новый дубль начнётся, когда плёнка закроет экран
 	player.active = false
 	_clear_world()
-	hud.msg.text = ""
 	take_fx.wipe(take)
 
 
@@ -385,6 +389,7 @@ func is_boss_take() -> bool:
 
 func boss_died(pos: Vector2 = Vector2.ZERO) -> void:
 	boss_defeated = true
+	censor_frame.stop()
 	cassettes.add_censor(genre)
 	vhs.pulse(0.8)
 	cam.shake(1.0)
@@ -403,8 +408,6 @@ func boss_died(pos: Vector2 = Vector2.ZERO) -> void:
 		progress.save(progress_path)
 		var stats := {"kills": kills, "level": level, "rewinds": rewinds_used, "takes": CAMPAIGN_TAKES}
 		finale.play(pos, Recorder.hero, stats)
-	elif state == State.PLAY:
-		hud.msg.text = ""
 
 
 func restart_run() -> void:
@@ -639,19 +642,13 @@ func _physics_process(delta: float) -> void:
 			take_time += delta
 			invuln = maxf(0.0, invuln - delta)
 			Recorder.record(player.position)
-			spawn_timer -= delta
-			if spawn_timer <= 0.0:
-				spawn_timer = spawner.next_interval()
-				spawner.spawn_enemy()
-			wave_timer -= delta
-			if wave_timer <= 0.0:
-				wave_timer = SpawnerScript.WAVE_EVERY
-				spawner.spawn_wave()
+			if not censor_frame.active:  # в сжатом кадре — поединок с Цензором: новых врагов нет
+				_tick_spawns(delta)
 			if take_time >= ROUND_TIME:
 				if not is_boss_take() or boss_defeated:
 					finish_take()
-				elif hud.msg.text.is_empty():
-					hud.msg.text = "ЦЕНЗОР НЕ ПОВЕРЖЕН\nЗАВЕРШИ ЭТОТ ДУБЛЬ, ЧТОБЫ ПЕРЕМАТАТЬ ПЛЁНКУ"
+				elif boss_spawned and not censor_frame.active:
+					censor_frame.start(player.position)
 		State.REWIND:
 			rewind_timer -= delta
 			if rewind_timer <= 0.0:
@@ -669,6 +666,17 @@ func _physics_process(delta: float) -> void:
 				rewind.open_panel()
 		State.PICK, State.LAST_CHANCE:
 			pass
+
+
+func _tick_spawns(delta: float) -> void:
+	spawn_timer -= delta
+	if spawn_timer <= 0.0:
+		spawn_timer = spawner.next_interval()
+		spawner.spawn_enemy()
+	wave_timer -= delta
+	if wave_timer <= 0.0:
+		wave_timer = SpawnerScript.WAVE_EVERY
+		spawner.spawn_wave()
 
 
 # ---------- оружие ----------
@@ -788,6 +796,7 @@ func _drop(pos: Vector2, value: int) -> void:
 
 func _process(_delta: float) -> void:
 	hud.show_take(take, take_time, CAMPAIGN_TAKES, run_mode == "endless", state == State.PLAY)
+	hud.header.overtime = censor_frame.active
 	hud.show_level(level, xp, xp_need(level))
 	hud.show_tokens(rewind_tokens)
 	hud.show_focus(state == State.PLAY, focus.active, focus.remaining(), focus.cooldown_remaining())

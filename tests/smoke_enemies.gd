@@ -18,6 +18,7 @@ func run() -> void:
 	await _check_hacker_cap()
 	await _check_tumbleweed_despawn()
 	await _check_grenade_kills()
+	await _check_censor_frame()
 	t.main._on_menu_requested()
 
 
@@ -96,3 +97,54 @@ func _check_grenade_kills() -> void:
 		t.main.state == t.main.State.DEAD or t.main.state == t.main.State.LAST_CHANCE,
 		"граната без неуязвимости не убила героя: state=%d" % t.main.state
 	)
+
+
+## Время дубля вышло, Цензор жив: кадр сжимается рывками, Цензор стоит в нём, новых врагов нет,
+## за рамкой — гибель, а смерть Цензора убирает полосы и закрывает дубль.
+func _check_censor_frame() -> void:
+	var main = t.main
+	main.restart_run()
+	await t._frames(5)
+	main._clear_world()
+	main.take = main.BOSS_EVERY
+	var boss = main.spawner.spawn_enemy(6, main.player.position + Vector2(3000.0, 0.0))
+	boss.hp = 1e6
+	main.take_time = main.ROUND_TIME
+	main.spawn_timer = 0.5
+	await t._frames(3)
+	var frame = main.censor_frame
+	t._expect(frame.active and frame.visible, "время вышло, Цензор жив, а кадр не сжимается")
+	t._expect(frame.contains(boss.position), "Цензор остался за рамкой")
+	await t._frames(60)
+	t._expect(t.get_tree().get_nodes_in_group("enemies").size() == 1, "в сжатом кадре появились новые враги")
+	var full: Vector2 = frame.size_now()
+	main.take_time = main.ROUND_TIME + frame.STEP_EVERY * (frame.STEPS + 1)
+	main.player.position = frame.center + Vector2(0.0, 150.0)
+	await t._frames(3)
+	t._expect(full == frame.START and frame.size_now() == frame.FINISH, "рамка не сжалась: %s" % frame.size_now())
+	t._expect(frame.contains(boss.position), "рамка сжалась, а Цензор за ней")
+	t._expect(main.state == main.State.PLAY, "герой внутри рамки погиб: state=%d" % main.state)
+	boss.hit(1e9, "player")
+	await t._frames(3)
+	t._expect(not frame.active, "Цензор погиб, а рамка осталась")
+	t._expect(main.state == main.State.BANKING, "Цензор погиб в сжатом кадре, а дубль не закрылся")
+	await _check_out_of_frame()
+
+
+## Герой за рамкой погибает, даже если рядом никого нет.
+func _check_out_of_frame() -> void:
+	var main = t.main
+	main.restart_run()
+	await t._frames(5)
+	main._clear_world()
+	main.take = main.BOSS_EVERY
+	var boss = main.spawner.spawn_enemy(6, main.player.position + Vector2(0.0, -500.0))
+	boss.hp = 1e6
+	main.take_time = main.ROUND_TIME
+	await t._frames(3)
+	main.player.position = main.censor_frame.center + Vector2(main.censor_frame.START.x, 0.0)
+	main.armor_charges = 0
+	main.invuln = 0.0
+	await t.get_tree().physics_frame
+	await t.get_tree().physics_frame
+	t._expect(main.state == main.State.DEAD, "герой вышел за рамку и не погиб: state=%d" % main.state)

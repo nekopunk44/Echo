@@ -471,7 +471,7 @@ func _check_rewind_record() -> void:
 
 
 ## REWIND на босс-дубле, когда дубль перерос 30 секунд: Цензор тот же, один, не вылеченный и не вызванный заново,
-## победа не засчитана, а «ЦЕНЗОР НЕ ПОВЕРЖЕН» откат стирает и она возвращается, когда время дойдёт до 30.
+## победа не засчитана, а рамка цензуры от отката уходит и возвращается, когда время дойдёт до 30.
 func _check_rewind_boss() -> void:
 	main.run_menu.campaign_requested.emit("guard")
 	await _frames(5)
@@ -488,7 +488,7 @@ func _check_rewind_boss() -> void:
 	await _walk_until(420)
 	main.take_time = main.ROUND_TIME + 2.0  # дубль в «сверхурочных»: Цензор жив, время вышло, откат вернёт до 30
 	await _frames(2)
-	_expect("ЦЕНЗОР" in main.hud.msg.text, "в сверхурочных нет «ЦЕНЗОР НЕ ПОВЕРЖЕН»: проверка ничего не докажет")
+	_expect(main.censor_frame.active, "в сверхурочных кадр не сжимается: проверка ничего не докажет")
 	await _to_panel()
 	var hp_before: float = boss.hp
 	var t0: float = main.take_time
@@ -497,12 +497,12 @@ func _check_rewind_boss() -> void:
 	_expect(_boss_count() == 1 and _find_boss() == boss, "после отката Цензоров %d, а не тот же один" % _boss_count())
 	_expect(main.boss_spawned and not main.boss_defeated, "откат изменил состояние босса")
 	_expect(boss.hp <= hp_before and not boss.dead, "Цензор вылечен или убит откатом: %f -> %f" % [hp_before, boss.hp])
-	_expect(main.hud.msg.text.is_empty(), "после отката осталась надпись «%s»" % main.hud.msg.text)
 	_expect(main.take_time < main.ROUND_TIME and absf(main.take_time - (t0 - 5.0)) < 0.02, "время дубля после отката")
 	await _frames(150)  # время дубля ещё меньше 30, но Цензор не должен появиться второй раз
 	_expect(_boss_count() == 1, "за секунды после отката Цензоров %d" % _boss_count())
+	_expect(not main.censor_frame.active and not main.censor_frame.visible, "после отката осталась рамка цензуры")
 	await _walk_until(Recorder.current.size() + 330)
-	_expect("ЦЕНЗОР" in main.hud.msg.text, "время дошло до 30, а надписи «ЦЕНЗОР НЕ ПОВЕРЖЕН» нет")
+	_expect(main.censor_frame.active, "время дошло до 30, а кадр не сжимается")
 	_expect(_boss_count() == 1, "к концу дубля Цензоров %d" % _boss_count())
 
 

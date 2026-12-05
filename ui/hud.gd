@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## HUD записи: REC-таймер с номером дубля, кассета и этап, уровень с полоской опыта,
-## жетоны перемотки, сборка внизу экрана, крупные сообщения по центру и итоговый экран EJECT.
+## жетоны перемотки, сборка внизу экрана.
 
 signal focus_requested
 
@@ -24,9 +24,7 @@ const FOCUS_CENTER := Vector2(446, 1108)  # «Фокус» левее и ниж�
 
 var header: Control  # hud_header.gd: REC, дубли, кассета, уровень и опыт
 var bottom: Control  # низ экрана: кнопки боя и сборка прижаты к низу на любом телефоне
-var middle: Control  # середина экрана: крупные надписи
 var loadout_row: Control  # hud_loadout.gd: ячейки оружия и плёнок
-var msg: Label
 var token_slots: Array = []  # иконки жетонов перемотки под полоской опыта
 var rewind_flash: Label  # «◀◀ REWIND» после отката; в шрифте OSD, потому что у Exo 2 нет стрелок ◀
 var focus_button: Control  # focus_button.gd
@@ -41,23 +39,11 @@ func _ready() -> void:
 	header = HeaderScript.new()
 	add_child(header)
 	bottom = Art.frame(self, 1.0)
-	middle = Art.frame(self, 0.5)
 
 	loadout_row = LoadoutScript.new()
 	bottom.add_child(loadout_row)
 	loadout_row.position = Vector2(30, 1180)
 
-	msg = Label.new()
-	msg.position = Vector2(0, 460)
-	msg.size = Vector2(720, 400)
-	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	msg.add_theme_font_override("font", Art.BOLD_FONT)
-	msg.add_theme_font_size_override("font_size", 48)
-	msg.add_theme_color_override("font_outline_color", Art.DARK)
-	msg.add_theme_constant_override("outline_size", 10)
-	msg.add_theme_color_override("font_color", Color("00f0ff"))
-	middle.add_child(msg)
 	_build_token_slots()
 	_build_focus_button()
 	_build_rewind_flash()
@@ -175,8 +161,7 @@ func flash_token(index: int) -> void:
 	_slot_tween.parallel().tween_property(slot, "self_modulate", Color.WHITE, 0.35)
 
 
-## Крупная надпись «◀◀ REWIND» на seconds секунд после отката. Отдельный Label, а не msg:
-## там живёт «ЦЕНЗОР НЕ ПОВЕРЖЕН», и откат не должен стирать чужой текст.
+## Крупная надпись «◀◀ REWIND» на seconds секунд после отката.
 func show_rewind_flash(seconds: float) -> void:
 	rewind_flash.visible = true
 	if _flash_tween != null:

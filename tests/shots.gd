@@ -140,6 +140,7 @@ func _run() -> void:
 		await _play(4.0)
 		await _shot("06_genre_%d" % g)
 	await _last_chance_shots()
+	await _censor_frame_shots()
 	await _finale_shots()
 	await _intro_shots()
 	get_tree().quit(0)
@@ -258,6 +259,31 @@ func _film_cut_shots() -> void:
 	while main.film_cut.is_playing():
 		await get_tree().process_frame
 	await _shot("18e_cut_select")
+
+
+## Цензура кадра: рамка в начале, контур следующей, сжатый кадр и полосы, уезжающие после гибели Цензора.
+func _censor_frame_shots() -> void:
+	main.forced_genre = 1
+	main.restart_run()
+	await _play(5.0)
+	main.take = main.BOSS_EVERY
+	main.spawn_boss()
+	var boss = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.kind == 6:
+			boss = e
+	boss.hp = 1e6
+	main.take_time = main.ROUND_TIME
+	await _play(0.6)
+	await _shot("19a_censor_start")
+	for pair in [[3.7, "19b_censor_warn"], [13.0, "19c_censor_half"], [26.0, "19d_censor_last"]]:
+		main.take_time = main.ROUND_TIME + pair[0] - 0.2
+		await _play(0.2)
+		await _shot(pair[1])
+	boss.hit(1e9, "player")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _shot("19e_censor_retract")
 
 
 ## Финал «СНЯТО!»: взрывы в замедлении, штамп на стоп-кадре и титры.

@@ -24,6 +24,7 @@ var total := 12
 var endless := false
 var recording := false
 var seconds := 0
+var overtime := false  # время дубля вышло, а Цензор жив: тайм-код краснеет и мигает
 var level := 1
 var xp_ratio := 0.0
 var cassette := ""
@@ -80,18 +81,15 @@ func _draw() -> void:
 
 func _draw_rec() -> void:
 	var osd: Font = Art.OSD_FONT
+	var code := Art.WHITE
+	if overtime:
+		code = RED.lerp(Art.WHITE, 0.75) if fposmod(_time, 0.5) < 0.25 else RED
 	if recording and fposmod(_time, 1.0) < 0.5:
 		FxKit.glow(self, Vector2(40, 46), 22.0, Color(RED, 0.5))
 		draw_circle(Vector2(40, 46), 9.0, RED)
 	draw_string(osd, Vector2(58, ROW_Y), "REC", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Art.WHITE)
 	draw_string(
-		osd,
-		Vector2(150, ROW_Y),
-		"%02d:%02d" % [seconds / 60, seconds % 60],
-		HORIZONTAL_ALIGNMENT_LEFT,
-		-1,
-		22,
-		Art.WHITE
+		osd, Vector2(150, ROW_Y), "%02d:%02d" % [seconds / 60, seconds % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, code
 	)
 
 

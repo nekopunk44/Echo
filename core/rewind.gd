@@ -60,7 +60,6 @@ func cut_ticks() -> int:
 func on_death() -> void:
 	collect_ground_tokens()
 	beat = true
-	main.hud.msg.text = ""
 	main.focus.cancel()  # иначе конец «Фокуса» вернул бы обычную скорость посреди такта смерти
 	main.cam.focus_scale = DEATH_SLOWMO
 	main.cam.zoom_to(DEATH_ZOOM)
@@ -166,7 +165,6 @@ func apply() -> void:
 	main.invuln = REWIND_INVULN
 	main.spawn_timer = maxf(main.spawn_timer, REWIND_SPAWN_PAUSE)
 	main.state = main.State.PLAY
-	main.hud.msg.text = ""
 	_effects(pos)
 
 
