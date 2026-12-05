@@ -4,7 +4,7 @@ extends "res://menu3d/diorama_view.gd"
 ## бобины крутятся, луч мерцает с частотой плёнки, на корпусе мигает лампочка, камера чуть плывёт.
 
 const Art := preload("res://core/art.gd")
-const BoothModel := preload("res://assets/menu/booth.glb")
+const MODEL := "res://assets/menu/booth.glb"
 
 const REEL_SPEED := 0.9
 const FRAME_RATE := 24.0
@@ -25,10 +25,11 @@ var _frame_clock := 0.0
 func _init() -> void:
 	view_size = 11.5  # комната заполняет весь экран, края уходят за кадр
 	view_target = Vector3(0.3, 2.4, 0.3)
+	sway = 0.035
 
 
 func _build() -> void:
-	_model = BoothModel.instantiate()
+	_model = (load(MODEL) as PackedScene).instantiate() if from_models else open_baked("booth")
 	world.add_child(_model)
 	_build_lights()
 	_build_beam()
@@ -120,7 +121,7 @@ func _build_labels() -> void:
 	if face != null:
 		_clock = D.label(world, "23:58", face.global_position + Vector3(0, 0, 0.03), Art.OSD_FONT, 34, Color("ff4d4d"))
 	var poster := _find("PosterText")
-	if poster != null:
+	if poster != null and from_models:  # афиша не меняется: она уже на картинке
 		D.label(world, "СЕАНС", poster.global_position + Vector3(0, 0.08, 0.04), Art.BOLD_FONT, 52, Art.WHITE)
 		D.label(world, "23:00", poster.global_position + Vector3(0, -0.2, 0.04), Art.OSD_FONT, 30, Art.WHITE)
 

@@ -1,15 +1,27 @@
 extends Control
-## Основа трёхмерных сцен меню: своё окно отрисовки во весь экран, ортокамера в изометрии с медленным
-## покачиванием, ночное окружение со свечением. Модели из Blender оживляются по именам (см. menu_rooms.py):
+## Основа трёхмерных сцен меню. Неподвижная часть комнаты — готовая картинка с картой глубины (assets/menu/baked,
+## снимает tools/menu_bake), по которой шейдер покачивает её, как настоящую. Поверх — живой слой: ортокамера
+## в изометрии и то, что движется. Живые предметы теней не бросают, но лампы остаются «теневыми»: такие движок
+## накладывает отдельным проходом, и без него металл выходит тусклее. Целиком в 3D комнату рисует только съёмка
+## (from_models). Модели из Blender оживляются по именам (см. menu_rooms.py):
 ## пустышки Light_/Spot_ становятся лампами, SpinY_/SpinZ_ крутятся, Sway_ качаются, материалы Neon… мерцают,
 ## Blink… мигают, Screen… показывают помехи, Glass… становятся прозрачными.
 ## Наследник задаёт кадр в _init() и строит сцену в _build(); своё движение — в _tick().
 
 const D := preload("res://menu3d/diorama.gd")
 const ScreenShader := preload("res://menu3d/menu_screen.gdshader")
+const BakedShader := preload("res://menu3d/baked_view.gdshader")
+const BAKED_PATH := "res://assets/menu/baked/%s"
+
+const BAKED_SIZE := Vector2(750, 1722)  # что помещается на картинке, в единицах вёрстки: запас на покачивание и высоту
+const DEPTH_RANGE := 16.0
+const NEON_DIP := 0.25  # до какой яркости проседает неон; с такой же снята «тёмная» картинка
 
 const KEY_COLOR := Color("a596dc")
 const SPOT_ANGLE := 22.0
+const FRAME := 1.0 / 30.0
+
+static var from_models := false  # съёмка картинок (tools/menu_bake): вся комната настоящая, с тенями и свечением
 
 var view_size := 11.5  # высота кадра ортокамеры в метрах
 var view_target := Vector3.ZERO
@@ -17,7 +29,9 @@ var view_dir := Vector3(1.0, 0.88, 1.0)  # из угла комнаты, све�
 var sway := 0.05  # рад: камера медленно покачивается, чтобы была видна глубина
 var glow_threshold := 0.9
 var glow_intensity := 0.9
+var baked_rise := 0.0  # на сколько середина картинки выше центра комнаты: сцене, прижатой к низу, нужен запас сверху
 var bottom_anchor := false  # true: сцена прижата к низу экрана, как вёрстка поверх неё (выбор героя)
+var live_area := Rect2(-360, -640, 720, 1280)  # где что-то движется: в единицах вёрстки от центра комнаты
 var viewport: SubViewport
 var world: Node3D
 var camera: Camera3D
@@ -29,6 +43,11 @@ var _blink: Array = []  # [материал, исходная яркость]
 # Замены экранов и стекла живут дольше модели: если освободить их вместе с ней, рендер ещё успевает
 # обратиться к ним у движущихся деталей (оружие качается) и роняет в лог ошибку о пустом материале.
 var _overrides := {}
+var _live: SubViewportContainer  # живой слой
+var _stage: SubViewport  # картинка и живой слой вместе
+var _clock_left := 0.0  # до следующего кадра сцены
+var _since_frame := 0.0
+var _picture: ColorRect  # картинка комнаты под живым слоем
 var _flicker_clock := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -36,16 +55,12 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var container := SubViewportContainer.new()
-	container.stretch = true
-	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(container)
-	viewport = SubViewport.new()
+	_live = _window(self)
+	viewport = _live.get_child(0)
 	viewport.own_world_3d = true
 	viewport.msaa_3d = Viewport.MSAA_4X
-	viewport.size = Vector2i(720, 1280)
-	container.add_child(viewport)
+	if not from_models:
+		_build_stage()
 	world = Node3D.new()
 	viewport.add_child(world)
 	_build_environment()
@@ -54,16 +69,115 @@ func _ready() -> void:
 	_build()
 
 
+## Картинка и живой слой собираются в одном окне, а на экран оно выводится готовым кадром.
+func _build_stage() -> void:
+	var holder := _window(self)
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stage = holder.get_child(0)
+	_picture = ColorRect.new()
+	_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_picture.material = _picture_material()
+	_stage.add_child(_picture)
+	viewport.transparent_bg = true
+	# Края живого слоя уже умножены на прозрачность: обычное смешивание дало бы им тёмную кайму.
+	var premultiplied := CanvasItemMaterial.new()
+	premultiplied.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	_live.material = premultiplied
+	_live.reparent(_stage, false)
+
+
+func _window(parent: Node) -> SubViewportContainer:
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	container.size = Vector2(720, 1280)
+	parent.add_child(container)
+	var window := SubViewport.new()
+	window.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	container.add_child(window)
+	return container
+
+
+## Сцена идёт с частотой плёнки, а не экрана: между её кадрами видеокарта рисует только интерфейс.
+## Пока сцена скрыта, она не рисуется совсем.
 func _process(delta: float) -> void:
-	# Пока сцена скрыта, она не рисуется: на телефоне это лишняя работа видеокарты.
-	var shown := is_visible_in_tree()
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
-	if not shown:
+	if not is_visible_in_tree():
+		_clock_left = 0.0
+		_update(SubViewport.UPDATE_DISABLED)  # контейнер, попав в дерево, сам включает постоянную отрисовку
 		return
-	time += delta
-	_animate(delta)
-	_tick(delta)
+	_since_frame += delta
+	_clock_left -= delta
+	if _clock_left > 0.0:
+		return
+	_clock_left = maxf(_clock_left + FRAME, 0.0)
+	time += _since_frame
+	_animate(_since_frame)
+	_tick(_since_frame)
+	_since_frame = 0.0
 	_place_camera(sin(time * 0.35) * sway)
+	_update(SubViewport.UPDATE_ONCE)
+
+
+func _update(mode: SubViewport.UpdateMode) -> void:
+	viewport.render_target_update_mode = mode
+	if _stage != null:
+		_stage.render_target_update_mode = mode
+
+
+func _picture_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = BakedShader
+	m.set_shader_parameter("baked_size", BAKED_SIZE)
+	m.set_shader_parameter("rise", baked_rise)
+	m.set_shader_parameter("depth_range", DEPTH_RANGE)
+	m.set_shader_parameter("px_per_metre", 1280.0 / view_size)
+	m.set_shader_parameter("pitch_sin", view_dir.normalized().y)
+	return m
+
+
+## Всё, что нужно комнате: живые предметы, картинка, она же с просевшим неоном и карта глубины.
+static func baked_files(id: String) -> Array:
+	var files := []
+	for ending in [".scn", ".webp", "_dim.webp", "_depth.png"]:
+		files.append(BAKED_PATH % (id + ending))
+	return files
+
+
+## Начать загрузку комнаты в фоновых потоках.
+static func request(id: String) -> void:
+	for path in baked_files(id):
+		if not ResourceLoader.has_cached(path) and not _is_requested(path):
+			ResourceLoader.load_threaded_request(path)
+
+
+static func is_loading(id: String) -> bool:
+	for path in baked_files(id):
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return true
+	return false
+
+
+## Файл из фоновой загрузки (дождаться, если ещё идёт) или обычной, если фон не запрашивали.
+static func fetch(path: String) -> Resource:
+	return ResourceLoader.load_threaded_get(path) if _is_requested(path) else load(path)
+
+
+static func _is_requested(path: String) -> bool:
+	return ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE
+
+
+## Показать картинку комнаты и вернуть её живые предметы.
+func open_baked(id: String) -> Node3D:
+	var files := baked_files(id)
+	var material := _picture.material as ShaderMaterial
+	material.set_shader_parameter("room", fetch(files[1]))
+	material.set_shader_parameter("room_dim", fetch(files[2]))
+	material.set_shader_parameter("depth_map", fetch(files[3]))
+	var model: Node3D = (fetch(files[0]) as PackedScene).instantiate()
+	material.set_shader_parameter("depth_limits", model.get_meta("depth_limits"))
+	live_area = model.get_meta("live_area")
+	return model
 
 
 ## Сцена наследника: модель, свои лампы и эффекты.
@@ -170,8 +284,11 @@ func _animate(delta: float) -> void:
 	if _flicker_clock >= 1.0 / 24.0:
 		_flicker_clock = 0.0
 		# Неон изредка проседает на кадр-другой, как старая трубка.
+		if _picture != null:
+			var level := NEON_DIP if _rng.randf() < 0.04 else _rng.randf_range(0.92, 1.0)
+			(_picture.material as ShaderMaterial).set_shader_parameter("dim", (1.0 - level) / (1.0 - NEON_DIP))
 		for n in _neon:
-			n[0].emission_energy_multiplier = n[1] * (0.25 if _rng.randf() < 0.025 else _rng.randf_range(0.92, 1.0))
+			n[0].emission_energy_multiplier = n[1] * (NEON_DIP if _rng.randf() < 0.025 else _rng.randf_range(0.92, 1.0))
 	for b in _blink:
 		b[0].emission_energy_multiplier = b[1] if fposmod(time, 1.6) < 0.8 else b[1] * 0.08
 
@@ -179,12 +296,12 @@ func _animate(delta: float) -> void:
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("0b0416")
+	env.background_color = Color("0b0416")  # виден и в металле: он отражает фон
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("3b2a5e")
 	env.ambient_light_energy = 0.7
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
+	env.glow_enabled = from_models  # на картинке свечение уже есть
 	env.glow_intensity = glow_intensity
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = glow_threshold
@@ -198,7 +315,6 @@ func _build_camera() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	# Ширина кадра постоянна: на вытянутом телефоне сцена не обрезается по бокам, а видна выше и ниже.
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
-	camera.size = view_size * 720.0 / 1280.0
 	camera.near = 0.1
 	camera.far = 200.0
 	world.add_child(camera)
@@ -206,12 +322,30 @@ func _build_camera() -> void:
 	camera.current = true
 
 
+## Поворот камеры вокруг комнаты и место живого слоя: он занимает на экране только ту область, где что-то движется.
 func _place_camera(yaw: float) -> void:
-	var dir := view_dir.normalized().rotated(Vector3.UP, yaw)
-	camera.look_at_from_position(view_target + dir * 40.0, view_target)
-	if bottom_anchor:  # лишняя высота экрана уходит вверх: то, что было у низа, у низа и остаётся
-		var extra := maxf(0.0, float(viewport.size.y) - 1280.0)
-		camera.v_offset = extra / 2.0 / (1280.0 / view_size)
+	var metre := view_size / 1280.0
+	camera.size = _live.size.x * metre
+	camera.look_at_from_position(view_target + view_dir.normalized().rotated(Vector3.UP, yaw) * 40.0, view_target)
+	if _picture == null:
+		return
+	# Лишняя высота экрана у прижатой сцены уходит вверх: то, что было у низа, у низа и остаётся.
+	var extra := maxf(0.0, size.y - 1280.0) if bottom_anchor else 0.0
+	var centre := Vector2(size.x, size.y + extra) / 2.0
+	_live.position = centre + live_area.position
+	_live.size = live_area.size
+	camera.size = live_area.size.x * metre
+	camera.h_offset = live_area.get_center().x * metre
+	camera.v_offset = -live_area.get_center().y * metre
+	var material := _picture.material as ShaderMaterial
+	material.set_shader_parameter("yaw", yaw)
+	material.set_shader_parameter("view", size)
+	material.set_shader_parameter("target", centre)
+
+
+## Где на экране точка комнаты.
+func on_screen(point: Vector3) -> Vector2:
+	return _live.position + camera.unproject_position(point)
 
 
 ## Холодный лунный «ключ» сверху спереди: даёт форму предметам и тени на полу.

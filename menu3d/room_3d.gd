@@ -6,8 +6,8 @@ extends "res://menu3d/diorama_view.gd"
 
 const Art := preload("res://core/art.gd")
 
-## Комнаты не грузятся вместе с игрой (6 МБ моделей — секунды на телефоне): прелоад их заставлял ждать
-## ещё до первой картинки. Их грузят фоновые потоки, пока игрок смотрит на стартовую сцену (warm_up()).
+## Комнаты не грузятся вместе с игрой: каждую читают фоновые потоки, пока экран закрыт помехой смены.
+## В памяти держится одна комната — та, что на экране.
 const ROOM_PATH := "res://assets/menu/room_%s.glb"
 const ROOM_HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
 const TITLES := {
@@ -39,7 +39,6 @@ class Glitch:
 		room.draw_switch(self)
 
 
-static var _scenes := {}  # путь -> PackedScene загруженных комнат
 var hero := ""
 var _pending := ""
 var _switch := 1.0
@@ -58,6 +57,7 @@ func _init() -> void:
 	view_size = 6.2  # ближе, чем на стартовой сцене: герой и оружие крупные
 	view_target = Vector3(0.5, 1.8, 0.5)  # те же числа стоят в menu_rooms.py
 	sway = 0.035
+	baked_rise = 200.0
 	bottom_anchor = true  # лента героев и кнопки внизу экрана: герой и оружие держатся рядом с ними
 	# Ламп в комнатах больше, чем в проекционной: свечение подхватывает только самое яркое.
 	glow_threshold = 1.15
@@ -65,25 +65,6 @@ func _init() -> void:
 
 
 ## Название рабочего места для подписи над именем героя.
-## Запросить фоновую загрузку всех комнат: к выбору героя они уже в памяти.
-static func warm_up() -> void:
-	for hero in ROOM_HEROES:
-		var path := ROOM_PATH % hero
-		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			ResourceLoader.load_threaded_request(path)
-
-
-## Сцена комнаты: из фоновой загрузки (дождаться, если ещё идёт) или обычной, если фон не запрашивали.
-static func _room_scene(hero_id: String) -> PackedScene:
-	var path := ROOM_PATH % (hero_id if hero_id in ROOM_HEROES else "clerk")
-	if not _scenes.has(path):  # держим загруженное: иначе при повторном выборе комната читалась бы с диска заново
-		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			_scenes[path] = ResourceLoader.load_threaded_get(path)
-		else:
-			_scenes[path] = load(path)
-	return _scenes[path]
-
-
 static func title_of(hero_id: String) -> String:
 	return TITLES.get(hero_id, "")
 
@@ -98,6 +79,9 @@ func _build() -> void:
 	D.cylinder(_hero_mark, 0.62, 0.005, Vector3.ZERO, blob)
 	_ring_material = D.glow(Art.CYAN, 2.0)
 	D.ring(_hero_mark, 0.5, 0.56, Vector3(0, 0.004, 0), _ring_material).rotation.x = 0.0
+	D.halo(_hero_mark, 0.53, 0.34, Vector3(0, 0.006, 0), Color(Art.CYAN, 0.55))
+	for part in _hero_mark.get_children():
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_weapon_light = SpotLight3D.new()
 	_weapon_light.light_color = SPOT_COLOR
 	_weapon_light.light_energy = 2.2
@@ -124,23 +108,28 @@ func show_room(hero_id: String, animate: bool = true) -> void:
 		return
 	_pending = hero_id
 	_switch = 0.0
+	if not from_models:
+		request(_known(hero_id))
 
 
 ## Где на экране стоят ступни героя: камера покачивается, и спрайт идёт за полом.
 func hero_feet() -> Vector2:
 	if _hero_spot == null or camera == null:
 		return HERO_FALLBACK
-	return camera.unproject_position(_hero_spot.global_position)
+	return on_screen(_hero_spot.global_position)
 
 
 func _tick(delta: float) -> void:
 	if _switch < 1.0:
+		_overlay.queue_redraw()  # и на последнем кадре помехи: он стирает её с экрана
 		_switch = minf(_switch + delta / SWITCH_TIME, 1.0)
-		# Обстановка меняется на пике помехи, когда кадр почти не виден.
+		# Обстановка меняется на пике помехи, когда кадр почти не виден; не догрузилась — помеха подождёт.
 		if _switch >= 0.5 and _pending != "":
-			_load(_pending)
-			_pending = ""
-	_overlay.queue_redraw()
+			if is_loading(_known(_pending)):
+				_switch = 0.5
+			else:
+				_load(_pending)
+				_pending = ""
 	_ring_material.emission_energy_multiplier = 1.6 + 0.9 * sin(time * 3.0)
 	if _weapon != null:
 		_weapon.basis = _weapon_basis * Basis(Vector3.UP, sin(time * 0.7) * WEAPON_SWING)
@@ -152,7 +141,8 @@ func _load(hero_id: String) -> void:
 	if _model != null:
 		world.remove_child(_model)
 		_model.queue_free()
-	_model = _room_scene(hero_id).instantiate()
+	var id := _known(hero_id)
+	_model = (load(ROOM_PATH % id) as PackedScene).instantiate() if from_models else open_baked(id)
 	world.add_child(_model)
 	prepare(_model)
 	_hero_spot = find_prefixed(_model, "HeroSpot")
@@ -166,6 +156,10 @@ func _load(hero_id: String) -> void:
 		var beam := find_prefixed(_model, "WeaponBeam")
 		if beam != null:
 			_add_flashlight_beam(beam)
+
+
+static func _known(hero_id: String) -> String:
+	return hero_id if hero_id in ROOM_HEROES else "clerk"
 
 
 ## Луч фонаря: прожектор и светящийся конус вдоль фонаря; поворачивается вместе с оружием.

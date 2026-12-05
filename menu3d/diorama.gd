@@ -83,6 +83,28 @@ static func ring(parent: Node3D, inner: float, outer: float, pos: Vector3, mater
 	return mi
 
 
+## Ореол вокруг кольца радиуса radius, лежащего на полу: свечение окружения живому слою меню недоступно.
+static func halo(parent: Node3D, radius: float, spread: float, pos: Vector3, color: Color) -> MeshInstance3D:
+	var outer := radius + spread
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, (radius - spread * 0.7) / outer, radius / outer, 1.0])
+	var clear := Color(color, 0.0)
+	ramp.colors = PackedColorArray([clear, clear, color, clear])
+	ramp.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	var texture := GradientTexture2D.new()
+	texture.gradient = ramp
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	texture.width = 128
+	texture.height = 128
+	var material := light_beam(Color.WHITE)
+	material.albedo_texture = texture
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2.ONE * outer * 2.0
+	return _instance(parent, mesh, pos, material)
+
+
 static func sphere(parent: Node3D, radius: float, pos: Vector3, material: Material) -> MeshInstance3D:
 	var mesh := SphereMesh.new()
 	mesh.radius = radius

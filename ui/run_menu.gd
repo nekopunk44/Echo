@@ -112,7 +112,7 @@ func _ready() -> void:
 	# Комнаты героев грузятся в фоне, пока идёт заставка и игрок на стартовой сцене. Не сразу: в первые
 	# секунды фоновые потоки отнимали бы время у запуска. Без экрана (дымовой прогон) комнаты не нужны.
 	if DisplayServer.get_name() != "headless":
-		get_tree().create_timer(1.5).timeout.connect(RoomScript.warm_up)
+		get_tree().create_timer(1.5).timeout.connect(RoomScript.request.bind(Recorder.hero))
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
