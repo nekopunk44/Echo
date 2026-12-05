@@ -10,15 +10,15 @@ const SPAWN_MARGIN := 60.0  # враги появляются сразу за к
 # Темп появления: в первых дублях толпа собиралась слишком быстро (~65 врагов за 30 с), теперь ~35.
 const SPAWN_START := 1.4  # интервал между врагами в начале дубля, с
 const SPAWN_RAMP := 0.012  # на сколько интервал короче с каждой секундой дубля
-const SPAWN_PER_TAKE := 0.08  # и с каждым следующим дублем
-const SPAWN_MIN := 0.25
+const SPAWN_PER_TAKE := 0.06  # и с каждым следующим дублем
+const SPAWN_MIN := 0.35  # предел темпа к концу кампании: толпа плотная, но не сплошная
 const WAVE_FIRST := 12.0
 const WAVE_EVERY := 14.0
 const WAVE_RADIUS := 640.0  # чуть за краем кадра по бокам: кольцо видно, но враги не появляются вплотную
 const WAVE_BASE := 6
 const WAVE_PER_TAKE := 2
-const WAVE_MAX := 24
-const LEVEL_HP := 0.06  # враги крепнут вместе с уровнем героя: сильная сборка не выкашивает всё на подходе
+const WAVE_MAX := 18
+const LEVEL_HP := 0.05  # враги крепнут вместе с уровнем героя: сильная сборка не выкашивает всё на подходе
 
 var main
 
@@ -62,9 +62,9 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 		main.vhs.pulse(0.6)
 		main.cam.shake(0.35)
 	e.position = p
-	var difficulty_mult: float = (1.0 + 0.06 * (main.take - 1)) * float(main.ACT_RULES[main.act_index]["health"])
-	e.hp = (2.5 + 1.3 * (main.take - 1)) * difficulty_mult * (1.0 + LEVEL_HP * (main.level - 1))
-	e.speed = (randf_range(90.0, 140.0) + main.take * 8.0) * float(main.ACT_RULES[main.act_index]["speed"])
+	var difficulty_mult: float = (1.0 + 0.05 * (main.take - 1)) * float(main.ACT_RULES[main.act_index]["health"])
+	e.hp = (2.5 + 1.15 * (main.take - 1)) * difficulty_mult * (1.0 + LEVEL_HP * (main.level - 1))
+	e.speed = (randf_range(90.0, 140.0) + main.take * 6.0) * float(main.ACT_RULES[main.act_index]["speed"])
 	match e.kind:
 		1:  # призрак: медленнее, но крепче
 			e.speed *= 0.8
