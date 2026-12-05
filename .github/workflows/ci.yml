@@ -98,9 +98,15 @@ jobs:
       - name: Импорт ресурсов
         run: godot --headless --path . --import
       - name: Экспорт
+        # Релизная сборка: оптимизированный движок без отладочных проверок — заметно быстрее запуск и бой
+        # на телефоне. Подписана тем же общим ключом, что и прежние отладочные, поэтому ставится поверх них.
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/ci/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
         run: |
           mkdir -p build
-          godot --headless --path . --export-debug "Android" build/echo.apk 2>&1 | tee export.log
+          godot --headless --path . --export-release "Android" build/echo.apk 2>&1 | tee export.log
           test -s build/echo.apk
           ls -lh build/echo.apk
 
@@ -135,4 +141,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --latest \
             --title "ECHO — свежая сборка для Android" \
-            --notes "Отладочная сборка из main, коммит ${GITHUB_SHA::7}. Ставится поверх прежней: все сборки подписаны одним отладочным ключом. На телефоне разреши установку из этого источника."
+            --notes "Сборка из main, коммит ${GITHUB_SHA::7}. Ставится поверх прежней: все сборки подписаны одним ключом. На телефоне разреши установку из этого источника."
