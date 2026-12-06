@@ -32,7 +32,7 @@ import kit  # noqa: E402
 
 importlib.reload(kit)
 
-ROOMS = ("clerk", "courier", "guard", "projectionist", "popcorn", "critic")
+ROOMS = ("clerk", "courier", "guard", "projectionist")
 
 # Камера экрана выбора — те же числа стоят в room_3d.gd.
 VIEW_SIZE = 6.2
@@ -255,44 +255,6 @@ def weapon_remote(b, parent, mt):
         b.box("RemoteColor", (0.036, 0.022, 0.024), (-0.05 + col * 0.05, -0.044, -0.13), mt[key], tilt, bevel=0.006)
     b.box("RemotePlay", (0.06, 0.022, 0.04), (0, -0.044, -0.2), mt["key_grey"], tilt, bevel=0.01)
     b.box("RemoteRing", (0.13, 0.022, 0.012), (0, -0.044, -0.25), mt["key_grey"], tilt, bevel=0.004)
-
-
-def weapon_popgun(b, parent, mt, rng):
-    """Попкорн-пушка: красно-белый корпус, ствол, рукоять и полосатое ведёрко с попкорном сверху."""
-    body = b.empty("PopgunBody", (0, 0, -0.05), parent)
-    b.box("PopgunFrame", (0.42, 0.12, 0.15), (0, 0, 0), mt["red"], body, bevel=0.03)
-    b.box("PopgunStripe", (0.43, 0.125, 0.035), (0, 0, 0.0), mt["cream"], body, bevel=0.0)
-    b.cylinder("PopgunBarrel", 0.045, 0.3, (0.34, 0, 0.02), mt["chrome"], body, axis="X", segments=20, bevel=0.004)
-    b.cylinder("PopgunMuzzle", 0.062, 0.06, (0.49, 0, 0.02), mt["yellow"], body, axis="X", segments=20, bevel=0.008)
-    grip = b.box("PopgunGrip", (0.09, 0.1, 0.24), (-0.12, 0, -0.17), mt["red"], body, bevel=0.025)
-    grip.rotation_euler = (0, -0.3, 0)
-    b.box("PopgunGuard", (0.12, 0.03, 0.02), (-0.01, 0, -0.14), mt["metal_dark"], body, bevel=0.005)
-    b.box("PopgunTrigger", (0.02, 0.025, 0.06), (-0.03, 0, -0.105), mt["yellow"], body, bevel=0.005)
-    b.box("PopgunStock", (0.16, 0.1, 0.11), (-0.27, 0, 0.0), mt["cream"], body, bevel=0.025)
-    b.striped_cylinder("PopgunBucket", 0.085, 0.22, (0.02, 0, 0.18), [mt["red"], mt["cream"]], body, top=0.13, segments=16, every=1)
-    kernels = []
-    for _ in range(26):
-        a = rng.uniform(0, 2 * math.pi)
-        r = rng.uniform(0, 0.11)
-        kernels.append(((0.02 + math.cos(a) * r, math.sin(a) * r, 0.3 + rng.uniform(0, 0.08) - r * 0.4), rng.uniform(0.024, 0.034), rng.randrange(2)))
-    for x, z in ((0.6, 0.08), (0.7, 0.0), (0.66, 0.15)):
-        kernels.append(((x, rng.uniform(-0.03, 0.03), z), 0.028, 0))
-    b.blobs("PopgunCorn", kernels, [mt["corn"], mt["corn_butter"]], body)
-
-
-def weapon_pricetags(b, parent, mt):
-    """Ценники веером на кольце: розовый, жёлтый, голубой, с проушинами и надписями скидок."""
-    b.torus("TagsRing", 0.06, 0.008, (0, 0, 0.3), mt["chrome"], parent, axis="Y", segments=24, sides=8)
-    for i, (key, label) in enumerate((("pink", "-50%"), ("yellow", "-70%"), ("cyan", "-90%"))):
-        turn = (i - 1) * 0.42
-        tag = b.empty("Tag%d" % i, (0, 0.03 * (i - 1), 0.28), parent)
-        tag.rotation_euler = (0, turn, 0)
-        b.box("TagCard", (0.25, 0.012, 0.36), (0, 0, -0.27), mt[key], tag, bevel=0.01)
-        b.cylinder("TagEyelet", 0.026, 0.016, (0, 0, -0.13), mt["chrome"], tag, axis="Y", segments=16)
-        b.cylinder("TagHole", 0.014, 0.02, (0, 0, -0.13), mt["ink"], tag, axis="Y", segments=12)
-        b.box("TagString", (0.006, 0.006, 0.13), (0, 0, -0.065), mt["white"], tag, bevel=0.0)
-        b.text("TagText", label, 0.085, (0, -0.008, -0.3), mt["ink"], tag, extrude=0.003, bold=0.003)
-        b.box("TagLine", (0.17, 0.004, 0.012), (0, -0.007, -0.39), mt["ink"], tag, bevel=0.0)
 
 
 # ---------------------------------------------------------------- полки, кассеты, коробки
@@ -764,207 +726,11 @@ def build_projectionist(b, rid, rng):
     weapon_remote(b, weapon_spot(b), mt)
 
 
-def build_popcorn(b, rid, rng):
-    mt = palette(rid, dict(COMMON, **{
-        "wall": ("Wall", "#a88a74", 0.85),
-        "stripe": ("WallStripe", "#86182f", 0.8),
-        "wainscot": ("Wainscot", "#4a1020", 0.6),
-        "trim": ("Trim", "#d8a84a", 0.35, 0.6),
-        "grout": ("Grout", "#140810", 0.9),
-        "tile_a": ("TileA", "#5e2a3c", 0.3),
-        "tile_b": ("TileB", "#2a0f1e", 0.3),
-        "red": ("Red", "#d0203a", 0.45),
-        "cream": ("Cream", "#c8b096", 0.6),
-        "counter_top": ("CounterTop", "#b89c84", 0.35),
-        "gold": ("Gold", "#e0b04a", 0.3, 0.8),
-        "glass": ("Glass", "#d8f0ff", 0.05),
-        "corn": ("Corn", "#fff0c8", 0.8),
-        "corn_butter": ("CornButter", "#ffd870", 0.7),
-        "neon_yellow": ("NeonYellow", "#fff44f", 0.4, 0.0, "#fff44f", 2.4),
-        "neon_cyan": ("NeonCyan", "#00f0ff", 0.4, 0.0, "#00f0ff", 1.4),
-        "neon_pink": ("NeonPink", "#ff2e88", 0.4, 0.0, "#ff2e88", 1.4),
-        "menu": ("MenuLight", "#fff0d8", 0.6, 0.0, "#ffe8c8", 0.55),
-        "menu_ink": ("MenuInk", "#2a0f1e", 0.7),
-        "bulb": ("Bulb", "#ffe0a0", 0.2, 0.0, "#ffcf6a", 6.0),
-        "soda": ("Soda", "#3a3a52", 0.4, 0.4),
-    }))
-    floor_checker(b, mt["tile_a"], mt["tile_b"])
-    walls(b, mt, wainscot=1.1)
-    stripes = []
-    for i in range(14):
-        stripes.append(((0.012, 0.2, 3.0), (-2.892, -0.85 + i * 0.4, 2.6), 0))
-        stripes.append(((0.2, 0.012, 3.0), (-2.75 + i * 0.4, 2.992, 2.6), 0))
-    b.merged("WallStripes", stripes, [mt["stripe"]])
-
-    # Задний прилавок: аппарат попкорна, автомат газировки, меню над ним.
-    b.box("BackCounter", (3.3, 0.6, 0.86), (-1.2, 2.68, 0.43), mt["red"], bevel=0.02)
-    b.box("BackCounterTop", (3.4, 0.68, 0.05), (-1.2, 2.66, 0.885), mt["counter_top"], bevel=0.01)
-    b.box("BackCounterTrim", (3.3, 0.02, 0.05), (-1.2, 2.37, 0.7), mt["gold"], bevel=0.0)
-    mx = -1.95
-    b.box("MachineBase", (0.72, 0.5, 0.22), (mx, 2.68, 1.02), mt["red"], bevel=0.02)
-    b.box("MachineGlass", (0.68, 0.46, 0.56), (mx, 2.68, 1.41), mt["glass"], bevel=0.0)
-    for dx in (-0.35, 0.35):
-        for dy in (-0.24, 0.24):
-            b.box("MachinePost", (0.04, 0.04, 0.58), (mx + dx, 2.68 + dy, 1.41), mt["red"], bevel=0.005)
-    b.box("MachineRoof", (0.78, 0.56, 0.08), (mx, 2.68, 1.73), mt["red"], bevel=0.02)
-    b.box("MachineSignBox", (0.66, 0.1, 0.2), (mx, 2.6, 1.88), mt["red"], bevel=0.02)
-    b.text("MachineSign", "ПОПКОРН", 0.12, (mx, 2.545, 1.88), mt["neon_yellow"], extrude=0.008, bold=0.004)
-    b.cylinder("Kettle", 0.12, 0.12, (mx, 2.68, 1.58), mt["chrome"], segments=20, bevel=0.01)
-    b.cylinder("KettleRod", 0.012, 0.1, (mx, 2.68, 1.68), mt["chrome"], segments=8)
-    corn = []
-    for _ in range(90):
-        corn.append(((mx + rng.uniform(-0.3, 0.3), 2.68 + rng.uniform(-0.2, 0.2), 1.16 + abs(rng.gauss(0, 0.07))), rng.uniform(0.024, 0.036), rng.randrange(2)))
-    b.blobs("MachineCorn", corn, [mt["corn"], mt["corn_butter"]])
-    b.light("#ffcf6a", 1.4, 2.6, (mx, 2.3, 1.4))
-    for i in range(4):
-        b.striped_cylinder("Bucket%d" % i, 0.09, 0.22, (-2.65, 2.55, 1.02 + i * 0.07), [mt["red"], mt["cream"]], top=0.13, segments=16, every=1)
-    sx = -0.95
-    b.box("Soda", (0.62, 0.45, 0.62), (sx, 2.7, 1.22), mt["soda"], bevel=0.03)
-    for i, key in enumerate(("neon_pink", "neon_cyan", "neon_yellow")):
-        b.box("SodaPanel%d" % i, (0.15, 0.02, 0.2), (sx - 0.19 + i * 0.19, 2.47, 1.36), mt[key], bevel=0.01)
-        b.box("SodaNozzle%d" % i, (0.04, 0.06, 0.06), (sx - 0.19 + i * 0.19, 2.45, 1.16), mt["chrome"], bevel=0.005)
-    b.box("SodaTray", (0.58, 0.18, 0.03), (sx, 2.46, 0.93), mt["chrome"], bevel=0.005)
-    for i in range(5):
-        b.striped_cylinder("Cup%d" % i, 0.05, 0.12, (-0.4, 2.55, 0.97 + i * 0.03), [mt["red"], mt["cream"]], top=0.06, segments=12, every=1)
-    b.light("#7fe8ff", 0.7, 2.0, (sx, 2.3, 1.3))
-    # Световое меню над газировкой.
-    board = on_back(615, 190, 2.95)
-    bx, bz = board[0], board[2]
-    b.box("MenuFrame", (1.0, 0.08, 0.62), (bx, 2.95, bz), mt["ink"], bevel=0.02)
-    b.box("MenuPanel", (0.9, 0.02, 0.52), (bx, 2.905, bz), mt["menu"], bevel=0.0)
-    for i, (item, price) in enumerate((("ПОПКОРН", "90"), ("КОЛА", "60"), ("НАЧОС", "120"))):
-        z = bz + 0.15 - i * 0.15
-        b.text("MenuItem%d" % i, item, 0.09, (bx - 0.4, 2.89, z), mt["menu_ink"], extrude=0.003, align="LEFT", bold=0.003)
-        b.text("MenuPrice%d" % i, price, 0.09, (bx + 0.4, 2.89, z), mt["red"], extrude=0.003, align="RIGHT", bold=0.003)
-    b.box("MenuNeon", (1.04, 0.02, 0.025), (bx, 2.9, bz + 0.33), mt["neon_pink"], bevel=0.0)
-    b.light("#ffe2b0", 0.6, 2.4, (bx, 2.3, bz))
-
-    # Передний прилавок в полоску; над ним висит пушка.
-    wx, wy = WEAPON[0], WEAPON[1]
-    b.box("Counter", (3.4, 0.72, 0.94), (1.45, wy + 0.02, 0.47), mt["cream"], bevel=0.02)
-    fronts = []
-    for i in range(12):
-        fronts.append(((0.14, 0.02, 0.8), (-0.12 + i * 0.28, wy - 0.345, 0.47), 0))
-    b.merged("CounterStripes", fronts, [mt["red"]])
-    b.box("CounterTop", (3.5, 0.84, 0.06), (1.45, wy + 0.02, TOP - 0.03), mt["counter_top"], bevel=0.015)
-    b.box("CounterGold", (3.5, 0.02, 0.04), (1.45, wy - 0.4, TOP - 0.06), mt["gold"], bevel=0.0)
-    b.box("Napkins", (0.18, 0.1, 0.16), (0.02, wy + 0.1, TOP + 0.08), mt["chrome"], bevel=0.01)
-    b.box("NapkinPaper", (0.16, 0.06, 0.04), (0.02, wy + 0.1, TOP + 0.17), mt["white"], bevel=0.005)
-    b.striped_cylinder("Straws", 0.06, 0.16, (-0.02, wy + 0.32, TOP + 0.08), [mt["red"], mt["cream"]], segments=12, every=1)
-    for i in range(5):
-        straw = b.cylinder("Straw%d" % i, 0.006, 0.3, (-0.02 + (i - 2) * 0.015, wy + 0.32, TOP + 0.2), mt[("pink", "cyan", "yellow", "pink", "cyan")[i]], segments=6)
-        straw.rotation_euler = ((i - 2) * 0.08, (i - 2) * 0.06, 0)
-    spilled = []
-    for _ in range(14):
-        spilled.append(((rng.uniform(-1.6, -0.3), rng.uniform(0.9, 2.2), 0.06), rng.uniform(0.025, 0.035), rng.randrange(2)))
-    b.blobs("SpilledCorn", spilled, [mt["corn"], mt["corn_butter"]])
-    place_hero(b)
-    weapon_popgun(b, weapon_spot(b), mt, rng)
-
-
-def seat_row(parts, y, x0, x1, pitch, z_lift=0.0):
-    """Ряд кресел спинками к камере: подушка, спинка, подлокотники, ножки. Материалы: бархат, дерево, золото."""
-    x = x0
-    while x <= x1 + 0.001:
-        parts.append(((0.5, 0.46, 0.14), (x, y + 0.04, 0.45 + z_lift), 0))
-        parts.append(((0.52, 0.12, 0.62), (x, y - 0.24, 0.8 + z_lift), 0))
-        parts.append(((0.54, 0.15, 0.05), (x, y - 0.24, 1.12 + z_lift), 1))
-        parts.append(((0.12, 0.02, 0.05), (x, y - 0.305, 0.98 + z_lift), 2))
-        parts.append(((0.08, 0.3, 0.4), (x - 0.3, y, 0.2 + z_lift), 1))
-        parts.append(((0.07, 0.5, 0.06), (x - 0.3, y - 0.02, 0.64 + z_lift), 1))
-        x += pitch
-    parts.append(((0.07, 0.5, 0.06), (x - 0.3, y - 0.02, 0.64 + z_lift), 1))
-    parts.append(((0.08, 0.3, 0.4), (x - 0.3, y, 0.2 + z_lift), 1))
-
-
-def build_critic(b, rid, rng):
-    mt = palette(rid, dict(COMMON, **{
-        "wall": ("Wall", "#2c0c1a", 0.95),
-        "wainscot": ("Wainscot", "#1c0812", 0.8),
-        "trim": ("Trim", "#c89a4a", 0.35, 0.6),
-        "grout": ("Grout", "#12040a", 1.0),
-        "carpet": ("Carpet", "#4a0f22", 1.0),
-        "carpet_line": ("CarpetLine", "#6a1a30", 1.0),
-        "velvet": ("Velvet", "#8a1030", 0.9),
-        "velvet_dark": ("VelvetDark", "#5a0a20", 0.95),
-        "gold": ("Gold", "#e0b04a", 0.3, 0.8),
-        "stage": ("Stage", "#2a1418", 0.6),
-        "screen": ("ScreenFilm", "#e8f4ff", 0.5, 0.0, "#c8e0ff", 0.85),
-        "foot": ("NeonFoot", "#ffcf6a", 0.4, 0.0, "#ffcf6a", 4.0),
-        "aisle": ("BlinkAisle", "#ffb357", 0.4, 0.0, "#ffb357", 1.4),
-        "panel": ("Panel", "#3a1022", 0.9),
-        "sconce": ("Sconce", "#c88a4a", 0.3, 0.0, "#ffb060", 0.8),
-        "paper": ("Paper", "#ece6f4", 0.9),
-        "red": ("Red", "#d0203a", 0.45),
-        "cream": ("Cream", "#f2e2c4", 0.6),
-        "corn": ("Corn", "#fff0c8", 0.8),
-        "corn_butter": ("CornButter", "#ffd870", 0.7),
-    }))
-    b.box("Carpet", (8.0, 8.0, 0.04), (0.9, -1.0, 0.02), mt["carpet"], bevel=0.0)
-    lines = []
-    for i in range(12):
-        lines.append(((7.6, 0.03, 0.004), (0.9, -3.8 + i * 0.6, 0.042), 0))
-    b.merged("CarpetLines", lines, [mt["carpet_line"]])
-    walls(b, mt, wainscot=0.9)
-    # Стеновые панели с золотыми рейками.
-    panels = []
-    for i in range(6):
-        panels.append(((0.03, 0.62, 1.6), (-2.885, -0.4 + i * 0.75, 1.75), 0))
-        panels.append(((0.035, 0.03, 1.6), (-2.88, -0.07 + i * 0.75, 1.75), 1))
-    b.merged("WallPanels", panels, [mt["panel"], mt["gold"]])
-
-    # Сцена и экран на задней стене, кулисы по бокам.
-    b.box("Stage", (5.0, 0.6, 0.4), (-0.4, 2.7, 0.2), mt["stage"], bevel=0.02)
-    b.box("StageEdge", (5.0, 0.04, 0.05), (-0.4, 2.39, 0.38), mt["gold"], bevel=0.0)
-    foot = []
-    for i in range(9):
-        foot.append(((0.08, 0.04, 0.04), (-2.6 + i * 0.4, 2.38, 0.26), 0))
-    b.merged("FootLights", foot, [mt["foot"]])
-    b.box("ScreenFrame", (2.9, 0.06, 1.62), (-1.35, 2.97, 1.55), mt["ink"], bevel=0.01)
-    b.box("Screen", (2.8, 0.02, 1.52), (-1.35, 2.94, 1.55), mt["screen"], bevel=0.0)
-    b.light("#bfe4ff", 1.6, 5.5, (-1.35, 2.0, 1.6), shadow=True)
-    folds = []
-    for side_x in (-2.82, 0.02):
-        for i in range(5):
-            folds.append(((0.11, 0.12, 2.6), (side_x + i * 0.085, 2.86 - (i % 2) * 0.05, 1.7), i % 2))
-    b.merged("Curtains", folds, [mt["velvet"], mt["velvet_dark"]], bevel=0.04)
-    b.box("Valance", (3.6, 0.2, 0.32), (-1.35, 2.85, 2.5), mt["velvet"], bevel=0.04)
-    b.box("ValanceFringe", (3.6, 0.21, 0.04), (-1.35, 2.85, 2.34), mt["gold"], bevel=0.0)
-
-    # Два ряда кресел; над креслом критика висят ценники.
-    wx, wy = WEAPON[0], WEAPON[1]
-    parts = []
-    seat_row(parts, 1.75, wx - 0.62 * 5, wx + 0.62 * 2, 0.62)
-    seat_row(parts, wy, wx - 0.62 * 4, wx + 0.62 * 3, 0.62)
-    b.merged("Seats", parts, [mt["velvet"], mt["wood_dark"], mt["gold"]], bevel=0.02)
-    aisle = []
-    for i in range(4):
-        aisle.append(((0.05, 0.03, 0.03), (wx - 0.62 * 4 - 0.45, wy - 0.5 + i * 0.6, 0.06), 0))
-    b.merged("AisleLights", aisle, [mt["aisle"]])
-    # Блокнот критика на подлокотнике и ведёрко попкорна в первом ряду.
-    note = b.box("Notebook", (0.18, 0.24, 0.02), (wx - 0.3, wy - 0.05, 0.69), mt["paper"], bevel=0.003)
-    note.rotation_euler = (0, 0, 0.3)
-    b.striped_cylinder("Bucket", 0.1, 0.24, (wx - 1.86, 1.8, 0.64), [mt["red"], mt["cream"]], top=0.14, segments=16, every=1)
-    corn = []
-    for _ in range(20):
-        corn.append(((wx - 1.86 + rng.uniform(-0.1, 0.1), 1.8 + rng.uniform(-0.1, 0.1), 0.78 + rng.uniform(0, 0.05)), 0.028, rng.randrange(2)))
-    b.blobs("BucketCorn", corn, [mt["corn"], mt["corn_butter"]])
-    # Бра на левой стене.
-    for y in (0.35, 1.85):
-        b.box("SconcePlate", (0.03, 0.14, 0.24), (-2.87, y, 1.5), mt["gold"], bevel=0.005)
-        b.cylinder("SconceShade", 0.06, 0.12, (-2.82, y, 1.58), mt["sconce"], top=0.09, segments=16)
-        b.light("#ffb357", 0.8, 2.0, (-2.65, y, 1.6))
-    place_hero(b)
-    weapon_pricetags(b, weapon_spot(b), mt)
-
-
 BUILDERS = {
     "clerk": build_clerk,
     "courier": build_courier,
     "guard": build_guard,
     "projectionist": build_projectionist,
-    "popcorn": build_popcorn,
-    "critic": build_critic,
 }
 
 

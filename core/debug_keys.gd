@@ -1,10 +1,10 @@
 extends Node
 ## Отладочные клавиши — только в отладочной сборке на ПК:
-## 1–6 — забег за героя, G — следующий жанр кассеты, B — вызвать Цензора,
+## 1–4 — забег за героя, G — следующий жанр кассеты, B — вызвать Цензора,
 ## X — сразу получить уровень, M — пара оружия для «Монтажа», T — сразу закончить дубль (появится копия),
 ## K — погибнуть (без брони, чтобы увидеть экран REWIND), L — +1 жетон перемотки.
 
-const HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
+const HEROES := ["clerk", "courier", "guard", "projectionist"]
 const MONTAGE_PAIRS := [["cassette", "magnet"], ["bat", "flash"], ["remote", "flashlight"], ["pricetags", "popgun"]]
 const IN_RUN_KEYS := [KEY_B, KEY_T, KEY_M, KEY_X, KEY_K, KEY_L]
 
@@ -21,7 +21,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(keycode: Key) -> bool:
-	if keycode >= KEY_1 and keycode <= KEY_6:
+	if keycode >= KEY_1 and keycode <= KEY_4:
 		Recorder.hero = HEROES[keycode - KEY_1]
 		main.restart_run()
 		return true

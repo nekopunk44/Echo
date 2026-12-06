@@ -309,7 +309,7 @@ const CATALOG := {
 	},
 }
 
-const HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
+const HEROES := ["clerk", "courier", "guard", "projectionist"]
 const HERO_INFO := {
 	"clerk":
 	{
@@ -333,20 +333,6 @@ const HERO_INFO := {
 		"trait": "Скорострельность +10%.",
 		"start_weapon": "remote",
 		"bonuses": {"fire_rate": 0.10}
-	},
-	"popcorn":
-	{
-		"name": "Продавец попкорна",
-		"trait": "Размер оружия и эффектов +15%.",
-		"start_weapon": "popgun",
-		"bonuses": {"size": 0.15}
-	},
-	"critic":
-	{
-		"name": "Кинокритик",
-		"trait": "Метки держатся на 30% дольше.",
-		"start_weapon": "pricetags",
-		"bonuses": {"mark_time": 0.30}
 	},
 }
 

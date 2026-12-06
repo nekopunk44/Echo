@@ -15,8 +15,6 @@ const LENS := {  # где на спрайте объектив (для вспы�
 	"courier": Vector2(-1.2, -17.2),
 	"guard": Vector2(-1.4, -17.0),
 	"projectionist": Vector2(-2.1, -16.6),
-	"popcorn": Vector2(19.8, -23.0),
-	"critic": Vector2(19.0, -26.9),
 }
 const WALK_FRAMES := 8
 const IDLE_FRAME := 2  # кадр "ноги вместе"

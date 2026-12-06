@@ -9,14 +9,12 @@ const Art := preload("res://core/art.gd")
 ## Комнаты не грузятся вместе с игрой: каждую читают фоновые потоки, пока экран закрыт помехой смены.
 ## В памяти держится одна комната — та, что на экране.
 const ROOM_PATH := "res://assets/menu/room_%s.glb"
-const ROOM_HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
+const ROOM_HEROES := ["clerk", "courier", "guard", "projectionist"]
 const TITLES := {
 	"clerk": "КАССА И ПРОКАТ",
 	"courier": "СЛУЖЕБНЫЙ ВХОД",
 	"guard": "ПОСТ ОХРАНЫ",
 	"projectionist": "ПРОЕКЦИОННАЯ",
-	"popcorn": "БУФЕТ",
-	"critic": "ЗРИТЕЛЬНЫЙ ЗАЛ",
 }
 const SWITCH_TIME := 0.34
 const HERO_FALLBACK := Vector2(214, 856)  # где стоит герой, пока комната не загружена

@@ -9,7 +9,7 @@ var current := PackedVector2Array()  # путь текущего дубля
 var current_levels := {}  # плёнки на начало дубля
 var current_events: Array = []  # [[тик, id], ...] — что взято в этом дубле
 var recording := false
-var hero := "clerk"  # clerk / courier / guard / projectionist / popcorn / critic
+var hero := "clerk"  # clerk / courier / guard / projectionist
 
 
 func reset() -> void:

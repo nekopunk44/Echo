@@ -19,7 +19,7 @@ const EnemyChecks := preload("res://tests/smoke_enemies.gd")
 const BiomeChecks := preload("res://tests/smoke_biomes.gd")
 const MenuChecks := preload("res://tests/smoke_menu.gd")
 
-const HEROES := ["clerk", "courier", "guard", "projectionist", "popcorn", "critic"]
+const HEROES := ["clerk", "courier", "guard", "projectionist"]
 const TAKES_PER_HERO := 4
 const MONTAGES := 4
 const STEP := 1.0 / 60.0
@@ -84,7 +84,7 @@ func _run() -> void:
 	await PauseChecks.new(self).run()
 	await EnemyChecks.new(self).run()
 	await BiomeChecks.new(self).run()
-	MenuChecks.new(self).run()
+	await MenuChecks.new(self).run()
 	SoundChecks.new(self).run()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_PATH))
 	if failed:
@@ -365,8 +365,9 @@ func _check_rewind() -> void:
 	if pick != "intermission":
 		_expect(Recorder.current_events.back()[0] == Recorder.current.size(), "выбор записан не на тик отката")
 
-	# Неуязвимость длится REWIND_INVULN: свой цикл без _step(), он бы её продлевал.
-	var ticks := 0
+	# Неуязвимость длится REWIND_INVULN игрового времени: свой цикл без _step(), он бы её продлевал. Копия может в эти
+	# секунды добить Цензора, и мир замрёт на миг (hitstop), поэтому считается время мира, а не число тиков.
+	var ticks := 0.0
 	for guard in 1200:
 		if main.invuln <= 0.0:
 			break
@@ -374,10 +375,10 @@ func _check_rewind() -> void:
 		if main.state == main.State.PICK:
 			_pick()
 		elif main.state == main.State.PLAY:
-			ticks += 1
+			ticks += Engine.time_scale
 	_expect(main.invuln == 0.0, "неуязвимость не кончилась")
 	var expected_ticks := roundi(main.rewind.REWIND_INVULN * 60.0)
-	_expect(absi(ticks - expected_ticks) <= 3, "неуязвимость шла %d тиков вместо %d" % [ticks, expected_ticks])
+	_expect(absf(ticks - expected_ticks) <= 3.0, "неуязвимость шла %d тиков вместо %d" % [ticks, expected_ticks])
 	if main.state == main.State.PLAY:
 		_kill_player()  # броню плёнок тест снимает сам: она бы отбила касание
 		_expect(main.state != main.State.PLAY, "без неуязвимости герой не погиб")
@@ -578,20 +579,20 @@ func _check_tokens() -> void:
 ## Выходы с экрана смерти: «заново» (с клавиатуры и сигналом) ведёт через ножницы к выбору героя, «в меню» —
 ## в главное меню. Заодно — бесконечный режим даёт один жетон.
 func _check_panel() -> void:
-	main.run_menu.endless_requested.emit("critic")
+	main.run_menu.endless_requested.emit("clerk")
 	_expect(main.rewind_tokens == 1, "бесконечный режим начался с %d жетонами" % main.rewind_tokens)
 	await _frames(10)
 	await _to_panel()
 	_expect(not main.rewind_ui.is_ad_mode(), "с жетоном на руках «вернуться» предлагает ролик")
 	await _press(KEY_ENTER)
 	await _until_cut()
-	main.run_menu.endless_requested.emit("critic")
+	main.run_menu.endless_requested.emit("clerk")
 	await _frames(5)
 	await _to_panel()
 	main.rewind_ui.menu_requested.emit()
 	_expect(main.state == main.State.MENU and not get_tree().paused, "выход в меню не снял паузу")
 	_expect(not main.rewind_ui.is_open(), "экран смерти остался после выхода в меню")
-	main.run_menu.campaign_requested.emit("critic")
+	main.run_menu.campaign_requested.emit("clerk")
 	await _frames(5)
 	await _to_panel()
 	main.rewind_ui.restart_requested.emit()
@@ -713,7 +714,7 @@ func _center(control: Control) -> Vector2:
 
 ## Последний дубль кампании: Цензор повержен — победа, затем продолжение в бесконечном режиме.
 func _check_victory() -> void:
-	main.run_menu.campaign_requested.emit("critic")
+	main.run_menu.campaign_requested.emit("clerk")
 	await _frames(10)
 	main.take = main.CAMPAIGN_TAKES - 1
 	main.finish_take()
@@ -742,7 +743,7 @@ func _check_victory() -> void:
 
 ## Финал целиком: замедление со взрывами, стоп-кадр с паузой, титры до конца — и экран победы в меню.
 func _check_finale() -> void:
-	main.run_menu.campaign_requested.emit("popcorn")
+	main.run_menu.campaign_requested.emit("courier")
 	await _frames(10)
 	main.take = main.CAMPAIGN_TAKES
 	main.spawn_boss()
