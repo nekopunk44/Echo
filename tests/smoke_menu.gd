@@ -4,6 +4,8 @@ extends RefCounted
 
 const View := preload("res://menu3d/diorama_view.gd")
 const RoomScript := preload("res://menu3d/room_3d.gd")
+const Shows := preload("res://ui/hero_shows.gd")
+const SHEET_LIMIT := 4096  # крупнее текстуры старые телефоны не берут
 
 var t
 
@@ -20,6 +22,8 @@ func run() -> void:
 			t._expect(ResourceLoader.exists(path), "комната %s: нет файла %s" % [id, path])
 		if is_whole:
 			_check_live(id)
+	for hero in Shows.SHOWS:
+		await _check_show(hero)
 
 
 func _check_live(id: String) -> void:
@@ -28,3 +32,22 @@ func _check_live(id: String) -> void:
 	for spot in ["FeedReel", "TakeReel", "Lens", "ClockFace"] if id == "booth" else ["HeroSpot", "WeaponSpot"]:
 		t._expect(View.find_prefixed(live, spot) != null, "комната %s: нет узла %s" % [id, spot])
 	live.free()
+
+
+## Сценка героя: все кадры лежат внутри листа, и на открытом экране выбора она действительно идёт.
+func _check_show(hero: String) -> void:
+	var menu = t.main.run_menu
+	var size: Vector2 = (load(menu.HeroStageScript.SHOW_PATH % hero) as Texture2D).get_size()
+	t._expect(maxf(size.x, size.y) <= SHEET_LIMIT, "сценка %s: лист %s больше предела" % [hero, size])
+	for row: Array in Shows.SHOWS[hero]:
+		var is_inside := Rect2(Vector2.ZERO, size).encloses(Rect2(row[0], row[1], row[2], row[3]))
+		t._expect(is_inside, "сценка %s: кадр %s вне листа" % [hero, row])
+	menu.show_menu(hero)
+	menu.open_select(false)
+	var seen := {}
+	var limit := Time.get_ticks_msec() + 30000  # лист читают фоновые потоки, а кадры без экрана летят быстро
+	while seen.size() <= 20 and Time.get_ticks_msec() < limit:
+		await t.get_tree().process_frame
+		seen[menu.hero_stage.frame] = true
+	t._expect(seen.size() > 20, "сценка %s: показано кадров %d" % [hero, seen.size()])
+	menu.back_to_title()
