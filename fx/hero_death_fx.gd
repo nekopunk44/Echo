@@ -174,7 +174,7 @@ func _draw_squash(p: float) -> void:
 ## Вызывается из _draw_tear() для каждой полосы и каждого хроматического слоя.
 func _draw_strip_region(dst: Rect2, src: Rect2, tint: Color, x_shift: float) -> void:
 	var scale_x := -1.0 if hero_flip else 1.0
-	# draw_set_transform со scale.x = -1 зеркалит, как делает Art.sprite_frame()
+	# draw_set_transform со scale.x = -1 зеркалит кадр
 	draw_set_transform(Vector2(x_shift, 0.0), 0.0, Vector2(scale_x, 1.0))
 	draw_texture_rect_region(hero_tex, dst, src, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

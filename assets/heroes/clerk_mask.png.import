@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ccibq8je726ig"
-path="res://.godot/imported/player_walk.png-3440b675fef829ea92abcd0ae02cb4b6.ctex"
+uid="uid://cikr3hj8lsy1y"
+path="res://.godot/imported/clerk_mask.png-506b71be6afed30a53fe09274a4d3bde.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/player_walk.png"
-dest_files=["res://.godot/imported/player_walk.png-3440b675fef829ea92abcd0ae02cb4b6.ctex"]
+source_file="res://assets/heroes/clerk_mask.png"
+dest_files=["res://.godot/imported/clerk_mask.png-506b71be6afed30a53fe09274a4d3bde.ctex"]
 
 [params]
 

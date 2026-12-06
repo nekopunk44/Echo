@@ -33,8 +33,7 @@ static func hero_texture(hero: String) -> Texture2D:
 	var drawn := "res://assets/heroes/%s.png" % hero
 	if ResourceLoader.exists(drawn):
 		return load(drawn)
-	var path := "res://assets/hero_%s.png" % hero
-	return load(path if ResourceLoader.exists(path) else "res://assets/player.png")
+	return load("res://assets/hero_%s.png" % hero)
 
 
 ## Телефон ли это (Android, iOS). DisplayServer.is_touchscreen_available() не годится: проект включает эмуляцию
@@ -71,67 +70,4 @@ static func sprite(
 	var rot := bob * 0.05 + lean * 0.12
 	ci.draw_set_transform(ofs + Vector2(0.0, h * 0.5 - ab * 4.0), rot, Vector2(sx, sy))
 	ci.draw_texture_rect(tex, Rect2(-w * 0.5, -h, w, h), false, tint)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-## Кадр из ленты одинаковых ячеек (frames штук подряд по горизонтали).
-static func sprite_frame(
-	ci: CanvasItem, tex: Texture2D, frames: int, frame: int, h: float, flip: bool, tint: Color, ofs: Vector2
-) -> void:
-	var cw := tex.get_width() / float(frames)
-	var chh := float(tex.get_height())
-	var w := h * cw / chh
-	ci.draw_set_transform(ofs, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
-	ci.draw_texture_rect_region(tex, Rect2(-w / 2.0, -h / 2.0, w, h), Rect2(frame * cw, 0.0, cw, chh), tint)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-static func _closed(ci: CanvasItem, pts: PackedVector2Array, col: Color, w: float) -> void:
-	var p := pts.duplicate()
-	p.append(pts[0])
-	ci.draw_polyline(p, col, w)
-
-
-## Клерк с камерой на плече (вид сверху). angle = куда смотрит (0 = вправо).
-## Игрок рисуется "чисто" с яркой обводкой, копии — этой же функцией, но в цветных слоях.
-static func clerk(
-	ci: CanvasItem,
-	angle: float,
-	body: Color,
-	line: Color,
-	accent: Color,
-	bob: float,
-	rec_on: bool,
-	flash: float,
-	ofs: Vector2
-) -> void:
-	ci.draw_set_transform(ofs, angle, Vector2.ONE)
-	var sway := 1.0 + bob * 0.08
-
-	# плечи
-	var sh := PackedVector2Array()
-	for i in 14:
-		var a := TAU * i / 14.0
-		sh.append(Vector2(cos(a) * 9.0, sin(a) * 17.0 * sway))
-	ci.draw_colored_polygon(sh, body)
-	_closed(ci, sh, line, 3.0)
-
-	# бейдж на груди
-	ci.draw_rect(Rect2(-3, -7, 3, 6), accent)
-
-	# голова и козырёк кепки
-	ci.draw_circle(Vector2(3, 0), 9.0, body)
-	ci.draw_arc(Vector2(3, 0), 9.0, 0.0, TAU, 20, line, 3.0)
-	ci.draw_rect(Rect2(10, -6, 6, 12), accent)
-
-	# камера на правом плече
-	ci.draw_rect(Rect2(2, 10, 18, 11), accent)
-	ci.draw_rect(Rect2(2, 10, 18, 11), line, false, 2.0)
-	ci.draw_circle(Vector2(22, 15.5), 5.0, line)
-	ci.draw_circle(Vector2(22, 15.5), 2.5, DARK)
-	if rec_on:
-		ci.draw_circle(Vector2(6, 13), 2.0, Color("ff2e2e"))
-	if flash > 0.0:
-		ci.draw_circle(Vector2(28, 15.5), 9.0 * flash, Color(1.0, 0.96, 0.31, 0.9))
-
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

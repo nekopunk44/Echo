@@ -488,6 +488,7 @@ func player_died() -> void:
 		return
 	if armor_charges > 0:  # бронежилет: отбрасываем врагов и даём секунду-другую неуязвимости
 		armor_charges -= 1
+		player.hurt()
 		Sound.play("armor")
 		invuln = 1.5
 		_shockwave(player.position, 240.0)
@@ -507,10 +508,8 @@ func player_died() -> void:
 	# Анимация «плёнку зажевало»: узел живёт ровно такт смерти, потом queue_free() сам
 	var dfd: Dictionary = player.death_frame_data()
 	var dfx := HeroDeathScript.new()
-	dfx.position = player.position
+	dfx.position = player.position + dfd["middle"]
 	dfx.hero_tex = dfd["tex"]
-	dfx.hero_frames = dfd["frames"]
-	dfx.hero_frame = dfd["frame"]
 	dfx.hero_flip = dfd["flip"]
 	dfx.hero_h = dfd["h"]
 	add_child(dfx)

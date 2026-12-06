@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dyuwu45vb4qlv"
-path="res://.godot/imported/player_silhouette.png-1cb59ccf550f67c5ef0bedcbe673c7d4.ctex"
+uid="uid://dq14qb4m5cc5y"
+path="res://.godot/imported/clerk_fight.png-7f4f83c29c4100fbb16d70f49266e03d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/player_silhouette.png"
-dest_files=["res://.godot/imported/player_silhouette.png-1cb59ccf550f67c5ef0bedcbe673c7d4.ctex"]
+source_file="res://assets/heroes/clerk_fight.png"
+dest_files=["res://.godot/imported/clerk_fight.png-7f4f83c29c4100fbb16d70f49266e03d.ctex"]
 
 [params]
 
