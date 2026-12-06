@@ -5,13 +5,27 @@ extends RefCounted
 
 const Cells := preload("res://fx/sets/horror_cells.gd")
 
-const SHEET := "res://assets/biomes/horror/set.png"
-const GROUND := ["res://assets/biomes/horror/grass.png", "res://assets/biomes/horror/stones.png"]
-const NOISE := "res://assets/biomes/horror/mist.png"
-const MOTES := Color(0.45, 1.0, 0.85, 0.5)  # блуждающие огоньки
+const FOLDER := "res://assets/biomes/horror/"  # лист предметов, два квадрата земли, трава и карта пятен
+# Свет: в лунном пятне, в тени, цвет тумана; block — сторона клетки, по которой ложится мощение (0 — пятнами),
+# paved — с какого значения карты пятен начинается второй квадрат земли.
+const LOOK := {
+	"light": Color(0.947, 1.1, 1.28),
+	"shade": Color(0.52, 0.47, 0.66),
+	"fog": Color(0.26, 0.33, 0.52),
+	"block": 0.0,
+	"paved": 0.47,
+}
+# Что летает в воздухе: здесь — блуждающие огоньки. streak — росчерки дождя вместо пятен.
+const MOTES := {
+	"color": Color(0.45, 1.0, 0.85, 0.5),
+	"amount": 26,
+	"life": 6.0,
+	"velocity": Vector2(0, -12),
+	"spread": 180.0,
+	"size": Vector2(0.05, 0.13),
+	"streak": false,
+}
 const THUNDER := true
-
-const TUFTS := "res://assets/biomes/horror/tufts.png"
 const SCENES := [
 	# ворота кладбища: ограда по диагонали, арка и ряды могил по обе стороны
 	[
@@ -108,15 +122,17 @@ const LIGHTS := {
 	"crypt": [Vector2(-40, -40), Color(0.0, 0.85, 1.0), 250.0],
 	"reaper": [Vector2(-8, -100), Color(0.0, 0.9, 1.0), 60.0],
 }
+# С надписями: зеркально не ставятся.
+const WORDS := []
 const FLAT := ["open_grave", "bones", "ticket"]  # лежат на земле: их рисует сама арена, под всеми
-# Длинное нарезано на полосы, чтобы заслонять по глубине: [сколько полос, сдвиг линии земли вниз, уклон вправо,
-# уклон в обе стороны от переднего угла].
+# Длинное и широкое нарезано на полосы, чтобы заслонять по глубине: [сколько полос, передний нижний угол от ступни].
+# От угла линия земли уходит вверх в обе стороны.
 const STRIPS := {
-	"fence": [8, 6.0, 0.6, 0.0],
-	"wall": [8, 10.0, 0.6, 0.0],
-	"arch": [4, 12.0, 0.6, 0.0],
-	"crypt": [10, 72.0, 0.0, 0.6],
-	"coffin": [4, 26.0, 0.3, 0.0],
+	"fence": [8, Vector2(63, 46)],
+	"wall": [8, Vector2(59, 46)],
+	"arch": [4, Vector2(45, 45)],
+	"crypt": [10, Vector2(0, 76)],
+	"coffin": [4, Vector2(26, 34)],
 }
 # Сквозь что не пройти: [[контур от ступни], толщина]. Точка — столб, две — стена, четыре — здание.
 # Кости и билеты лежат на земле, через них переступают.

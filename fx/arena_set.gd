@@ -19,7 +19,6 @@ const SLOPE := 0.6  # на сколько стена уходит вниз на 
 const START_CLEAR := 150.0  # вокруг места появления героя пусто
 const START := Vector2(1080, 1920)
 const SHADOW := Color(0.02, 0.0, 0.06, 0.62)
-const MOTES := 26
 const FLASH_FIRST := 7.0
 const FLASH_EVERY := Vector2(15.0, 27.0)  # пауза между молниями: событие, а не мигалка
 const FLASH_TIME := 0.9
@@ -87,18 +86,20 @@ func open(description: GDScript) -> void:
 	if _set == null:
 		sheet = null
 		return
-	sheet = load(_set.SHEET)
+	sheet = load(_set.FOLDER + "set.png")
 	for item_name in _set.Cells.CELLS:
 		if not item_name in _set.FLAT:
 			_cut(item_name)
-	var noise: Texture2D = load(_set.NOISE)
+	var noise: Texture2D = load(_set.FOLDER + "mist.png")
 	var ground := _ground.material as ShaderMaterial
-	ground.set_shader_parameter("ground_a", load(_set.GROUND[0]))
-	ground.set_shader_parameter("ground_b", load(_set.GROUND[1]))
-	ground.set_shader_parameter("tufts", load(_set.TUFTS))
+	for part in ["ground_a", "ground_b", "tufts"]:
+		ground.set_shader_parameter(part, load("%s%s.png" % [_set.FOLDER, part]))
 	ground.set_shader_parameter("noise", noise)
+	for key in _set.LOOK:
+		ground.set_shader_parameter(key, _set.LOOK[key])
 	(_mist.material as ShaderMaterial).set_shader_parameter("noise", noise)
-	_motes.color = _set.MOTES
+	(_mist.material as ShaderMaterial).set_shader_parameter("tint", Color(_set.LOOK["fog"] * 1.9, 0.2))
+	_fill_air(_set.MOTES)
 	_until_flash = FLASH_FIRST
 	_strike = -1.0
 	flash = 0.0
@@ -109,7 +110,7 @@ func open(description: GDScript) -> void:
 func _cut(item_name: String) -> void:
 	var cell: Rect2 = _set.Cells.CELLS[item_name][0]
 	var foot: Vector2 = _set.Cells.CELLS[item_name][1]
-	var rule: Array = _set.STRIPS.get(item_name, [1, 0.0, 0.0, 0.0])
+	var rule: Array = _set.STRIPS.get(item_name, [1, Vector2.ZERO])
 	var count: int = rule[0]
 	var wide := cell.size.x / count
 	_strips[item_name] = []
@@ -117,8 +118,8 @@ func _cut(item_name: String) -> void:
 		var part := Rect2(cell.position + Vector2(wide * i, 0.0), Vector2(wide, cell.size.y))
 		var left := (wide * i - foot.x) / DETAIL
 		var middle := left + wide / DETAIL / 2.0
-		# Линия земли: общий сдвиг, уклон стены и уклон в обе стороны от переднего угла здания.
-		var line: float = rule[1] + middle * rule[2] - absf(middle) * rule[3]
+		# Линия земли уходит вверх в обе стороны от переднего угла предмета.
+		var line: float = rule[1].y - absf(middle - rule[1].x) * SLOPE if count > 1 else 0.0
 		_strips[item_name].append([cells.size(), left, wide / DETAIL, line])
 		cells.append(Rect2(part.position / sheet.get_size(), part.size / sheet.get_size()))
 
@@ -186,7 +187,9 @@ func _collect() -> void:
 				var x: float = SCENE - entry[1] if mirrored else entry[1]
 				var foot := Vector2(cx * SCENE + x, cy * SCENE + entry[2])
 				if foot.distance_to(START) > START_CLEAR:
-					_items.append([entry[0], foot, mirrored != (entry.size() > 3)])
+					# Вывеску зеркалить нельзя: её читали бы задом наперёд. Такой предмет только переставляется.
+					var turned: bool = mirrored != (entry.size() > 3) and not entry[0] in _set.WORDS
+					_items.append([entry[0], foot, turned])
 	pieces.clear()
 	obstacles.clear()
 	for item in _items:
@@ -275,25 +278,46 @@ func _glow(layer: Node2D, at: Vector2, size: Vector2, color: Color, place: Vecto
 	layer.draw_texture_rect(FxKit.glow_texture(), Rect2(at - size / 2.0, size), false, color)
 
 
-## Блуждающие огоньки вокруг камеры: медленно всплывают и гаснут.
 func _build_motes() -> void:
 	_motes.z_index = 33
-	_motes.amount = MOTES
-	_motes.lifetime = 6.0
-	_motes.preprocess = 6.0
 	_motes.local_coords = false
-	_motes.texture = FxKit.glow_texture()
-	_motes.material = FxKit.additive()
 	_motes.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	_motes.emission_rect_extents = Vector2(380, 640)
-	_motes.gravity = Vector2(0, -5)
-	_motes.spread = 180.0
-	_motes.initial_velocity_min = 5.0
-	_motes.initial_velocity_max = 20.0
-	_motes.scale_amount_min = 0.05
-	_motes.scale_amount_max = 0.13
+	_motes.gravity = Vector2.ZERO
 	var fade := Gradient.new()
 	fade.offsets = PackedFloat32Array([0.0, 0.3, 0.7, 1.0])
 	fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color.WHITE, Color.WHITE, Color(1, 1, 1, 0)])
 	_motes.color_ramp = fade
+	_motes.material = FxKit.additive()
 	add_child(_motes)
+
+
+## Что летает вокруг камеры: огоньки, пыль, искры или дождь — по описанию биома.
+func _fill_air(air: Dictionary) -> void:
+	var speed: float = air["velocity"].length()
+	_motes.color = air["color"]
+	_motes.amount = air["amount"]
+	_motes.lifetime = air["life"]
+	_motes.preprocess = air["life"]
+	_motes.direction = air["velocity"].normalized()
+	_motes.spread = air["spread"]
+	_motes.initial_velocity_min = speed * 0.7
+	_motes.initial_velocity_max = speed * 1.2
+	_motes.scale_amount_min = air["size"].x
+	_motes.scale_amount_max = air["size"].y
+	_motes.particle_flag_align_y = air["streak"]
+	_motes.texture = _streak_texture() if air["streak"] else FxKit.glow_texture()
+	# Быстрые капли рождаются с запасом выше кадра, иначе низ экрана остался бы сухим.
+	_motes.emission_rect_extents = Vector2(420, 640) if speed < 300.0 else Vector2(480, 900)
+
+
+## Росчерк капли: тонкая вертикальная полоска, тающая к хвосту.
+func _streak_texture() -> Texture2D:
+	var ramp := Gradient.new()
+	ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color.WHITE])
+	var streak := GradientTexture2D.new()
+	streak.gradient = ramp
+	streak.width = 2
+	streak.height = 34
+	streak.fill_from = Vector2.ZERO
+	streak.fill_to = Vector2(0, 1)
+	return streak

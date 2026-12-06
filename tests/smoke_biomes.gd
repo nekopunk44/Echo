@@ -1,7 +1,8 @@
 extends RefCounted
-## Проверки биомов: плитки пола всех четырёх жанров и безопасность атак врагов для дымового прогона.
+## Проверки биомов: декорации всех четырёх жанров, твёрдые предметы, обход и безопасность атак врагов.
 
 const AttackScript := preload("res://actors/enemy_attack.gd")
+const CrowdScript := preload("res://actors/crowd.gd")
 const Obstacles := preload("res://fx/obstacles.gd")
 
 var t
@@ -27,14 +28,8 @@ func _check_floor(genre: int) -> void:
 	await t._frames(5)
 	var backdrop = t.main.backdrop
 	t._expect(backdrop.genre == genre, "жанр %d не включился: %d" % [genre, backdrop.genre])
-	var has_set: bool = backdrop.SETS.has(backdrop.BIOMES[genre])
-	t._expect(backdrop.arena_set.visible == has_set, "жанр %d: декорации не те" % genre)
-	if has_set:
-		await _check_set(backdrop.arena_set, backdrop.SETS[backdrop.BIOMES[genre]])
-		return
-	t._expect(backdrop._floor_tex != null, "у жанра %d нет плитки пола" % genre)
-	if backdrop._floor_tex != null:
-		t._expect(backdrop._floor_tex.get_size().x > 0.0, "плитка пола жанра %d пустая" % genre)
+	t._expect(backdrop.arena_set.visible, "у жанра %d нет декораций" % genre)
+	await _check_set(backdrop.arena_set, backdrop.SETS[backdrop.BIOMES[genre]])
 
 
 ## Каждый предмет сценок есть на листе, сквозь склеп не пройти, а рядом с местом появления героя пусто.
@@ -55,8 +50,9 @@ func _check_set(arena, description: GDScript) -> void:
 	var far := Vector2(1e5, 1e5)
 	t._expect(arena.obstacles.outside(far, 13.0) == far, "декорации сдвинули того, кто от них далеко")
 	for item_name in cells:
-		var is_low: bool = item_name in ["bones", "ticket"]
-		t._expect(description.SOLID.has(item_name) != is_low, "«%s»: сквозь предмет можно пройти" % item_name)
+		var stops: bool = description.SOLID.has(item_name) or item_name in description.FLAT
+		t._expect(stops, "«%s»: сквозь предмет можно пройти" % item_name)
+	t._expect(arena.cells.size() + CrowdScript.SCENERY <= CrowdScript.KINDS, "полосы декораций не помещаются в шейдер")
 	_check_walls()
 	await _check_detour()
 

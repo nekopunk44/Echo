@@ -222,6 +222,9 @@ func _keep_outside(before: Vector2) -> void:
 		return
 	var step := position - before
 	position += free - foot
+	if kind == 12:  # перекати-поле не обходит, а отскакивает
+		dash_dir = dash_dir.bounce((free - foot).normalized())
+		return
 	if (position - before).dot(step) < step.length_squared() * 0.5:
 		in_detour = true
 		detour_t = maxf(detour_t, 0.05)
