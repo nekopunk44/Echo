@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cmxvt0144cdx"
-path="res://.godot/imported/action_floor.png-de827765556c1a80e2cd7e9f8e74840a.ctex"
+uid="uid://b5solld1fu5km"
+path="res://.godot/imported/mist.png-a16e9630b5c2b962bc0dab67c1d4cc1f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/biomes/action_floor.png"
-dest_files=["res://.godot/imported/action_floor.png-de827765556c1a80e2cd7e9f8e74840a.ctex"]
+source_file="res://assets/biomes/cyber/mist.png"
+dest_files=["res://.godot/imported/mist.png-a16e9630b5c2b962bc0dab67c1d4cc1f.ctex"]
 
 [params]
 

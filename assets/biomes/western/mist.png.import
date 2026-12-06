@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://g244hpiu028m"
-path="res://.godot/imported/horror_floor.png-adec8c8ac518dd10d8c35967bed73f07.ctex"
+uid="uid://h2tiwia6viec"
+path="res://.godot/imported/mist.png-52220e6e8d13e6d54d9b06ff0b343271.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/biomes/horror_floor.png"
-dest_files=["res://.godot/imported/horror_floor.png-adec8c8ac518dd10d8c35967bed73f07.ctex"]
+source_file="res://assets/biomes/western/mist.png"
+dest_files=["res://.godot/imported/mist.png-52220e6e8d13e6d54d9b06ff0b343271.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://obj2ppn1wdw"
-path="res://.godot/imported/stones.png-093982be6d78a6ee946dbf34fe2cff55.ctex"
+uid="uid://t3qufpyntltr"
+path="res://.godot/imported/ground_b.png-c7646878743ff0522803389385dfef0f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/biomes/horror/stones.png"
-dest_files=["res://.godot/imported/stones.png-093982be6d78a6ee946dbf34fe2cff55.ctex"]
+source_file="res://assets/biomes/horror/ground_b.png"
+dest_files=["res://.godot/imported/ground_b.png-c7646878743ff0522803389385dfef0f.ctex"]
 
 [params]
 

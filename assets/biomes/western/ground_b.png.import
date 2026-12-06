@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://uwbqiwke6vel"
-path="res://.godot/imported/grass.png-c243888c0a8393842f999ed47da348fe.ctex"
+uid="uid://bb4088mb8hneb"
+path="res://.godot/imported/ground_b.png-0bf036d9d3d7b6b380ea2ce0f446a4ec.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/biomes/horror/grass.png"
-dest_files=["res://.godot/imported/grass.png-c243888c0a8393842f999ed47da348fe.ctex"]
+source_file="res://assets/biomes/western/ground_b.png"
+dest_files=["res://.godot/imported/ground_b.png-0bf036d9d3d7b6b380ea2ce0f446a4ec.ctex"]
 
 [params]
 
