@@ -10,6 +10,7 @@ const View := preload("res://menu3d/diorama_view.gd")
 const BoothScript := preload("res://menu3d/booth_3d.gd")
 const RoomScript := preload("res://menu3d/room_3d.gd")
 const DepthShader := preload("res://tools/menu_bake/depth.gdshader")
+const Surfaces := preload("res://menu3d/surfaces.gd")
 const EraserShader := preload("res://menu3d/eraser.gdshader")
 
 const OUT_DIR := "res://assets/menu/baked/"
@@ -54,6 +55,7 @@ func _bake(id: String, view: View, model_path: String) -> void:
 		if child != model and child is Node3D and not stays:
 			child.visible = false
 	var live := _live_meshes(model)
+	Surfaces.dress(model.find_children("*", "MeshInstance3D", true, false), false)
 	for mesh in live:  # самих предметов на картинке нет, но тень от них остаётся
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	for light in model.find_children("*", "Light3D", true, false):  # пятно от мигалки и фонаря застыло бы на стене
@@ -183,6 +185,7 @@ func _live_scene(model_path: String, model: Node3D, live: Array, view: View) -> 
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if not keep.has(mesh):
 			mesh.mesh = null
+	Surfaces.dress(keep.keys(), true)
 	_prune(fresh, keep)
 	eraser.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fresh.add_child(eraser)
