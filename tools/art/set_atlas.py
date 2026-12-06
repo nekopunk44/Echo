@@ -14,7 +14,22 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 WIDTH = 1280
 GAP = 6
 # Ступня предмета на картинке из Blender, в точках: печатает сам скрипт съёмки (строки SET … foot x y).
-PROPS = {"horror": [("seat", 104), ("reel", 64), ("candle", 74), ("ticket", 44)]}  # имя и рост в игре
+PROPS = {  # нарисованный реквизит: имя и рост в игре
+    "horror": [("seat", 104), ("reel", 64), ("candle", 74), ("ticket", 44)],
+    "action": [("oil", 70), ("sandbags", 58), ("ammo", 62), ("cone", 46)],
+    "western": [("cactus", 124), ("wheel", 74), ("skull", 52), ("crate", 76)],
+    "cyber": [("monitor", 64), ("cables", 46), ("server_small", 78), ("bolt", 92)],
+}
+
+
+# Нарисованный реквизит холодный; в тёплом биоме он подкрашивается, чтобы не выпадать из света.
+TINT = {"western": (1.12, 0.92, 0.78)}
+
+
+def tinted(image, tint):
+    bands = image.split()
+    warm = [band.point(lambda v, k=k: min(255, round(v * k))) for band, k in zip(bands[:3], tint)]
+    return Image.merge("RGBA", (*warm, bands[3]))
 
 
 def main():
@@ -27,6 +42,8 @@ def main():
     for i, (name, tall) in enumerate(PROPS[biome]):
         image = Image.open(os.path.join(ROOT, "assets", "biomes", "%s_prop_%d.png" % (biome, i + 1))).convert("RGBA")
         image = image.resize((round(tall * 2 * image.width / image.height), tall * 2), Image.LANCZOS)
+        if biome in TINT:
+            image = tinted(image, TINT[biome])
         items.append((name, image, image.width / 2, image.height * 0.94))
     items.sort(key=lambda item: -item[1].height)
     x = y = GAP

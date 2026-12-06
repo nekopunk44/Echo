@@ -1,10 +1,4 @@
-"""Декорации арены «Ужасы»: ночное кладбище, на котором снимают кино. Каждый предмет — отдельная картинка.
-
-Запуск без окна: blender -b -P tools/blender/horror_set.py -- <папка> [имя ...]
-Дальше картинки собирает в один лист tools/art/set_atlas.py. Метр здесь — 60 единиц игры, герой ростом 1.35 м.
-Ракурс как в Hades: камера сверху под 37°, предметы развёрнуты к ней углом, и пол в игре лежит ромбами
-(fx/night_ground.gdshader сжимает его в те же 0.6 раза). Обводка — вывернутая наизнанку оболочка предмета.
-"""
+"""Декорации арены «Ужасы»: ночное кладбище, на котором снимают кино. Запуск и ракурс — в set_kit.py."""
 
 import math
 import os
@@ -14,126 +8,25 @@ import sys
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import bmesh  # noqa: E402
-import bpy  # noqa: E402
-import kit  # noqa: E402
 import mathutils  # noqa: E402
+from set_kit import V, bricks, cross, film_camera, grass, lump, run, slab  # noqa: E402
 
-PX_PER_M = 120  # две точки картинки на единицу игры
-VIEW = (0.0, -1.0, 0.75)  # синус наклона 0.6
-OUTLINE = 0.028
-V = mathutils.Vector
-
-
-def mats():
-    return {
-        "stone": kit.material("Stone", "#7d78a6", 0.9),
-        "stone_dark": kit.material("StoneDark", "#4d4874", 0.95),
-        "carve": kit.material("Carve", "#2c2650", 1.0),
-        "moss": kit.material("Moss", "#2f8272", 1.0),
-        "earth": kit.material("Earth", "#3d2a48", 1.0),
-        "earth_dark": kit.material("EarthDark", "#150c22", 1.0),
-        "wood": kit.material("Wood", "#7a4d5c", 0.8),
-        "wood_dark": kit.material("WoodDark", "#4a2d45", 0.85),
-        "bark": kit.material("Bark", "#54446e", 0.9),
-        "iron": kit.material("Iron", "#3f3d68", 0.45, 0.5),
-        "bone": kit.material("Bone", "#d9d2ea", 0.7),
-        "pumpkin": kit.material("Pumpkin", "#d8622a", 0.6),
-        "stem": kit.material("Stem", "#3f7a4a", 0.8),
-        "fire": kit.material("Fire", "#ffb347", 0.5, 0.0, "#ffae3d", 7.0),
-        "red": kit.material("Red", "#ff2e88", 0.5, 0.0, "#ff2e88", 5.0),
-        "black": kit.material("Black", "#231d3d", 0.5),
-        "lens": kit.material("Lens", "#00f0ff", 0.2, 0.0, "#00f0ff", 1.6),
-        "yellow": kit.material("Yellow", "#e8d23a", 0.6),
-    }
-
-
-def outline_material():
-    m = bpy.data.materials.get("Outline") or bpy.data.materials.new("Outline")
-    m.use_nodes = True
-    nodes, links = m.node_tree.nodes, m.node_tree.links
-    nodes.clear()
-    out = nodes.new("ShaderNodeOutputMaterial")
-    mix = nodes.new("ShaderNodeMixShader")
-    side = nodes.new("ShaderNodeNewGeometry")
-    ink = nodes.new("ShaderNodeEmission")
-    ink.inputs["Color"].default_value = kit.srgb("#120a26")
-    clear = nodes.new("ShaderNodeBsdfTransparent")
-    # Видна только камере: иначе оболочка закрывала бы предмету весь свет.
-    ray = nodes.new("ShaderNodeLightPath")
-    seen = nodes.new("ShaderNodeMath")
-    seen.operation = "SUBTRACT"
-    seen.use_clamp = True
-    links.new(ray.outputs["Is Camera Ray"], seen.inputs[0])
-    links.new(side.outputs["Backfacing"], seen.inputs[1])
-    hide = nodes.new("ShaderNodeMath")
-    hide.operation = "SUBTRACT"
-    hide.inputs[0].default_value = 1.0
-    links.new(seen.outputs[0], hide.inputs[1])
-    links.new(hide.outputs[0], mix.inputs[0])
-    links.new(ink.outputs[0], mix.inputs[1])
-    links.new(clear.outputs[0], mix.inputs[2])
-    links.new(mix.outputs[0], out.inputs[0])
-    return m
-
-
-def slab(b, name, w, h, d, mat, arch=True, loc=(0, 0, 0)):
-    """Плита с полукруглым верхом, лицом к камере."""
-    bm = bmesh.new()
-    ring = [(-w / 2, 0), (w / 2, 0)]
-    if arch:
-        r = w / 2
-        ring += [(r * math.cos(a), h - r + r * math.sin(a)) for a in [math.pi * i / 14 for i in range(15)]]
-    else:
-        ring += [(w / 2, h), (-w / 2, h)]
-    front = [bm.verts.new((x, -d / 2, z)) for x, z in ring]
-    back = [bm.verts.new((x, d / 2, z)) for x, z in ring]
-    bm.faces.new(front)
-    bm.faces.new(list(reversed(back)))
-    for i in range(len(ring)):
-        j = (i + 1) % len(ring)
-        bm.faces.new((front[j], front[i], back[i], back[j]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = b._object(name, bm, mat)
-    obj.location = loc
-    b._bevel(obj, 0.03)
-    return obj
-
-
-def lump(b, name, loc, size, mat, seed, rough=0.16):
-    """Неровный холмик: земля, мох, камень."""
-    rnd = random.Random(seed)
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
-    waves = [(V([rnd.uniform(-3, 3) for _ in range(3)]), rnd.uniform(0, 6.3)) for _ in range(5)]
-    for v in bm.verts:
-        k = 1.0 + rough * sum(math.sin(v.co.dot(w) + p) for w, p in waves) / 2.0
-        v.co = V((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2])) * k
-    obj = b._object(name, bm, mat)
-    obj.location = loc
-    return obj
-
-
-def grass(b, m, spots, seed, tall=0.22):
-    rnd = random.Random(seed)
-    bm = bmesh.new()
-    for x, y in spots:
-        for _ in range(7):
-            a = rnd.uniform(-0.9, 0.9)
-            h = tall * rnd.uniform(0.6, 1.2)
-            px, py = x + rnd.uniform(-0.09, 0.09), y + rnd.uniform(-0.05, 0.05)
-            tip = bm.verts.new((px + math.sin(a) * h * 0.6, py, h))
-            l = bm.verts.new((px - 0.022, py, 0))
-            r = bm.verts.new((px + 0.022, py, 0))
-            bm.faces.new((l, r, tip))
-    return b._object("Grass", bm, m["moss"])
-
-
-def cross(b, m, loc, size, mat):
-    b.box("CrossV", (size * 0.16, 0.05, size), loc, mat, bevel=0.01)
-    b.box("CrossH", (size * 0.62, 0.05, size * 0.16), (loc[0], loc[1], loc[2] + size * 0.18), mat, bevel=0.01)
-
-
-# ---------------------------------------------------------------- предметы
+COLORS = {
+    "stone": ("#7d78a6", 0.9),
+    "stone_dark": ("#4d4874", 0.95),
+    "masonry": ("#7d78a6", 0.9),
+    "carve": ("#2c2650", 1.0),
+    "moss": ("#2f8272", 1.0),
+    "earth": ("#3d2a48", 1.0),
+    "earth_dark": ("#150c22", 1.0),
+    "wood": ("#7a4d5c", 0.8),
+    "wood_dark": ("#4a2d45", 0.85),
+    "bark": ("#54446e", 0.9),
+    "bone": ("#d9d2ea", 0.7),
+    "pumpkin": ("#d8622a", 0.6),
+    "stem": ("#3f7a4a", 0.8),
+    "fire": ("#ffb347", 0.5, 0.0, "#ffae3d", 7.0),
+}
 
 
 def grave_round(b, m):
@@ -362,39 +255,6 @@ def stump(b, m):
     grass(b, m, [(-0.4, -0.3), (0.36, -0.3)], 11)
 
 
-def film_camera(b, m):
-    for a in (-2.3, -0.8, 1.55):
-        leg = b.cylinder("Leg", 0.03, 1.35, (math.cos(a) * 0.24, math.sin(a) * 0.24, 0.62), m["iron"], segments=8)
-        leg.rotation_euler = (-math.sin(a) * 0.36, math.cos(a) * -0.36 * -1.0 * -1.0, 0)
-    b.box("Head", (0.22, 0.22, 0.12), (0, 0, 1.24), m["black"], bevel=0.02)
-    b.box("Body", (0.62, 0.32, 0.4), (0, 0, 1.5), m["black"], bevel=0.04)
-    b.cylinder("Barrel", 0.11, 0.3, (-0.44, 0, 1.5), m["iron"], axis="X", segments=18)
-    b.cylinder("Hood", 0.17, 0.12, (-0.62, 0, 1.5), m["black"], axis="X", segments=18)
-    b.cylinder("Glass", 0.12, 0.02, (-0.69, 0, 1.5), m["lens"], axis="X", segments=18)
-    for x, r in ((-0.16, 0.23), (0.25, 0.2)):
-        b.cylinder("Reel", r, 0.1, (x, 0, 1.86), m["iron"], axis="Y", segments=24, bevel=0.01)
-        b.cylinder("Hub", r * 0.35, 0.13, (x, 0, 1.86), m["yellow"], axis="Y", segments=16)
-    b.sphere("Rec", 0.045, (0.22, -0.17, 1.6), m["red"])
-    b.box("Tag", (0.3, 0.02, 0.09), (0.04, -0.17, 1.42), m["yellow"], bevel=0)
-
-
-def bricks(rnd, width, rows, thick, height_at, first=0.0):
-    """Кладка: ряды камней вразбежку, верх обрывается по height_at(x)."""
-    parts = []
-    tall = 0.24
-    for row in range(rows):
-        z = first + row * tall + tall / 2
-        x = -width / 2 - (0.22 if row % 2 else 0.0)
-        while x < width / 2 - 0.05:
-            w = rnd.uniform(0.36, 0.52)
-            left, right = max(x, -width / 2), min(x + w, width / 2)
-            if right - left > 0.1 and z < height_at((left + right) / 2):
-                size = (right - left - 0.025, thick * rnd.uniform(0.92, 1.06), tall - 0.025)
-                parts.append((size, ((left + right) / 2, 0, z), 0 if rnd.random() < 0.72 else 1))
-            x += w
-    return parts
-
-
 def wall(b, m):
     rnd = random.Random(41)
     parts = bricks(rnd, 3.2, 8, 0.42, lambda x: 1.75 - max(0.0, x + 0.2) * 0.62 + math.sin(x * 5) * 0.1)
@@ -470,7 +330,7 @@ def crypt(b, m):
     """Склеп: крыльцо, две колонны, фронтон и дверь, из-за которой светит."""
     b.box("Floor", (3.0, 2.7, 0.22), (0, 0, 0.11), m["stone_dark"], bevel=0.03)
     b.box("StepA", (1.7, 0.4, 0.14), (0, -1.5, 0.07), m["stone"], bevel=0.02)
-    b.box("Body", (2.5, 1.9, 2.0), (0, 0.25, 1.2), m["stone"], bevel=0.03)
+    b.box("Body", (2.5, 1.9, 2.0), (0, 0.25, 1.2), m["masonry"], bevel=0.03)
     b.box("Frame", (1.15, 0.14, 1.6), (0, -0.72, 1.0), m["stone_dark"], bevel=0.03)
     b.box("Door", (0.8, 0.1, 1.36), (0, -0.8, 0.9), m["lens"], bevel=0)
     for i in range(4):
@@ -491,7 +351,7 @@ def crypt(b, m):
         j = (i + 1) % 3
         bm.faces.new((front[j], front[i], back[i], back[j]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    b._bevel(b._object("Roof", bm, m["stone"]), 0.04)
+    b._bevel(b._object("Roof", bm, m["masonry"]), 0.04)
     cross(b, m, (0, -1.38, 2.66), 0.42, m["carve"])
     b.box("TopV", (0.12, 0.12, 0.6), (0, -1.1, 3.4), m["stone_dark"], bevel=0.02)
     b.box("TopH", (0.4, 0.12, 0.12), (0, -1.1, 3.48), m["stone_dark"], bevel=0.02)
@@ -505,98 +365,15 @@ ITEMS = [
     grave_round, grave_cross, grave_broken, obelisk, open_grave, tree, fence, lantern, pumpkin, coffin, bones, stump,
     film_camera, wall, arch, column, reaper, crypt,
 ]
-CORNER = -math.pi / 4  # лицом влево вниз, к луне
-TURNED = {"lantern": 0.0, "tree": 0.0, "coffin": 0.75, "film_camera": -0.2, "pumpkin": -0.25, "bones": -0.3}
+LOOK = {
+    "colors": COLORS,
+    "turned": {"lantern": 0.0, "tree": 0.0, "coffin": 0.75, "film_camera": -0.2, "pumpkin": -0.25, "bones": -0.3},
+    "sky": ("#5a4a9a", 0.66),
+    "suns": [
+        ("Moon", "#b4ccff", 7.6, (0.8, 0.55, -0.9), 0.15),  # луна слева сверху: форма и холодный край
+        ("Rim", "#ff5cc0", 3.0, (-1.0, -0.9, -0.5), 0.3),  # розовый край сзади справа, как у героев
+    ],
+}
 
-
-def light_up(scene):
-    world = bpy.data.worlds.get("Night") or bpy.data.worlds.new("Night")
-    world.use_nodes = True
-    back = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
-    back.inputs[0].default_value = kit.srgb("#5a4a9a")
-    back.inputs[1].default_value = 0.55
-    scene.world = world
-    for name, color, power, heading, angle in (
-        ("Moon", "#b4ccff", 5.6, (0.8, 0.55, -0.9), 0.15),  # луна слева сверху: форма и холодный край
-        ("Rim", "#ff5cc0", 2.2, (-1.0, -0.9, -0.5), 0.3),  # розовый край сзади справа, как у героев
-    ):
-        data = bpy.data.lights.new(name, "SUN")
-        data.color = kit.srgb(color)[:3]
-        data.energy = power
-        data.angle = angle
-        obj = bpy.data.objects.new(name, data)
-        obj.rotation_euler = V(heading).to_track_quat("-Z", "Y").to_euler()
-        scene.collection.objects.link(obj)
-
-
-def shoot(builder_fn, out_dir):
-    name = builder_fn.__name__
-    scene = kit.new_scene("Set_" + name)
-    b = kit.Builder(scene)
-    builder_fn(b, mats())
-    b.finish()
-    turn = b.empty("Turn", (0, 0, 0))
-    ink = outline_material()
-    bpy.context.view_layer.update()
-    points = []
-    for obj in [o for o in scene.objects if o.type == "MESH"]:
-        if obj.parent is None:
-            obj.parent = turn
-        shell = obj.modifiers.new("Ink", "SOLIDIFY")
-        obj.data.materials.append(ink)
-        shell.thickness = OUTLINE
-        shell.offset = 1.0
-        shell.use_flip_normals = True
-        shell.use_rim = False
-        shell.material_offset = len(obj.data.materials) - 1
-    turn.rotation_euler = (0, 0, TURNED.get(name, CORNER))
-    bpy.context.view_layer.update()
-    heading = V(VIEW).normalized()
-    turned = (-heading).to_track_quat("-Z", "Y")
-    right, up = turned @ V((1, 0, 0)), turned @ V((0, 1, 0))
-    for obj in [o for o in scene.objects if o.type == "MESH"]:
-        for corner in obj.bound_box:
-            p = obj.matrix_world @ V(corner)
-            points.append((p.dot(right), p.dot(up)))
-    xs, ys = [p[0] for p in points], [p[1] for p in points]
-    pad = 0.08
-    x0, x1, y0, y1 = min(xs) - pad, max(xs) + pad, min(ys) - pad, max(ys) + pad
-    data = bpy.data.cameras.new("Cam")
-    data.type = "ORTHO"
-    data.sensor_fit = "HORIZONTAL"
-    data.ortho_scale = x1 - x0
-    cam = bpy.data.objects.new("Cam", data)
-    scene.collection.objects.link(cam)
-    cam.location = right * (x0 + x1) / 2 + up * (y0 + y1) / 2 + heading * 30
-    cam.rotation_euler = turned.to_euler()
-    scene.camera = cam
-    light_up(scene)
-    render = scene.render
-    render.engine = "CYCLES"
-    scene.cycles.samples = 48
-    scene.cycles.use_denoising = True
-    scene.cycles.max_bounces = 3
-    scene.cycles.transparent_max_bounces = 24
-    scene.view_settings.view_transform = "Standard"
-    render.film_transparent = True
-    render.resolution_x = round((x1 - x0) * PX_PER_M)
-    render.resolution_y = round((y1 - y0) * PX_PER_M)
-    render.image_settings.file_format = "PNG"
-    render.image_settings.color_mode = "RGBA"
-    render.filepath = os.path.join(out_dir, name + ".png")
-    bpy.ops.render.render(write_still=True, scene=scene.name)
-    # Ступня предмета — начало координат: по ней его ставят на землю.
-    return "%s %.1f %.1f" % (name, -x0 * PX_PER_M, y1 * PX_PER_M)
-
-
-def main():
-    args = sys.argv[sys.argv.index("--") + 1 :]
-    os.makedirs(args[0], exist_ok=True)
-    chosen = [fn for fn in ITEMS if len(args) == 1 or fn.__name__ in args[1:]]
-    feet = [shoot(fn, os.path.abspath(args[0])) for fn in chosen]
-    if len(args) == 1:
-        with open(os.path.join(args[0], "feet.txt"), "w", encoding="utf-8") as f:
-            f.write("\n".join(feet) + "\n")
-
-
-main()
+if __name__ == "__main__":
+    run(ITEMS, LOOK)
