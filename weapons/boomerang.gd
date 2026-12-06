@@ -5,7 +5,10 @@ extends Node2D
 const FxKit := preload("res://fx/fx_kit.gd")
 const SPEED := 640.0
 const TRAIL := 8  # точек следа
-const SPRITE_W := 54.0
+const SPRITE_W := 48.0
+const HAND_SCALE := 0.4  # у руки героя кассета маленькая и не закрывает его, в полёте дорастает
+const GROW_FROM := 16.0
+const GROW_TO := 80.0
 
 var owner_node: Node2D
 var source := "player"
@@ -86,13 +89,17 @@ func _physics_process(delta: float) -> void:
 
 func _draw() -> void:
 	var col := Color("00f0ff") if source == "ghost" else Color("fff44f")
+	var grown := 1.0
+	if is_instance_valid(owner_node):
+		var away := position.distance_to(owner_node.position)
+		grown = lerpf(HAND_SCALE, 1.0, clampf((away - GROW_FROM) / (GROW_TO - GROW_FROM), 0.0, 1.0))
 	for i in range(1, _trail.size()):  # след: от хвоста к кассете ярче и толще
 		var k := float(i) / _trail.size()
 		var a := (_trail[i - 1] - position) / scale.x
 		var b := (_trail[i] - position) / scale.x
-		draw_line(a, b, Color(col, 0.45 * k), 18.0 * k)
-	FxKit.glow(self, Vector2.ZERO, 40.0, Color(col, 0.35))
-	draw_set_transform(Vector2.ZERO, spin, Vector2.ONE)
+		draw_line(a, b, Color(col, 0.45 * k), 18.0 * k * grown)
+	FxKit.glow(self, Vector2.ZERO, 40.0 * grown, Color(col, 0.35))
+	draw_set_transform(Vector2.ZERO, spin, Vector2.ONE * grown)
 	if tex:
 		var h := SPRITE_W * tex.get_height() / tex.get_width()
 		draw_texture_rect(tex, Rect2(-SPRITE_W / 2.0, -h / 2.0, SPRITE_W, h), false)
