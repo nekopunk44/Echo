@@ -25,10 +25,13 @@ WALK = 8
 IDLE = 6
 GAME = (("walk", WALK), ("idle", IDLE), ("toss", 4), ("dash", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
 VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
-    "front": (-0.80, 0.40, 300, 1.9, -0.22, 1.9),
-    "back": (0.75, 0.40, 300, 1.9, -0.22, 1.9),
     "menu": (-1.12, 0.06, 800, 2.0, -0.16, 2.10),
 }
+# Бой: девять ракурсов через 22,5 градуса, от лица (v0) через правый бок (v4) до спины (v8). Левую половину круга игра
+# получает отражением — всего шестнадцать направлений.
+TURNS = ["v%d" % i for i in range(9)]
+for i, turn_name in enumerate(TURNS):
+    VIEWS[turn_name] = (math.radians(-90 + 22.5 * i), 0.40, 300, 2.1, -0.24, 1.94)
 
 
 # ---------------------------------------------------------------- Клерк
@@ -378,16 +381,17 @@ def main():
             continue
         jobs = []
         if part in ("game", "draft", "all"):
-            fight = [(action, view, i, count) for action, count in GAME for view in ("front", "back") for i in range(count)]
+            fight = [(action, view, i, count) for action, count in GAME for view in TURNS for i in range(count)]
             jobs += fight[share[0] :: share[1]]
         if part in ("menu", "all"):
             jobs += [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)][share[0] :: share[1]]
         if part == "rough":  # быстрый прогон сценки: только тушь, мелко
             jobs = [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)]
         if part == "test":
-            jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "front", 1, WALK), ("walk", "front", 5, WALK), ("walk", "back", 1, WALK)]
+            jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "v2", 1, WALK), ("walk", "v2", 5, WALK), ("walk", "v6", 1, WALK)]
         for action, view, frame, count in jobs:
             shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft"))
 
 
-main()
+if __name__ == "__main__":  # covers.py берёт отсюда съёмку
+    main()

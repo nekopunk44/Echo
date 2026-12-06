@@ -2,7 +2,7 @@
 
     python tools/art/hero_sheets.py <герой> <папка с кадрами> show|fight
 show — сценка для экрана выбора: assets/heroes/<герой>_show.webp, первый кадр <герой>.png (карточки, финал, нарезка
-плёнки) и ui/hero_shows.gd. fight — бой: assets/heroes/<герой>_fight.png, белые силуэты вдвое мельче <герой>_mask.png для
+плёнки) и ui/hero_shows.gd. fight — бой: assets/heroes/<герой>_fight.webp, белые силуэты вдвое мельче <герой>_mask.png для
 копий и actors/hero_cells.gd. Кадры лежат вплотную, без пустых полей. Нарисованное остаётся в папке съёмки (*_done.png),
 повторный запуск его не перерисовывает. Сам рисунок — в hero_print.py.
 """
@@ -23,7 +23,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 # Точек на метр: при съёмке (VIEWS в heroes.py), в листе (примерно столько же герой занимает на экране 1080);
 # низ и верх кадра в метрах.
 SHOW = {"shot": 800, "stored": 360.0, "low": -0.16, "high": 2.10}
-FIGHT = {"shot": 300, "stored": 110.0, "low": -0.22, "high": 1.90}
+FIGHT = {"shot": 300, "stored": 110.0, "low": -0.24, "high": 1.94}
 WIDTH = 2560  # высота листа не должна перерасти 4096: крупнее старые телефоны не берут
 GAP = 2
 # Кадры, на которых глаз отдыхает: сколько долей (1/12 с) держится каждый; остальные — по одной.
@@ -94,9 +94,9 @@ def fight(hero, folder, out):
     for frame in frames:  # рука или подошва, срезанная краем съёмки, видна только в игре
         box = frame.getbbox()
         assert box[0] > 0 and box[1] > 0 and box[2] < frame.width and box[3] < frame.height, "кадр упёрся в край съёмки"
-    sheet, rows, _ = pack(frames, foot, 1024, True)
+    sheet, rows, _ = pack(frames, foot, 2048, True)
     sheet = sheet.crop((0, 0, sheet.width, sheet.height + sheet.height % 2))
-    sheet.save(os.path.join(out, hero + "_fight.png"), optimize=True)
+    sheet.save(os.path.join(out, hero + "_fight.webp"), quality=95, method=6)
     mask = Image.new("RGBA", sheet.size, (255, 255, 255, 0))
     mask.putalpha(sheet.getchannel("A"))
     mask.resize((sheet.width // 2, sheet.height // 2), Image.BOX).save(os.path.join(out, hero + "_mask.png"), optimize=True)
@@ -134,15 +134,18 @@ def write(hero, data, target):
     known = {}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
-            text = f.read()
+            text = "".join(line for line in f if not line.lstrip().startswith("#"))
         known = json.loads(re.sub(r",(\s*[\]}])", r"\1", text[text.index(mark) + len(mark) :]))
     known[hero] = data
-    text = "extends RefCounted\n## %s\n\nconst PX_PER_METER := %.1f\n%s" % (target["about"], target["px"], mark)
+    text = "extends RefCounted\n\nconst PX_PER_METER := %.1f\n%s" % (target["px"], mark)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text + json.dumps(known) + "\n")
     subprocess.run(["gdformat", "--line-length", "120", path], check=False)
     with open(path, "rb") as f:
         body = f.read().replace(b"\r\n", b"\n")
+    # Описание — после форматирования: внутри длинных списков gdformat терял ему место и вставлял посреди данных.
+    head = b"extends RefCounted\n"
+    body = body.replace(head, head + ("## %s\n" % target["about"]).encode(), 1)
     with open(path, "wb") as f:
         f.write(body)
 

@@ -333,7 +333,7 @@ def moved(kind, frame, view, H, C, D, feet):
     """Поза боя поверх готовой стойки или бега: таз, грудь, голова, стопы и то, что держат руки."""
     step = frame % len(MOVES[kind])
     move = MOVES[kind][step]
-    if view == "back" and kind != "hurt" and step in AWAY:
+    if view in ("v5", "v6", "v7", "v8") and kind != "hurt" and step in AWAY:
         away = AWAY[step]
         _, _, _, fingers, thumb = move["hands"][-1]
         move = {**move, "chest": away["chest"], "head": away["head"], "hands": {**move["hands"], -1: (*away["hand"], fingers, thumb)}}

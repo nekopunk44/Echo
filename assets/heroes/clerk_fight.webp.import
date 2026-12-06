@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dq14qb4m5cc5y"
-path="res://.godot/imported/clerk_fight.png-7f4f83c29c4100fbb16d70f49266e03d.ctex"
+uid="uid://icieqraopxul"
+path="res://.godot/imported/clerk_fight.webp-de5cbf798ce67c39a1de43eeac8d550b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/clerk_fight.png"
-dest_files=["res://.godot/imported/clerk_fight.png-7f4f83c29c4100fbb16d70f49266e03d.ctex"]
+source_file="res://assets/heroes/clerk_fight.webp"
+dest_files=["res://.godot/imported/clerk_fight.webp-de5cbf798ce67c39a1de43eeac8d550b.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.95
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
