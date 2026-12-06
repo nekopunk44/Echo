@@ -1,6 +1,6 @@
 """Герои ECHO: разные люди, у каждого своя поза и свой бег. Фигура строится заново на каждый кадр (hero_kit.py).
 
-    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|test|rough]
+    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|test|rough|draft]
 Здесь только основа рисунка: каждый кадр снимается трижды — плоские цвета с тушью (_ink), карта света (_lit:
 красный — освещённость, зелёный — край, синий — в какую сторону край) и карта течения (_flow: вдоль детали, поперёк и
 из чего она). Сам рисунок — комикс с фактурой тканей — кладёт tools/art/hero_print.py.
@@ -23,6 +23,7 @@ from set_kit import outline_material  # noqa: E402
 
 WALK = 8
 IDLE = 6
+GAME = (("walk", WALK), ("idle", IDLE), ("toss", 4), ("dash", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
 VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
     "front": (-0.80, 0.40, 300, 1.9, -0.22, 1.9),
     "back": (0.75, 0.40, 300, 1.9, -0.22, 1.9),
@@ -60,11 +61,12 @@ def sneaker(f, foot, pitch, yaw, upper, sole, cap, lace, leg, size=1.0):
         f.tube([a @ V((x * k, -0.034 * k, (z - 0.010) * k)), a @ V(((x + 0.012) * k, 0, z * k)), a @ V((x * k, 0.034 * k, (z - 0.010) * k))], (0.006 * k, 0.0075 * k, 0.006 * k), lace, line=0.004, sides=8)
 
 
-def clerk(f, run, phase, blink, act=None):
+def clerk(f, run, phase, blink, act=None, move=None):
     """Лео из проката: длинный, нескладный, рыжие вихры торчат во все стороны, форменная куртка велика.
 
     В стойке крутит кассету на пальце, вес на одной ноге, другая рука в кармане. Бежит размашисто, куртку раздувает.
     act — кадр сценки для экрана выбора (leo_act.py): поза, лицо, кассета и плёнка берутся оттуда.
+    move — (что делает в бою, кадр, вид): бросок или испуг поверх стойки или бега; руки, которые не заняты, живут по-старому.
     """
     skin, blush = flat("LeoSkin", "#ffcfa3", SKIN), flat("LeoBlush", "#ff9d7d")
     hair, under = flat("LeoHair", "#ff7a1c", HAIR), flat("LeoUnder", "#c2440e", HAIR)
@@ -91,6 +93,8 @@ def clerk(f, run, phase, blink, act=None):
         D = C @ place((0.05, 0.0, 0.232), pitch=0.10 + 0.02 * c, roll=0.14 + 0.03 * s, yaw=-0.06)
         wind = 0.0
     shrug = 0.0
+    if move:
+        act = leo_act.moved(*move, H, C, D, feet)
     if act:
         H, C, D, feet, shrug = act["H"], act["C"], act["D"], act["feet"], act["shrug"]
 
@@ -147,8 +151,8 @@ def clerk(f, run, phase, blink, act=None):
     # Руки.
     for side in (1, -1):
         shoulder = C @ V((-0.005, side * 0.150, 0.095 + shrug))
-        doing = act["hands"][side] if act else None
-        if act:
+        doing = act["hands"].get(side) if act else None
+        if doing:
             (elbow, wrist), facing, back = doing["arm"], doing["facing"], doing["back"]
         elif run:
             swing = -math.cos(phase) * side * 1.0
@@ -173,10 +177,10 @@ def clerk(f, run, phase, blink, act=None):
             spot = elbow.lerp(wrist, lift * 6)
             f.crease([spot - inner * 0.048 + V((0, wide, 0.010)), spot - inner * 0.058, spot - inner * 0.044 - V((0, wide, 0.012))], 0.007)
         f.crease([shoulder.lerp(elbow, 0.22) + V((0.055, 0, 0.0)), shoulder.lerp(elbow, 0.40) + V((0.050, side * 0.02, 0.0)), shoulder.lerp(elbow, 0.52) + V((0.030, side * 0.03, 0))], 0.006)
-        if doing["hidden"] if act else not run and side < 0:
+        if doing["hidden"] if doing else not run and side < 0:
             f.tube([wrist, wrist + V((0.01, 0.005, -0.045))], (0.040, 0.034), skin, line=0.011)  # кисть ушла в карман
             f.crease([H @ V((0.092, -0.105, 0.012)), H @ V((0.075, -0.142, -0.012)), H @ V((0.030, -0.152, -0.028))], 0.008)
-        elif act:
+        elif doing:
             f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=side > 0, thumb=doing["thumb"], fingers=doing["fingers"], spread=0.22)
         elif not run:
             hand = f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=True, thumb=0.9, fingers=((0.0, 0.05), (1.5, 1.5), (1.6, 1.5), (1.6, 1.5)))
@@ -187,7 +191,8 @@ def clerk(f, run, phase, blink, act=None):
             f.hand(wrist + way * 0.010, facing, back, skin, curl=(1.15, 1.25), size=1.05, left=side > 0, thumb=0.25)
 
     if act:
-        tape(f, act["tape"], shell, dark, white, plastic)
+        if act["tape"]:
+            tape(f, act["tape"], shell, dark, white, plastic)
         if act["ribbon"]:
             f.tube(act["ribbon"], (0.0205, 0.0205), flat("LeoRibbon", "#a8431f", SATIN), line=0.006, squash=0.16, up=(0.9, -0.44, 0.2), sides=12, per=3, twist=0.9)
         for i, (y, z, long) in enumerate(((0.24, 0.27, 0.09), (0.36, 0.17, 0.08), (0.10, 0.34, 0.08))) if act["alarm"] else ():
@@ -291,7 +296,13 @@ def leo_head(f, D, run, phase, blink, skin, blush, hair, under, rib, white, dark
         f.disc(cup, (0.047, 0, 0), 0.013, 0.006, rib, line=0, sides=20)
 
 
-HEROES = {"clerk": clerk}
+def flying_tape(f, *_):
+    """Кассета Лео в полёте: та же, что у него в руках, лицом к камере и крупнее."""
+    turn = place((0, 0, 0.95), yaw=-0.451) @ mathutils.Matrix.Scale(1.7, 4)
+    tape(f, turn, flat("LeoTape", "#ffd23a", RUBBER), flat("Dark", "#1c1236", RUBBER), flat("White", "#ffffff", RUBBER), flat("LeoPlastic", "#ff2e88", RUBBER))
+
+
+HEROES = {"clerk": clerk, "tape": flying_tape}
 
 
 # ---------------------------------------------------------------- съёмка
@@ -312,9 +323,11 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         act["ribbon"] = ACTS[name].ribbon(frame)
         HEROES[name](figure, False, 0.0, False, act)
     else:
-        HEROES[name](figure, action == "walk", phase, action != "walk" and frame == count - 2)
+        run = action in ("walk", "dash")
+        move = (action, frame, view) if name in ACTS and action in ACTS[name].MOVES else None
+        HEROES[name](figure, run, phase if run or not move else 0.0, action == "idle" and frame == count - 2, None, move)
     turn, height, density, wide, low, high = VIEWS[view]
-    density = 220 if rough else density
+    density = 200 if rough else density
     figure.root.rotation_euler = (0, 0, turn)
     heading = V((0, -1, height)).normalized()
     turned = (-heading).to_track_quat("-Z", "Y")
@@ -355,15 +368,18 @@ def main():
     args = sys.argv[sys.argv.index("--") + 1 :]
     folder = os.path.abspath(args[0])
     os.makedirs(folder, exist_ok=True)
-    names = [args[1]] if len(args) > 1 and args[1] in HEROES else list(HEROES)
-    part = args[-1] if args[-1] in ("game", "menu", "test", "rough") else "all"
+    names = [args[1]] if len(args) > 1 and args[1] in HEROES else list(ACTS)
+    part = args[-1] if args[-1] in ("game", "menu", "test", "rough", "draft") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
+        if name not in ACTS:  # предмет: один кадр
+            shoot(name, "idle", "menu", 0, 1, folder, ink)
+            continue
         jobs = []
-        if part in ("game", "all"):
-            for view in ("front", "back"):
-                jobs += [("walk", view, i, WALK) for i in range(WALK)] + [("idle", view, i, IDLE) for i in range(IDLE)]
+        if part in ("game", "draft", "all"):
+            fight = [(action, view, i, count) for action, count in GAME for view in ("front", "back") for i in range(count)]
+            jobs += fight[share[0] :: share[1]]
         if part in ("menu", "all"):
             jobs += [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)][share[0] :: share[1]]
         if part == "rough":  # быстрый прогон сценки: только тушь, мелко
@@ -371,7 +387,7 @@ def main():
         if part == "test":
             jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "front", 1, WALK), ("walk", "front", 5, WALK), ("walk", "back", 1, WALK)]
         for action, view, frame, count in jobs:
-            shoot(name, action, view, frame, count, folder, ink, part == "rough")
+            shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft"))
 
 
 main()
