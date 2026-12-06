@@ -1,0 +1,377 @@
+"""Герои ECHO: разные люди, у каждого своя поза и свой бег. Фигура строится заново на каждый кадр (hero_kit.py).
+
+    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|test|rough]
+Здесь только основа рисунка: каждый кадр снимается трижды — плоские цвета с тушью (_ink), карта света (_lit:
+красный — освещённость, зелёный — край, синий — в какую сторону край) и карта течения (_flow: вдоль детали, поперёк и
+из чего она). Сам рисунок — комикс с фактурой тканей — кладёт tools/art/hero_print.py.
+"""
+
+import math
+import os
+import sys
+
+import mathutils
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+import bpy  # noqa: E402
+import kit  # noqa: E402
+import leo_act  # noqa: E402
+from hero_kit import CANVAS, COTTON, DENIM, HAIR, RIB, RUBBER, SATIN, SKIN  # noqa: E402
+from hero_kit import Figure, V, bent, flat, place, running_foot, show  # noqa: E402
+from set_kit import outline_material  # noqa: E402
+
+WALK = 8
+IDLE = 6
+VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
+    "front": (-0.80, 0.40, 300, 1.9, -0.22, 1.9),
+    "back": (0.75, 0.40, 300, 1.9, -0.22, 1.9),
+    "menu": (-1.12, 0.06, 800, 2.0, -0.16, 2.10),
+}
+
+
+# ---------------------------------------------------------------- Клерк
+
+
+def sneaker(f, foot, pitch, yaw, upper, sole, cap, lace, leg, size=1.0):
+    """Высокий кед: верх, белый носок, шнурки, резиновый борт с полоской и карамельная подошва с рубчиком.
+
+    foot — щиколотка, leg — куда уходит голень: голенище идёт за ней и не протыкает штанину.
+    """
+    k = size
+    a = place(foot, pitch=pitch, yaw=yaw)
+    f.tube([foot + leg * 0.045 * k, foot, a @ V((-0.010, 0, -0.03 * k))], (0.056 * k, 0.058 * k, 0.060 * k), upper)
+    f.tube([a @ V((-0.036 * k, 0, -0.040 * k)), a @ V((0.06 * k, 0, -0.040 * k)), a @ V((0.150 * k, 0, -0.046 * k))], (0.060 * k, 0.061 * k, 0.050 * k), upper, squash=0.82)
+    f.ball(a, (0.164 * k, 0, -0.056 * k), (0.053 * k, 0.058 * k, 0.042 * k), cap, line=0.010)
+    arc = [a @ V((0.152 * k, 0.0535 * k * math.sin(t), -0.050 * k + 0.0435 * k * math.cos(t))) for t in (-1.75, -1.2, -0.6, 0.0, 0.6, 1.2, 1.75)]
+    f.tube(arc, (0.0042 * k,) * 7, f.stroke(), line=0, sides=8)
+    base = a @ place((0.058 * k, 0, 0))
+    grip = flat("Gum", "#d9822f", RUBBER)
+    form = {"length": 0.162 * k, "width": 0.066 * k}
+    f.outsole(base, [(-0.108 * k, -0.006 * k), (-0.106 * k, 0.0), (-0.098 * k, 0.001 * k)], grip, **form)
+    f.outsole(base, [(-0.098 * k, 0.0), (-0.095 * k, 0.003 * k), (-0.079 * k, 0.003 * k), (-0.075 * k, 0.0)], sole, **form)
+    f.outsole(base, [(-0.090 * k, 0.0045 * k), (-0.0845 * k, 0.0045 * k)], upper, line=0, **form)
+    f.outsole(base, [(-0.0755 * k, 0.0010 * k), (-0.0725 * k, -0.002 * k)], f.stroke(), line=0, **form)
+    for x, half in ((-0.120, 0.034), (-0.085, 0.040), (0.030, 0.046), (0.068, 0.050)):  # рубчик виден, когда нога отталкивается
+        f.box(base, (x * k, 0, -0.1085 * k), (0.013 * k, half * 2 * k, 0.003 * k), flat("GumDark", "#9c4f1c", RUBBER), line=0, bevel=0)
+    f.tube([a @ V((0.050 * k, 0, 0.040 * k)), a @ V((0.064 * k, 0, 0.012 * k)), a @ V((0.096 * k, 0, -0.012 * k))], (0.026 * k, 0.028 * k, 0.024 * k), cap, squash=0.4, up=(1, 0, 0.6), line=0.008)
+    for i in range(3):
+        x, z = 0.066 + i * 0.021, 0.020 - i * 0.018
+        f.tube([a @ V((x * k, -0.034 * k, (z - 0.010) * k)), a @ V(((x + 0.012) * k, 0, z * k)), a @ V((x * k, 0.034 * k, (z - 0.010) * k))], (0.006 * k, 0.0075 * k, 0.006 * k), lace, line=0.004, sides=8)
+
+
+def clerk(f, run, phase, blink, act=None):
+    """Лео из проката: длинный, нескладный, рыжие вихры торчат во все стороны, форменная куртка велика.
+
+    В стойке крутит кассету на пальце, вес на одной ноге, другая рука в кармане. Бежит размашисто, куртку раздувает.
+    act — кадр сценки для экрана выбора (leo_act.py): поза, лицо, кассета и плёнка берутся оттуда.
+    """
+    skin, blush = flat("LeoSkin", "#ffcfa3", SKIN), flat("LeoBlush", "#ff9d7d")
+    hair, under = flat("LeoHair", "#ff7a1c", HAIR), flat("LeoUnder", "#c2440e", HAIR)
+    jacket, sleeve, rib = flat("LeoJacket", "#0fae9f", SATIN), flat("LeoSleeve", "#fff0cf", COTTON), flat("LeoRib", "#ff2e88", RIB)
+    shirt, pants, cloth = flat("LeoShirt", "#fff8ea", COTTON), flat("LeoPants", "#4a3d86", DENIM), flat("LeoHood", "#ffd23a", COTTON)
+    shoe, white, dark = flat("LeoShoe", "#ff4a5a", CANVAS), flat("White", "#ffffff", RUBBER), flat("Dark", "#1c1236", RUBBER)
+    s, c = math.sin(phase), math.cos(phase)
+    share = phase / (2 * math.pi)
+    thigh, shin = 0.335, 0.335
+    if run:
+        feet = []
+        for side, shift in ((1, 0.0), (-1, 0.5)):
+            x, z, pitch = running_foot(share + shift, 0.30, 0.24)
+            feet.append((side, V((x - 0.02, side * 0.055, 0.125 + z)), pitch, 0.0))
+        bounce = 0.035 * math.cos(2 * phase - 0.9)
+        H = place((0, 0, 0.735 + bounce), pitch=0.16, roll=0.05 * c, yaw=0.22 * c)
+        C = H @ place((0.02, 0, 0.30), pitch=0.16, roll=-0.06 * c, yaw=-0.42 * c)
+        D = C @ place((0.055, 0, 0.225), pitch=-0.20 + 0.03 * math.sin(2 * phase), yaw=0.20 * c)
+        wind = 1.0
+    else:
+        feet = [(-1, V((-0.035, -0.075, 0.125)), 0.0, -0.10), (1, V((0.175, 0.135, 0.125)), 0.0, 0.45)]
+        H = place((-0.015, -0.035, 0.772), pitch=-0.05, roll=0.11, yaw=0.08)
+        C = H @ place((-0.012, 0.006, 0.30 + 0.004 * s), pitch=0.02 + 0.015 * s, roll=-0.17 + 0.012 * s, yaw=-0.12)
+        D = C @ place((0.05, 0.0, 0.232), pitch=0.10 + 0.02 * c, roll=0.14 + 0.03 * s, yaw=-0.06)
+        wind = 0.0
+    shrug = 0.0
+    if act:
+        H, C, D, feet, shrug = act["H"], act["C"], act["D"], act["feet"], act["shrug"]
+
+    # Ноги: широкие штаны гармошкой ложатся на кеды.
+    for side, foot, pitch, yaw in feet:
+        hip = H @ V((0.0, side * 0.072, -0.01))
+        knee, ankle = bent(hip, foot, thigh, shin, H.to_3x3() @ V((1, side * 0.22, 0.05)))
+        sneaker(f, ankle, pitch, yaw, shoe, white, white, white, (knee - ankle).normalized(), 1.12)
+        low = ankle.lerp(knee, 0.10)
+        f.tube([hip, hip.lerp(knee, 0.55), knee, knee.lerp(low, 0.55), low], (0.092, 0.083, 0.072, 0.084, 0.098), pants)
+        f.tube([ankle.lerp(knee, 0.30), ankle.lerp(knee, 0.20)], (0.092, 0.100), pants, line=0.010)
+        front = (knee - (hip + ankle) / 2)
+        front = front.normalized() if front.length > 0.01 else V((1, 0, 0))
+        out = V((0, side, 0))
+        f.crease([knee + front * 0.070 + out * 0.03, knee + front * 0.078 - V((0, 0, 0.012)), knee + front * 0.068 - out * 0.035], 0.006)
+        f.crease([knee - front * 0.066 + out * 0.03 + V((0, 0, 0.02)), knee - front * 0.076, knee - front * 0.060 - out * 0.03], 0.006)
+        if side > 0:  # заплатка на колене
+            along = (hip - knee).normalized()
+            flat_side = (front - along * front.dot(along)).normalized()
+            turn = mathutils.Matrix((flat_side, along.cross(flat_side), along)).transposed().to_4x4()
+            spot = mathutils.Matrix.Translation(knee + along * 0.070 + flat_side * 0.074) @ turn @ mathutils.Matrix.Rotation(0.12, 4, "Y")
+            f.box(spot, (0, 0, 0), (0.030, 0.084, 0.088), cloth, line=0.007, bevel=0.010)
+            for y in (-0.018, 0.018):  # стежки крестиком
+                f.crease([spot @ V((0.016, y, -0.018)), spot @ V((0.0165, 0, 0)), spot @ V((0.016, -y, 0.018))], 0.004)
+        pocket = hip.lerp(knee, 0.62) + out * 0.073
+        f.box(place(pocket), (0, 0, 0), (0.095, 0.028, 0.115), pants, turn=(0, math.atan2(knee.x - hip.x, hip.z - knee.z) * -1, 0), line=0.009, bevel=0.01)
+
+    # Футболка видна в распахнутой куртке, куртка держится на резинке у пояса.
+    f.loft([(H, 0, 0, -0.045, 0.108, 0.128), (H, 0, 0, 0.03, 0.104, 0.124)], pants)
+    f.loft([
+        (H, 0.0, 0, 0.005, 0.110, 0.132), (H, 0.0, 0, 0.10, 0.108, 0.130), (C, 0.0, 0, -0.06, 0.112, 0.140), (C, 0.0, 0, 0.06, 0.105, 0.145),
+        (C, 0.0, 0, 0.145, 0.060, 0.080),
+    ], shirt)
+    puff = 0.016 * wind
+    for side in (1, -1):  # две полы
+        f.loft([
+            (H, -0.012 - puff, side * 0.078, 0.022, 0.118, 0.092, 2.4), (H, -0.016 - puff * 2, side * 0.086, 0.085, 0.132 + puff, 0.104, 2.4),
+            (C, -0.012 - puff, side * 0.086, -0.05, 0.130, 0.104, 2.4), (C, -0.006, side * 0.082, 0.07, 0.112, 0.100, 2.3), (C, -0.004, side * 0.062, 0.135, 0.070, 0.070),
+        ], jacket)
+        f.loft([(H, -0.010 - puff, side * 0.078, z, 0.121, 0.094, 2.4) for z in (-0.018, 0.028)], rib)
+        f.loft([(H, -0.010 - puff, side * 0.078, z, 0.124, 0.097, 2.4) for z in (0.0, 0.010)], white, line=0)
+        f.crease([C @ V((0.108, side * 0.12, 0.01)), C @ V((0.113, side * 0.075, -0.035)), H @ V((0.106, side * 0.085, 0.10))], 0.006)
+    # Ворот капюшона и буква клуба на груди.
+    f.tube([C @ V((0.075, 0.066, 0.100)), C @ V((0.0, 0.108, 0.150)), C @ V((-0.105, 0.0, 0.135)), C @ V((0.0, -0.108, 0.150)), C @ V((0.075, -0.066, 0.100))], (0.024, 0.042, 0.064, 0.042, 0.024), cloth, squash=0.85)
+    for side in (1, -1):
+        f.tube([C @ V((0.098, side * 0.050, 0.095)), C @ V((0.120, side * 0.046, 0.03)), C @ V((0.122, side * 0.050, -0.035 + 0.02 * s * wind))], (0.0055, 0.0055, 0.009), white, line=0.0035, sides=8)
+    badge = C @ place((0.108, 0.112, 0.035), yaw=0.42, pitch=-0.08)
+    for wide, colour in ((0.0, white), (-0.012, rib)):  # буква «Э»: белая подложка и розовый верх
+        deep = 0.012 if wide == 0.0 else 0.022
+        for at, size in (((0, -0.022, 0), (deep, 0.026, 0.086)), ((0, 0.004, 0.032), (deep, 0.056, 0.026)), ((0, 0.004, 0.0), (deep, 0.046, 0.025)), ((0, 0.004, -0.032), (deep, 0.056, 0.026))):
+            f.box(badge, at, (size[0], size[1] + wide, size[2] + wide), colour, line=0, bevel=0.0)
+
+    shell, plastic = flat("LeoTape", "#ffd23a", RUBBER), flat("LeoPlastic", "#ff2e88", RUBBER)
+    # Руки.
+    for side in (1, -1):
+        shoulder = C @ V((-0.005, side * 0.150, 0.095 + shrug))
+        doing = act["hands"][side] if act else None
+        if act:
+            (elbow, wrist), facing, back = doing["arm"], doing["facing"], doing["back"]
+        elif run:
+            swing = -math.cos(phase) * side * 1.0
+            fold = 1.45 + 0.25 * swing
+            T = C.to_3x3()
+            elbow = shoulder + T @ V((math.sin(swing - 0.25) * 0.215, side * 0.085, -math.cos(swing - 0.25) * 0.205))
+            ahead = T @ V((math.sin(swing - 0.25 + fold), -side * 0.22, -math.cos(swing - 0.25 + fold)))
+            wrist = elbow + ahead.normalized() * 0.20
+            facing, back = ahead, T @ V((0.1, side, 0.3))
+        elif side > 0:
+            elbow, wrist = bent(shoulder, C @ V((0.235, 0.215, 0.135 + 0.008 * s)), 0.225, 0.205, C.to_3x3() @ V((0.1, 0.55, -1)))
+            facing, back = V((0.12, 0.05, 1.0)), V((0.75, 0.75, 0))
+        else:
+            elbow, wrist = bent(shoulder, H @ V((0.060, -0.150, -0.005)), 0.225, 0.205, C.to_3x3() @ V((-0.9, -0.9, 0.1)))
+            facing, back = V((0.35, 0.1, -1.0)), V((0, -1, 0))
+        way = (wrist - elbow).normalized()
+        f.tube([shoulder, shoulder.lerp(elbow, 0.5), elbow, elbow.lerp(wrist, 0.6), wrist - way * 0.02], (0.064, 0.058, 0.052, 0.063, 0.054), sleeve)
+        f.tube([wrist - way * 0.030, wrist + way * 0.008], (0.050, 0.047), rib, line=0.011)
+        inner = (elbow - (shoulder + wrist) / 2)
+        inner = inner.normalized() if inner.length > 0.005 else V((-1, 0, 0))
+        for lift, wide in ((0.0, 0.020), (0.030, 0.014)):  # гармошка на сгибе локтя
+            spot = elbow.lerp(wrist, lift * 6)
+            f.crease([spot - inner * 0.048 + V((0, wide, 0.010)), spot - inner * 0.058, spot - inner * 0.044 - V((0, wide, 0.012))], 0.007)
+        f.crease([shoulder.lerp(elbow, 0.22) + V((0.055, 0, 0.0)), shoulder.lerp(elbow, 0.40) + V((0.050, side * 0.02, 0.0)), shoulder.lerp(elbow, 0.52) + V((0.030, side * 0.03, 0))], 0.006)
+        if doing["hidden"] if act else not run and side < 0:
+            f.tube([wrist, wrist + V((0.01, 0.005, -0.045))], (0.040, 0.034), skin, line=0.011)  # кисть ушла в карман
+            f.crease([H @ V((0.092, -0.105, 0.012)), H @ V((0.075, -0.142, -0.012)), H @ V((0.030, -0.152, -0.028))], 0.008)
+        elif act:
+            f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=side > 0, thumb=doing["thumb"], fingers=doing["fingers"], spread=0.22)
+        elif not run:
+            hand = f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=True, thumb=0.9, fingers=((0.0, 0.05), (1.5, 1.5), (1.6, 1.5), (1.6, 1.5)))
+            tip = hand @ V((0.168, 0.040, 0.0))
+            spin = place(tip + V((0, 0, 0.055 + 0.006 * math.sin(phase * 2))), yaw=phase, roll=0.16)
+            tape(f, spin, shell, dark, white, plastic)
+        else:
+            f.hand(wrist + way * 0.010, facing, back, skin, curl=(1.15, 1.25), size=1.05, left=side > 0, thumb=0.25)
+
+    if act:
+        tape(f, act["tape"], shell, dark, white, plastic)
+        if act["ribbon"]:
+            f.tube(act["ribbon"], (0.0205, 0.0205), flat("LeoRibbon", "#a8431f", SATIN), line=0.006, squash=0.16, up=(0.9, -0.44, 0.2), sides=12, per=3, twist=0.9)
+        for i, (y, z, long) in enumerate(((0.24, 0.27, 0.09), (0.36, 0.17, 0.08), (0.10, 0.34, 0.08))) if act["alarm"] else ():
+            way = V((0.0, y, z)).normalized()
+            f.tube([D @ (V((0.05, y, z)) + way * 0.09), D @ (V((0.05, y, z)) + way * (0.09 + long))], (0.013, 0.007), shell, line=0.009, sides=10)
+    leo_head(f, D, run, phase, blink, skin, blush, hair, under, plastic, white, dark, act)
+
+
+def tape(f, frame, shell, dark, white, accent):
+    """Кассета: корпус, наклейка, окошко с двумя катушками."""
+    f.box(frame, (0, 0, 0), (0.036, 0.205, 0.130), shell, line=0.013, bevel=0.012)
+    for side in (1, -1):
+        f.box(frame, (side * 0.019, 0, 0.018), (0.006, 0.170, 0.070), white, line=0, bevel=0)
+        f.box(frame, (side * 0.0215, 0, 0.040), (0.006, 0.170, 0.016), accent, line=0, bevel=0)
+        f.box(frame, (side * 0.0225, 0, 0.006), (0.006, 0.104, 0.030), dark, line=0, bevel=0)
+        for y in (-0.034, 0.034):
+            f.disc(frame, (side * 0.0245, y, 0.006), 0.0125, 0.006, white, line=0, sides=14)
+
+
+def leo_mouth(f, D, kind, white):
+    """Рот по настроению; smirk — всегдашняя кривая ухмылка."""
+    ink = f.stroke()
+    if kind == "oh":
+        f.ball(D, (0.124, 0.004, -0.106), (0.016, 0.022, 0.027), ink, line=0, detail=20)
+        f.ball(D, (0.134, 0.004, -0.119), (0.008, 0.013, 0.010), flat("Tongue", "#ff5a6e"), line=0, detail=14)
+    elif kind in ("yikes", "grin"):
+        up = 0.016 if kind == "grin" else -0.008  # уголки вверх или вниз
+        rim = [D @ V((0.118 - abs(y) * 0.45, y, -0.108 + up * (abs(y) / 0.05) ** 2)) for y in (-0.050, -0.025, 0.0, 0.025, 0.050)]
+        f.tube(rim, (0.009, 0.0165, 0.0175, 0.0165, 0.009), white, line=0.0065, sides=14)
+        ahead = D.to_3x3() @ V((0.0185, 0, 0))
+        f.tube([q + ahead for q in rim], (0.0015, 0.0022, 0.0022, 0.0022, 0.0015), ink, line=0, sides=6)
+    elif kind == "flat":  # неуверенная волна
+        f.tube([D @ V((x, y, z)) for x, y, z in ((0.126, -0.032, -0.108), (0.136, -0.012, -0.100), (0.138, 0.008, -0.108), (0.128, 0.032, -0.100))], (0.003, 0.0050, 0.0050, 0.003), ink, line=0, sides=8)
+    else:
+        f.tube([D @ V((0.128, -0.030, -0.106)), D @ V((0.139, 0.006, -0.112)), D @ V((0.123, 0.046, -0.092))], (0.0025, 0.0055, 0.0030), ink, line=0, sides=8)
+        if kind == "tongue":  # старается: кончик языка в углу рта
+            f.ball(D, (0.128, 0.034, -0.103), (0.012, 0.013, 0.013), flat("Tongue", "#ff5a6e"), line=0.005, detail=14)
+
+
+def leo_head(f, D, run, phase, blink, skin, blush, hair, under, rib, white, dark, act=None):
+    s = math.sin(phase)
+    mouth, lid_left, lid_right, brow_left, brow_right, worry, gaze, big = act["face"] if act else ("smirk", 0.16, 0.24, 0.018, 0.0, 0.0, (0.12, 0.05), 1.0)
+    f.tube([D @ V((-0.03, 0, -0.20)), D @ V((0.0, 0, -0.08))], (0.047, 0.050), skin)
+    # Голова: узкий подбородок, широкие скулы.
+    f.loft([
+        (D, 0.052, 0, -0.158, 0.034, 0.030), (D, 0.044, 0, -0.142, 0.068, 0.058), (D, 0.030, 0, -0.095, 0.112, 0.100), (D, 0.016, 0, -0.030, 0.140, 0.134),
+        (D, 0.006, 0, 0.045, 0.150, 0.148), (D, -0.004, 0, 0.115, 0.138, 0.140), (D, -0.010, 0, 0.168, 0.092, 0.095), (D, -0.012, 0, 0.190, 0.040, 0.042),
+    ], skin, sides=56)
+    for side in (1, -1):
+        f.ball(D, (-0.012, side * 0.150, -0.022), (0.030, 0.020, 0.043), skin, line=0.011, turn=(0, 0, side * 0.3))
+        f.ball(D, (0.122, side * 0.088, -0.062), (0.010, 0.030, 0.016), blush, line=0, turn=(0, 0, side * 0.62))
+        for k in range(3):  # веснушки
+            f.ball(D, (0.146 - k * 0.008, side * (0.046 + k * 0.017), -0.050 + (k % 2) * 0.012), (0.004, 0.005, 0.005), flat("LeoFreckle", "#e07a48"), line=0, detail=8)
+        lid = lid_left if side > 0 else lid_right
+        f.eye(D, (0.128, side * 0.066, 0.004), side * 0.42, 0.037 * big, 0.050 * big, look=(-0.15 * side + gaze[0], gaze[1]), lid=min(lid, 0.6), blink=blink or lid > 0.9, lid_color=skin)
+        lift = brow_left if side > 0 else brow_right
+        inner, outer = 0.022 * max(worry, 0) - 0.012 * max(-worry, 0), -0.020 * max(worry, 0)  # домиком — внутренние концы вверх
+        f.tube([D @ V((0.150, side * 0.030, 0.066 + lift + inner)), D @ V((0.146, side * 0.066, 0.088 + lift)), D @ V((0.112, side * 0.108, 0.074 + lift * 0.6 + outer))], (0.010, 0.014, 0.004), flat("LeoBrow", "#a8380c"), line=0, squash=0.6)
+    f.ball(D, (0.148, 0, -0.040), (0.034, 0.020, 0.022), skin, line=0, turn=(0, 0.35, 0))  # нос: только нижний штрих
+    f.tube([D @ V((0.160, -0.018, -0.052)), D @ V((0.181, 0.0, -0.058)), D @ V((0.162, 0.018, -0.052))], (0.0025, 0.0055, 0.0025), flat("LeoNose", "#d9744a"), line=0, sides=8)
+    leo_mouth(f, D, mouth, white)
+    if act and act["sweat"] is not None:  # капля пота ползёт по виску
+        z = 0.075 - 0.075 * act["sweat"]
+        f.tube([D @ V((0.075, -0.150, z + 0.045)), D @ V((0.080, -0.158, z + 0.012)), D @ V((0.082, -0.160, z))], (0.002, 0.012, 0.016), flat("Sweat", "#9ff2ff", RUBBER), line=0.007, sides=14)
+
+    # Выбритые виски и вихры: каждый — отдельная прядь с острым концом.
+    f.loft([
+        (D, -0.034, 0, -0.050, 0.118, 0.142), (D, -0.030, 0, 0.030, 0.132, 0.157), (D, -0.020, 0, 0.110, 0.138, 0.151), (D, -0.016, 0, 0.170, 0.098, 0.104),
+        (D, -0.014, 0, 0.196, 0.040, 0.042),
+    ], under)
+    drag = -0.10 if run else 0.0
+    flick = 0.022 * math.sin(phase * 2 + 0.6) if run else 0.007 * s
+    flick += act["hair"] * 1.6 if act else 0.0
+    locks = [  # корень x, y, z; куда растёт; длина; толщина; завиток
+        # чёлка ложится набок, а не торчит вперёд
+        (0.098, -0.070, 0.120, (0.16, 0.95, 0.34), 0.200, 0.044, (0.0, 0.5, -0.75)), (0.100, -0.030, 0.135, (0.14, 0.90, 0.52), 0.175, 0.044, (0.1, 0.6, -0.5)),
+        (0.090, -0.050, 0.140, (0.22, -0.75, 0.75), 0.165, 0.046, (0.1, -0.7, -0.2)), (0.080, 0.030, 0.150, (0.30, 0.45, 1.00), 0.185, 0.050, (0.1, 0.7, 0.0)),
+        (0.070, -0.090, 0.095, (0.25, -0.95, 0.20), 0.120, 0.040, (0.0, -0.4, -0.8)), (0.040, 0.085, 0.130, (0.25, 0.85, 0.80), 0.170, 0.050, (0.3, 0.3, -0.4)),
+        (0.020, 0.030, 0.165, (0.35, 0.35, 1.00), 0.205, 0.058, (0.45, 0.2, -0.2)), (0.010, -0.045, 0.165, (0.20, -0.50, 1.00), 0.195, 0.056, (0.4, -0.4, -0.2)),
+        (-0.045, 0.070, 0.140, (-0.35, 0.80, 0.85), 0.165, 0.050, (-0.2, 0.5, -0.3)), (-0.045, -0.080, 0.135, (-0.30, -0.90, 0.75), 0.165, 0.050, (-0.2, -0.5, -0.3)),
+        (-0.070, 0.0, 0.160, (-0.65, 0.05, 1.00), 0.200, 0.058, (-0.6, 0.1, -0.1)), (-0.110, 0.050, 0.100, (-1.00, 0.45, 0.45), 0.150, 0.048, (-0.3, 0.2, -0.6)),
+        (-0.110, -0.050, 0.095, (-1.00, -0.45, 0.40), 0.150, 0.048, (-0.3, -0.2, -0.6)), (-0.125, 0.0, 0.040, (-1.00, 0.0, 0.05), 0.125, 0.046, (0.0, 0.0, -0.9)),
+        (0.055, 0.0, 0.160, (0.65, 0.10, 1.00), 0.190, 0.055, (0.55, 0.15, -0.35)),
+    ]
+    for x, y, z, way, long, thick, twist in locks:
+        way = V(way).normalized() + V((drag * 2.4, 0, flick))
+        way.normalize()
+        root = V((x, y, z)) - way * 0.03
+        mid = root + way * long * 0.55
+        tip = mid + (way * 0.55 + V(twist) * 0.45 + V((drag * 3, 0, flick * 2))).normalized() * long * 0.60
+        f.tube([D @ root, D @ mid, D @ tip], (thick, thick * 0.92, 0.002), hair, squash=0.62, up=D.to_3x3() @ V((-way.z, 0.3, way.x)), sides=16)
+
+    # Наушники: дуга поверх вихров, чашки с кольцом.
+    arc = [D @ V((-0.012, math.cos(a) * 0.176, 0.012 + math.sin(a) * 0.232)) for a in [math.pi * i / 10 for i in range(11)]]
+    f.tube(arc, (0.012, 0.015, 0.015, 0.012), dark, line=0.010, per=2)
+    for side in (1, -1):
+        cup = D @ place((-0.010, side * 0.176, -0.020), yaw=side * math.pi / 2)
+        f.disc(cup, (0, 0, 0), 0.062, 0.044, dark, sides=36)
+        f.disc(cup, (0.026, 0, 0), 0.054, 0.026, rib, sides=36)
+        f.disc(cup, (0.041, 0, 0), 0.030, 0.008, white, line=0.006, sides=28)
+        f.disc(cup, (0.047, 0, 0), 0.013, 0.006, rib, line=0, sides=20)
+
+
+HEROES = {"clerk": clerk}
+
+
+# ---------------------------------------------------------------- съёмка
+
+
+ACTS = {"clerk": leo_act}
+
+
+def shoot(name, action, view, frame, count, folder, ink, rough=False):
+    scene = kit.new_scene("Hero")
+    for obj in list(bpy.data.objects):
+        if obj.users == 0:
+            bpy.data.objects.remove(obj)
+    figure = Figure(scene, ink)
+    phase = 2 * math.pi * frame / count
+    if action == "show":
+        act = ACTS[name].pose(float(frame))
+        act["ribbon"] = ACTS[name].ribbon(frame)
+        HEROES[name](figure, False, 0.0, False, act)
+    else:
+        HEROES[name](figure, action == "walk", phase, action != "walk" and frame == count - 2)
+    turn, height, density, wide, low, high = VIEWS[view]
+    density = 220 if rough else density
+    figure.root.rotation_euler = (0, 0, turn)
+    heading = V((0, -1, height)).normalized()
+    turned = (-heading).to_track_quat("-Z", "Y")
+    right, up = turned @ V((1, 0, 0)), turned @ V((0, 1, 0))
+    data = bpy.data.cameras.new("Cam")
+    data.type = "ORTHO"
+    data.sensor_fit = "HORIZONTAL"
+    data.ortho_scale = wide
+    cam = bpy.data.objects.new("Cam", data)
+    scene.collection.objects.link(cam)
+    cam.location = up * ((low + high) / 2) + heading * 20 + right * 0
+    cam.rotation_euler = turned.to_euler()
+    scene.camera = cam
+    render = scene.render
+    render.engine = "CYCLES"
+    scene.cycles.samples = 12
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 0
+    scene.cycles.transparent_max_bounces = 16
+    scene.view_settings.view_transform = "Standard"
+    render.film_transparent = True
+    render.use_persistent_data = False
+    render.resolution_x = round(wide * density)
+    render.resolution_y = round((high - low) * density)
+    render.image_settings.file_format = "PNG"
+    render.image_settings.color_mode = "RGBA"
+    for which, ending, samples in (("Paint", "ink", 8), ("Light", "lit", 4), ("Flow", "flow", 1))[: 1 if rough else 3]:
+        show(which)
+        scene.cycles.samples = 3 if rough else samples
+        scene.cycles.filter_width = 1.2 if which != "Flow" else 0.01  # карту течения нельзя смазывать на границах
+        render.image_settings.color_depth = "16" if which == "Flow" else "8"
+        scene.view_settings.view_transform = "Standard" if which == "Paint" else "Raw"
+        render.filepath = os.path.join(folder, "%s_%s_%s_%02d_%s.png" % (name, action, view, frame, ending))
+        bpy.ops.render.render(write_still=True, scene=scene.name)
+
+
+def main():
+    args = sys.argv[sys.argv.index("--") + 1 :]
+    folder = os.path.abspath(args[0])
+    os.makedirs(folder, exist_ok=True)
+    names = [args[1]] if len(args) > 1 and args[1] in HEROES else list(HEROES)
+    part = args[-1] if args[-1] in ("game", "menu", "test", "rough") else "all"
+    share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
+    ink = outline_material()
+    for name in names:
+        jobs = []
+        if part in ("game", "all"):
+            for view in ("front", "back"):
+                jobs += [("walk", view, i, WALK) for i in range(WALK)] + [("idle", view, i, IDLE) for i in range(IDLE)]
+        if part in ("menu", "all"):
+            jobs += [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)][share[0] :: share[1]]
+        if part == "rough":  # быстрый прогон сценки: только тушь, мелко
+            jobs = [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)]
+        if part == "test":
+            jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "front", 1, WALK), ("walk", "front", 5, WALK), ("walk", "back", 1, WALK)]
+        for action, view, frame, count in jobs:
+            shoot(name, action, view, frame, count, folder, ink, part == "rough")
+
+
+main()
