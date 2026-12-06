@@ -60,6 +60,7 @@
 | `fx/fx_kit.gd`, `weapons/pulse_fx.gd`, `fx/glitch_burst.gd`, `weapons/beam.gd`, `weapons/swing_fx.gd`, `weapons/flash_fx.gd` | эффекты боя: сложение цветов, мягкие пятна света, разлёт искр |
 | `menu3d/booth_3d.gd`, `menu3d/room_3d.gd`, `menu3d/diorama_view.gd` | 3D-сцены меню: стартовая проекционная с бобинами и комната героя на выборе (рабочее место в кинотеатре, стартовое оружие под прожектором); неподвижная часть — готовая картинка с картой глубины, живые предметы — настоящее 3D поверх неё, 30 кадров в секунду |
 | `menu3d/baked_view.gdshader`, `menu3d/eraser.gdshader`, `assets/menu/baked/`, `tools/menu_bake/` | картинка комнаты, которая покачивается по карте глубины; «ластик» для предметов перед живыми; снятые комнаты и сама съёмка |
+| `menu3d/surfaces.gd`, `surface.gdshaderinc`, `surface_baked.gdshader`, `surface_live.gdshader` | рисованные поверхности комнат: доски, штукатурка, кирпич, металл, ткань. Поверхность угадывается по началу имени материала из Blender; кладёт их съёмка, живым предметам — облегчённые |
 | `menu3d/diorama.gd`, `menu3d/menu_screen.gdshader` | кирпичики и материалы 3D-сцен, шейдер экранов с помехами (мониторы, табло, киноэкран) |
 | `tools/blender/*.py`, `assets/menu/*.glb` | сборка моделей меню в Blender: `kit.py` — общие инструменты, `menu_booth.py`, `menu_rooms.py`; рядом готовые glb: в APK они не попадают, игра берёт снятые комнаты |
 | `tools/art/crowd_atlas.tscn` | собирает общий лист толпы из `assets/enemy_*.png` |
