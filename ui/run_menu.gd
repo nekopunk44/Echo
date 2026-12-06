@@ -438,12 +438,10 @@ func _select_hero(hero: String, animate: bool = true) -> void:
 		# Выбранная карточка приподнята над лентой.
 		hero_cards[i].position.y = -8.0 if chosen else 0.0
 	room.show_room(hero, animate)
-	hero_stage.show_hero(Art.hero_texture(hero), animate)
+	hero_stage.show_hero(hero, animate)
 	var info: Dictionary = Upgrades.HERO_INFO[hero]
 	room_label.text = RoomScript.title_of(hero)
 	hero_name_label.text = info["name"]
-	# Длинное имя («Продавец попкорна») не должно вылезать за табличку.
-	hero_name_label.add_theme_font_size_override("font_size", 40 if info["name"].length() <= 12 else 34)
 	trait_label.text = info["trait"]
 	weapon_label.text = Upgrades.CATALOG[info["start_weapon"]]["name"]
 

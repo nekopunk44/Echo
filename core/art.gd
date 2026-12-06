@@ -28,8 +28,11 @@ static func frame(parent: Node, anchor: float = 0.5) -> Control:
 	return f
 
 
-## Спрайт героя в полный рост; если его нет — общий спрайт игрока.
+## Герой в полный рост: новый рисунок из assets/heroes, пока его нет — прежний спрайт.
 static func hero_texture(hero: String) -> Texture2D:
+	var drawn := "res://assets/heroes/%s.png" % hero
+	if ResourceLoader.exists(drawn):
+		return load(drawn)
 	var path := "res://assets/hero_%s.png" % hero
 	return load(path if ResourceLoader.exists(path) else "res://assets/player.png")
 
