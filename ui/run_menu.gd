@@ -16,6 +16,9 @@ const BoothScript := preload("res://menu3d/booth_3d.gd")
 const RoomScript := preload("res://menu3d/room_3d.gd")
 const HeroStageScript := preload("res://ui/menu_hero.gd")
 const ScanlinesScript := preload("res://ui/scanlines.gd")
+const BadgeScript := preload("res://ui/staff_badge.gd")
+const RentalButtonScript := preload("res://ui/rental_button.gd")
+const PRICE := preload("res://assets/menu/props/price.webp")
 
 const THUMB_SIZE := Vector2(96, 104)
 const THUMB_GAP := 12.0
@@ -71,9 +74,25 @@ class BottomShade:
 		draw_rect(Rect2(0, 916, 720, 364), Color(NIGHT, 0.92))
 
 
+## Кадры героев лежат на киноплёнке во всю ширину экрана.
+class FilmStrip:
+	extends Control
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		draw_rect(Rect2(0, 0, 720, 138), Color("0a0418"))
+		for y: float in [0.0, 135.0]:
+			draw_rect(Rect2(0, y, 720, 3), Color("6b4fa8"))
+		for i in 26:
+			for y: float in [7.0, 121.0]:
+				draw_rect(Rect2(6 + i * 28, y, 15, 10), Color("3a2560"))
+
+
 var cassettes  # cassettes.gd, задаёт main до add_child: меню строится в _ready
 var shelf
-var shelf_button: Button
+var shelf_button: RentalButtonScript
 var shelf_name: Label  # «КАССЕТЫ» на кнопке полки, цветом выбранной кассеты
 var root: Control
 var title_page: Control
@@ -84,9 +103,7 @@ var detail_plate: Panel  # тёмная плашка под итогами на 
 var start_button: Button
 var room: Control
 var hero_stage: Control
-var room_label: Label
-var hero_name_label: Label
-var trait_label: Label
+var badge: BadgeScript  # имя, должность и черта героя
 var weapon_label: Label
 var hero_cards: Array = []
 var counter_label: Label
@@ -100,7 +117,6 @@ var selected_hero := "clerk"
 var victory_visible := false
 var _card_styles: Array = []  # [обычная, выбранная]
 var _glow_styles: Array = []  # стили главных кнопок: их свечение «дышит»
-var _shelf_stripe: ColorRect
 var _shift_started := false  # после первой смены меню открывается сразу на выборе героя
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -168,15 +184,16 @@ func _refresh_shelf_button() -> void:
 	if shelf_button == null:
 		return
 	var tape_name := "СЛУЧАЙНАЯ"
-	var tape_color: Color = Art.CYAN
+	var tape_color: Color = Art.YELLOW
+	var tape_cover := "random"
 	if cassettes != null and cassettes.selected != cassettes.RANDOM:
 		var chosen_idx: int = cassettes.selected
 		if chosen_idx >= 0 and chosen_idx < cassettes.COVERS.size():
 			var cover: Dictionary = cassettes.COVERS[chosen_idx]
 			tape_name = str(cover["name"])
 			tape_color = cover["color"]
-	shelf_name.add_theme_color_override("font_color", tape_color)
-	_shelf_stripe.color = tape_color
+			tape_cover = cover["cover"]
+	shelf_button.show_tape(tape_cover, tape_color)
 	shelf_button.tooltip_text = "Полка кассет: %s" % tape_name
 
 
@@ -340,48 +357,32 @@ func _back_to_title() -> void:
 	create_tween().tween_property(title_page, "modulate:a", 1.0, PAGE_FADE)
 
 
-## Табличка с именем: тёмная полупрозрачная плашка держит текст читаемым на любой комнате.
+## О герое рассказывает его бейдж, об оружии — ценник у прилавка.
 func _build_hero_info() -> void:
-	var plate := Panel.new()
-	plate.position = Vector2(24, 130)
-	plate.size = Vector2(424, 152)
-	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plate.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.78), Color(PANEL_BORDER, 0.8), 2))
-	select_page.add_child(plate)
-	room_label = _info_label(Vector2(22, 12), 18, LILAC)
-	plate.add_child(room_label)
-	hero_name_label = _info_label(Vector2(22, 36), 40, Art.WHITE)
-	hero_name_label.add_theme_font_override("font", Art.BOLD_FONT)
-	plate.add_child(hero_name_label)
-	trait_label = _info_label(Vector2(22, 90), 20, Color(Art.WHITE, 0.8))
-	trait_label.size = Vector2(384, 54)
-	trait_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	plate.add_child(trait_label)
-
-	var tag := Panel.new()
-	tag.position = Vector2(402, 792)
-	tag.size = Vector2(294, 76)
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tag.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.82), Color(Art.YELLOW, 0.7), 2))
-	select_bottom.add_child(tag)
-	var caption := _label("СТАРТОВОЕ ОРУЖИЕ", Vector2(0, 6), Vector2(294, 28), 18, LILAC)
-	tag.add_child(caption)
-	weapon_label = _label("", Vector2(0, 34), Vector2(294, 34), 24, Art.YELLOW)
+	badge = BadgeScript.new()
+	badge.position = Vector2(22, 134)
+	select_page.add_child(badge)
+	var price := TextureRect.new()
+	price.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	price.texture = PRICE
+	price.position = Vector2(384, 778)
+	price.size = Vector2(320, 95)
+	price.rotation = -0.025
+	price.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	select_bottom.add_child(price)
+	price.add_child(_label("стартовое оружие", Vector2(46, 11), Vector2(258, 26), 19, Color("7a4a10")))
+	weapon_label = _label("", Vector2(46, 40), Vector2(258, 42), 25, Color("120a26"))
 	weapon_label.add_theme_font_override("font", Art.BOLD_FONT)
-	tag.add_child(weapon_label)
-
-
-func _info_label(pos: Vector2, font_size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.position = pos
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return label
+	price.add_child(weapon_label)
 
 
 func _build_strip() -> void:
-	_card_styles = [_style(PANEL, PANEL_BORDER, 2), _style(Color("3d1d75"), Art.YELLOW, 4)]
+	_card_styles = [_style(Color("2a1550"), Color("0a0418"), 2), _style(Color("5a2aa0"), Art.YELLOW, 5)]
+	for style: StyleBoxFlat in _card_styles:
+		style.set_corner_radius_all(6)
+	var film := FilmStrip.new()
+	film.position = Vector2(0, STRIP_TOP - 17.0)
+	select_bottom.add_child(film)
 	var strip := Control.new()
 	var width := Upgrades.HEROES.size() * THUMB_SIZE.x + (Upgrades.HEROES.size() - 1) * THUMB_GAP
 	strip.position = Vector2((720.0 - width) / 2.0, STRIP_TOP)
@@ -393,19 +394,13 @@ func _build_strip() -> void:
 		hero_cards.append(card)
 
 
-## Кнопка полки: тёмная плашка с цветной полосой выбранной кассеты, как корешок на полке проката.
+## Кнопка полки: коробка выбранной кассеты с ярлыком.
 func _build_shelf_button() -> void:
-	shelf_button = _button("", Vector2(446, 26), Vector2(250, 88), PANEL_BORDER)
+	shelf_button = RentalButtonScript.new()
+	shelf_button.position = Vector2(548, 16)
 	shelf_button.pressed.connect(open_shelf)
-	_shelf_stripe = ColorRect.new()
-	_shelf_stripe.position = Vector2(16, 18)
-	_shelf_stripe.size = Vector2(8, 52)
-	_shelf_stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shelf_button.add_child(_shelf_stripe)
-	shelf_name = _info_label(Vector2(36, 26), 26, Art.CYAN)
-	shelf_name.text = "КАССЕТЫ"
-	shelf_name.add_theme_font_override("font", Art.BOLD_FONT)
-	shelf_button.add_child(shelf_name)
+	shelf_button.pressed.connect(Sound.play.bind("click"))
+	shelf_name = shelf_button.tag
 	select_page.add_child(shelf_button)
 
 
@@ -440,9 +435,7 @@ func _select_hero(hero: String, animate: bool = true) -> void:
 	room.show_room(hero, animate)
 	hero_stage.show_hero(hero, animate)
 	var info: Dictionary = Upgrades.HERO_INFO[hero]
-	room_label.text = RoomScript.title_of(hero)
-	hero_name_label.text = info["name"]
-	trait_label.text = info["trait"]
+	badge.show_hero(hero, info, RoomScript.title_of(hero), animate)
 	weapon_label.text = Upgrades.CATALOG[info["start_weapon"]]["name"]
 
 
