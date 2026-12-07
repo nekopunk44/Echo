@@ -1,0 +1,155 @@
+"""Предметы меню вместо рамок: кассеты к афишам, бейдж сотрудника, ценник, маленькие коробки для кнопки видеопроката.
+
+    python tools/art/menu_props.py
+Берёт готовые афиши из assets/covers (tools/art/covers.py). Надписи, которые меняются, пишет сама игра.
+"""
+
+import os
+
+import numpy as np
+from covers import INK, ROOT, draw_big, rgb, word
+from PIL import Image, ImageDraw, ImageFilter
+
+COVERS = os.path.join(ROOT, "assets", "covers")
+PROPS = os.path.join(ROOT, "assets", "menu", "props")
+# Жанр: цвет пластика, цвет его светлой грани, откуда на афише взять картинку для наклейки (доли высоты).
+TAPES = {
+    "horror": ("#7a1a5a", "#d9327f", 0.12, 0.42),
+    "action": ("#8a3a10", "#ff9a3a", 0.16, 0.46),
+    "western": ("#7a3020", "#e08a4a", 0.42, 0.72),
+    "cyber": ("#2a5a20", "#8cff4a", 0.12, 0.42),
+    "random": ("#6a5010", "#ffd23a", 0.32, 0.62),
+}
+
+
+def raster(image, color, amount, pitch=9.0):
+    """Растр поверх рисунка: amount(u, v) — сила от 0 до 1 в долях картинки."""
+    a = np.asarray(image, np.float32).copy()
+    h, w = a.shape[:2]
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    p, q = (u + v) / pitch / 1.414, (v - u) / pitch / 1.414
+    d = np.hypot(p - np.round(p), q - np.round(q)) * 1.42
+    mask = np.clip((np.clip(amount(u / w, v / h), 0, 1) * 1.15 - d) / 0.2 + 0.5, 0, 1)[..., None]
+    a[..., :3] = a[..., :3] * (1 - mask) + rgb(color) * mask
+    return Image.fromarray(np.uint8(np.clip(a, 0, 255)), "RGBA")
+
+
+def tape(name):
+    """Кассета VHS лицом: пластик цвета жанра, наклейка с куском афиши, окошки. Втулки катушек крутит игра."""
+    shell, light, top, low = TAPES[name]
+    w, h = 660, 364
+    poster = Image.open(os.path.join(COVERS, name + ".webp")).convert("RGB")
+
+    def body(d, s):
+        d.rounded_rectangle(s(0, 0, w - 1, h - 1), 44, fill=INK)
+        d.rounded_rectangle(s(12, 12, w - 12, h - 12), 32, fill=shell)
+        d.rounded_rectangle(s(12, 12, w - 12, 44), 28, fill=light)
+        d.rectangle(s(12, 34, w - 12, 46), fill=shell)
+        for x in range(40, w - 40, 16):  # рёбра пластика по краям
+            d.line(s(x, h - 44, x, h - 20), fill=INK, width=5)
+        for x in (54, w - 210):
+            d.rounded_rectangle(s(x, 96, x + 156, 268), 30, fill=INK)
+            d.rounded_rectangle(s(x + 9, 105, x + 147, 259), 24, fill="#24123f")
+            d.ellipse(s(x + 8, 112, x + 148, 252), fill="#3a1c30")  # намотанная плёнка
+            d.ellipse(s(x + 20, 124, x + 136, 240), outline="#5a2a3a", width=5)
+            d.ellipse(s(x + 34, 138, x + 122, 226), outline="#5a2a3a", width=4)
+        d.rounded_rectangle(s(222, 60, 438, 304), 22, fill=INK)
+
+    image = draw_big(w, h, body)
+    image = raster(image, INK_HEX, lambda u, v: np.clip((v - 0.55) * 1.1, 0, 0.45) * (np.abs(u - 0.5) > 0.18))
+    crop = poster.crop((0, round(poster.height * top), poster.width, round(poster.height * low)))
+    k = max(200 / crop.width, 228 / crop.height)
+    crop = crop.resize((round(crop.width * k), round(crop.height * k)), Image.LANCZOS)
+    x = (crop.width - 200) // 2
+    image.paste(crop.crop((x, 0, x + 200, 228)), (230, 68))
+    shine = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    ImageDraw.Draw(shine).polygon([(60, 50), (150, 50), (80, 320), (24, 320), (24, 190)], fill=(255, 255, 255, 38))
+    return Image.alpha_composite(image, shine)
+
+
+INK_HEX = "#%02x%02x%02x" % INK
+
+
+def small_box(name):
+    """Коробка вполоборота для кнопки видеопроката: афиша, торец, блик."""
+    poster = Image.open(os.path.join(COVERS, name + ".webp")).convert("RGBA").resize((236, 408), Image.LANCZOS)
+    image = Image.new("RGBA", (270, 424), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    d.polygon([(238, 8), (266, 22), (266, 408), (238, 420)], fill=INK)
+    d.polygon([(241, 14), (261, 25), (261, 404), (241, 413)], fill=TAPES[name][0])
+    d.rectangle((0, 4, 243, 419), fill=INK)
+    image.paste(poster, (4, 8))
+    shine = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    s = ImageDraw.Draw(shine)
+    s.polygon([(150, 8), (194, 8), (60, 416), (16, 416)], fill=(255, 255, 255, 34))
+    s.polygon([(206, 8), (218, 8), (84, 416), (72, 416)], fill=(255, 255, 255, 26))
+    return Image.alpha_composite(image, shine)
+
+
+def worn(image, seed):
+    """Картон и пластик, который долго носили: затёртые края и мелкие царапины."""
+    a = np.asarray(image, np.float32).copy()
+    h, w = a.shape[:2]
+    rng = np.random.default_rng(seed)
+    noise = np.asarray(Image.fromarray(np.uint8(rng.uniform(size=(h // 9 + 1, w // 9 + 1)) * 255)).resize((w, h), Image.BICUBIC), np.float32) / 255.0
+    solid = np.asarray(image.getchannel("A").filter(ImageFilter.GaussianBlur(5)), np.float32) / 255.0
+    a[..., :3] = a[..., :3] + (rng.normal(size=(h, w, 1)) * 4 + (noise[..., None] - 0.5) * 10) * (a[..., 3:] > 200)
+    scuffs = np.clip((noise - 0.72) * 8, 0, 1) * (solid < 0.995) * 0.35
+    a[..., :3] = a[..., :3] * (1 - scuffs[..., None]) + 255 * scuffs[..., None]
+    return Image.fromarray(np.uint8(np.clip(a, 0, 255)), "RGBA")
+
+
+def badge():
+    """Бейдж сотрудника на шнурке: шапка проката, место под фото и подпись, штрихкод. 1 единица игры — 2 точки."""
+    w, h = 920, 392
+    rng = np.random.default_rng(3)
+
+    def paint(d, s):
+        d.rounded_rectangle(s(0, 24, w - 1, h - 1), 60, fill=INK)
+        d.rounded_rectangle(s(10, 34, w - 11, h - 11), 50, fill="#f1e8ff")
+        d.rounded_rectangle(s(10, 34, w - 11, 150), 50, fill="#ff2e88")
+        d.rectangle(s(10, 100, w - 11, 150), fill="#f1e8ff")
+        d.rectangle(s(10, 100, w - 11, 108), fill=INK)
+        d.rounded_rectangle(s(380, 46, 540, 74), 28, fill=INK)  # прорезь под шнурок
+        d.rounded_rectangle(s(30, 130, 254, 364), 26, fill=INK)  # рамка фото
+        d.rounded_rectangle(s(38, 138, 246, 356), 20, fill="#7a4ae0")
+        x = 700
+        while x < 872:  # штрихкод
+            bar = int(rng.integers(3, 10))
+            d.rectangle(s(x, 124, x + bar, 170), fill=INK)
+            x += bar + int(rng.integers(4, 10))
+
+    image = raster(draw_big(w, h, paint), "#d9c4f8", lambda u, v: np.clip((v - 0.35) * 0.9, 0, 0.55) * (u > 0.29) * (u < 0.985) * (v < 0.965), 11)
+    image = raster(image, "#00d8f0", lambda u, v: np.clip((v - 0.40) * 1.1, 0, 0.6) * (u > 0.043) * (u < 0.267) * (v > 0.355) * (v < 0.905), 11)
+    logo = word("ECHO ВИДЕО", 44, 900)
+    image.paste(Image.new("RGBA", logo.size, (255, 255, 255, 255)), (40, 46), logo)
+    kind = word("СОТРУДНИК", 32, 800)
+    image.paste(Image.new("RGBA", kind.size, (*INK, 255)), (w - 50 - kind.width, 54), kind)
+    return worn(image, 1)
+
+
+def price():
+    """Картонный ценник на верёвочке: название оружия пишет игра."""
+    w, h = 640, 190
+
+    def paint(d, s):
+        d.polygon(s(74, 8, w - 10, 8, w - 10, h - 10, 74, h - 10, 6, h / 2 + 22, 6, h / 2 - 24), fill=INK)
+        d.polygon(s(80, 18, w - 20, 18, w - 20, h - 20, 80, h - 20, 17, h / 2 + 18, 17, h / 2 - 20), fill="#ffd23a")
+        d.rectangle(s(96, 74, w - 40, 78), fill="#c98a1e")
+        d.ellipse(s(38, h / 2 - 20, 78, h / 2 + 20), fill=INK)
+        d.ellipse(s(48, h / 2 - 10, 68, h / 2 + 10), fill="#7a3f86")
+
+    return worn(raster(draw_big(w, h, paint), "#ffae2e", lambda u, v: np.clip((v - 0.45) * 1.0, 0, 0.5) * (u > 0.13) * (u < 0.965) * (v < 0.89), 10), 2)
+
+
+def main():
+    os.makedirs(PROPS, exist_ok=True)
+    for name in TAPES:
+        tape(name).save(os.path.join(COVERS, "tape_%s.webp" % name), quality=94, method=6)
+        small_box(name).save(os.path.join(PROPS, "box_%s.webp" % name), quality=93, method=6)
+    badge().save(os.path.join(PROPS, "badge.webp"), quality=94, method=6)
+    price().save(os.path.join(PROPS, "price.webp"), quality=94, method=6)
+
+
+if __name__ == "__main__":
+    main()
