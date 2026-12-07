@@ -538,43 +538,47 @@ def board():
 
 
 def player():
-    """Видеомагнитофон: щель под кассету, окно табло (надпись рисует игра), ручки и большая кнопка справа."""
-    w, h = 1360, 400
+    """Видеодвойка: телевизор с кассетной щелью. Экран пустой — его рисует игра; справа щель, место под карточку
+    абонемента и под клавиши. Одна единица игры — две точки."""
+    w, h = 1400, 652
 
     def paint(d, s):
-        for x in (110, 1130):
-            d.rounded_rectangle(s(x, 360, x + 120, 396), 20, fill=INK)
-        d.rounded_rectangle(s(4, 8, w - 4, 378), 44, fill=INK)
-        d.rounded_rectangle(s(16, 20, w - 16, 366), 34, fill="#3b2168")
-        d.rounded_rectangle(s(16, 20, w - 16, 70), 30, fill="#6a45a8")
-        d.rectangle(s(16, 52, w - 16, 74), fill="#3b2168")
-        for x in range(60, w - 60, 26):  # решётка охлаждения
-            d.rounded_rectangle(s(x, 34, x + 14, 44), 8, fill="#24123f")
-        # щель с крышкой
-        d.rounded_rectangle(s(56, 84, 800, 190), 22, fill=INK)
-        d.rounded_rectangle(s(70, 96, 786, 178), 14, fill="#170c2c")
-        d.polygon(s(70, 96, 786, 96, 770, 122, 86, 122), fill="#4a2f7c")
-        d.rounded_rectangle(s(330, 104, 526, 113), 8, fill="#8a68c4")
-        # табло
-        d.rounded_rectangle(s(56, 206, 1010, 338), 22, fill=INK)
-        d.rounded_rectangle(s(68, 217, 998, 327), 14, fill="#0a1a2c")
-        d.polygon(s(700, 217, 860, 217, 760, 327, 600, 327), fill="#0f2740")
-        # мелочи справа от щели
+        for x in (130, 1130):
+            d.rounded_rectangle(s(x, 600, x + 140, 650), 20, fill=INK)
+        d.rounded_rectangle(s(2, 2, w - 2, 632), 72, fill=INK)
+        d.rounded_rectangle(s(14, 14, w - 14, 620), 60, fill="#3b2168")
+        d.rounded_rectangle(s(14, 14, w - 14, 90), 56, fill="#6a45a8")
+        d.rectangle(s(14, 50, w - 14, 92), fill="#3b2168")
+        # рамка кинескопа: ступенькой внутрь
+        d.rounded_rectangle(s(36, 34, 752, 530), 66, fill=INK)
+        d.rounded_rectangle(s(46, 44, 742, 520), 58, fill="#24123f")
+        d.rounded_rectangle(s(46, 44, 742, 300), 58, fill="#2f1a54")
+        d.rounded_rectangle(s(62, 60, 726, 504), 46, fill=INK)
+        # под экраном: динамик, лампочки, ручка
+        for x in range(60, 420, 22):
+            d.rounded_rectangle(s(x, 552, x + 11, 596), 8, fill="#1c0d33")
         for i, c in enumerate(("#ff2e88", "#ffd23a", "#00f0ff")):
-            d.ellipse(s(846 + i * 52, 118, 880 + i * 52, 152), fill=INK)
-            d.ellipse(s(852 + i * 52, 124, 874 + i * 52, 146), fill=c)
-        # место под кнопку пуска
-        d.ellipse(s(1046, 78, 1312, 344), fill=INK)
-        d.ellipse(s(1058, 90, 1300, 332), fill="#24123f")
-        d.rounded_rectangle(s(30, 350, w - 30, 360), 8, fill="#24123f")
+            d.ellipse(s(610 + i * 46, 558, 642 + i * 46, 590), fill=INK)
+            d.ellipse(s(615 + i * 46, 563, 637 + i * 46, 585), fill=c)
+        # щель с крышкой
+        d.rounded_rectangle(s(782, 44, 1364, 168), 26, fill=INK)
+        d.rounded_rectangle(s(796, 58, 1350, 154), 16, fill="#170c2c")
+        d.polygon(s(796, 58, 1350, 58, 1334, 88, 812, 88), fill="#4a2f7c")
+        d.rounded_rectangle(s(990, 66, 1156, 76), 8, fill="#8a68c4")
+        # углубление под клавиши
+        d.rounded_rectangle(s(776, 424, 1370, 606), 34, fill=INK)
+        d.rounded_rectangle(s(788, 436, 1358, 594), 26, fill="#1c0d33")
 
     image = draw_big(w, h, paint)
     a = np.asarray(image, np.float32).copy()
     v, u = np.mgrid[0:h, 0:w].astype(np.float32)  # растр в тени снизу, как на афишах
     d = np.hypot(((u + v) / 13) % 1 - 0.5, ((v - u) / 13) % 1 - 0.5) * 1.42
-    shade = (np.clip((v - 150) / 420, 0, 0.5) * 1.15 > d) & (np.abs(a[..., :3] - rgb("#3b2168")).sum(2) < 12)
+    shade = (np.clip((v - 250) / 620, 0, 0.55) * 1.15 > d) & (np.abs(a[..., :3] - rgb("#3b2168")).sum(2) < 12)
     a[shade, :3] = rgb("#2a1550")
-    return Image.fromarray(np.uint8(a), "RGBA")
+    image = Image.fromarray(np.uint8(np.clip(a, 0, 255)), "RGBA")
+    logo = word("ECHO", 46, 900)
+    image.paste(Image.new("RGBA", logo.size, (138, 104, 196, 255)), (470, 556), logo)
+    return image
 
 
 def shelf(out):

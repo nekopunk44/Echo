@@ -142,12 +142,51 @@ def price():
     return worn(raster(draw_big(w, h, paint), "#ffae2e", lambda u, v: np.clip((v - 0.45) * 1.0, 0, 0.5) * (u > 0.13) * (u < 0.965) * (v < 0.89), 10), 2)
 
 
+def pass_card():
+    """Карточка абонемента на двух кусках скотча: строки пишет игра."""
+    w, h = 580, 236
+
+    def paint(d, s):
+        d.rounded_rectangle(s(8, 14, w - 8, h - 8), 14, fill=INK)
+        d.rounded_rectangle(s(15, 21, w - 15, h - 15), 10, fill="#f6ecd6")
+        for y in (88, 152):
+            d.line(s(34, y, w - 34, y), fill="#d8c0a8", width=5)
+        d.line(s(26, 21, 26, h - 15), fill="#ff8ab0", width=4)
+
+    image = worn(raster(draw_big(w, h, paint), "#ecd8b4", lambda u, v: np.clip((v - 0.4) * 0.8, 0, 0.5) * (u > 0.03) * (u < 0.97) * (v < 0.93) * (v > 0.1), 10), 5)
+    tapes = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(tapes)
+    for x, lean in ((46, 10), (w - 150, -8)):
+        d.polygon([(x, 4 + lean), (x + 104, 4 - lean), (x + 108, 36 - lean), (x + 4, 36 + lean)], fill=(190, 235, 255, 150))
+    return Image.alpha_composite(image, tapes)
+
+
+def stamp():
+    """Печать за снятый финал: набита вкривь, краска легла не везде."""
+    mark = word("СНЯТО!", 84, 900)
+    w, h = mark.width + 60, mark.height + 56
+    image = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(image)
+    d.rounded_rectangle((4, 4, w - 5, h - 5), 18, outline=255, width=9)
+    d.rounded_rectangle((18, 18, w - 19, h - 19), 10, outline=255, width=3)
+    image.paste(mark, (30, 28), mark)
+    rng = np.random.default_rng(4)
+    dry = np.asarray(Image.fromarray(np.uint8(rng.uniform(size=(h // 5 + 1, w // 5 + 1)) * 255)).resize((w, h), Image.BICUBIC), np.float32) / 255.0
+    ink = np.asarray(image, np.float32) * np.clip((dry - 0.16) * 7, 0.15, 1)
+    solid = np.zeros((h, w, 4), np.uint8)
+    solid[..., :3] = (226, 32, 84)
+    solid[..., 3] = np.uint8(np.clip(ink * 0.92, 0, 255))
+    return Image.fromarray(solid, "RGBA").rotate(9, Image.BICUBIC, expand=True)
+
+
 def main():
     os.makedirs(PROPS, exist_ok=True)
     for name in TAPES:
         tape(name).save(os.path.join(COVERS, "tape_%s.webp" % name), quality=94, method=6)
         small_box(name).save(os.path.join(PROPS, "box_%s.webp" % name), quality=93, method=6)
     badge().save(os.path.join(PROPS, "badge.webp"), quality=94, method=6)
+    pass_card().save(os.path.join(PROPS, "pass.webp"), quality=94, method=6)
+    stamp().save(os.path.join(PROPS, "stamp.webp"), quality=94, method=6)
     price().save(os.path.join(PROPS, "price.webp"), quality=94, method=6)
 
 
