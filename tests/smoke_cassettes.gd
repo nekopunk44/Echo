@@ -124,6 +124,20 @@ func shelf() -> void:
 			t._expect(t.main.cassettes.selected == before, "полка: закрытая кассета %d выбралась" % at)
 	t._expect(t.main.cassettes.selected == t.main.cassettes.RANDOM, "полка: круг не вернулся к случайной")
 
+	# Вставка: кассета долетает до щели, афиша закрывает экран, полка закрывается сама; второе нажатие её проматывает
+	shelf.play_button.pressed.emit()
+	t._expect(shelf.is_open() and shelf._inserting, "полка: кнопка пуска не начала вставку")
+	var limit := Time.get_ticks_msec() + 20000
+	while shelf.is_open() and Time.get_ticks_msec() < limit:
+		await t.get_tree().process_frame
+	t._expect(not shelf.is_open(), "полка: после вставки не закрылась")
+	t.main.run_menu.open_shelf()
+	t._expect(not shelf._inserting, "полка: открылась посреди вставки")
+	shelf._insert()
+	shelf._skip()
+	t._expect(not shelf.is_open(), "полка: вставка не проматывается")
+	t.main.run_menu.open_shelf()
+
 	# Кнопка «НАЗАД»
 	shelf.back_button.pressed.emit()
 	t._expect(not shelf.is_open(), "полка: back_button не закрыл экран")

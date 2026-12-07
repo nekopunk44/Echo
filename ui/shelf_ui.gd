@@ -10,6 +10,8 @@ const Art := preload("res://core/art.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
 const CassettesScript := preload("res://core/cassettes.gd")
 const Box := preload("res://ui/shelf_box.gd")
+const InsertScript := preload("res://ui/shelf_insert.gd")
+const CutScript := preload("res://ui/shelf_cut.gd")
 
 const PLACE := "res://assets/covers/%s.webp"
 const RANDOM_COLOR := Color("ffd23a")
@@ -24,7 +26,6 @@ const SWIPE := 48.0  # короче — касание, а не листание
 const SWIPE_ZONE := Vector2(120.0, 940.0)
 const PLAYER_AT := Vector2(20, 1064)
 const SLOT := Vector2(214, 68)  # середина щели магнитофона
-const INSERT_TIME := 0.5
 
 var cassettes  # объект cassettes.gd, передаётся из run_menu до вызова add_child
 var root: Control
@@ -43,7 +44,9 @@ var _tag: Panel
 var _wall: TextureRect
 var _board: TextureRect
 var _player: TextureRect
-var _tape: TextureRect  # кассета, которая едет в щель
+var _deck: Control  # магнитофон целиком: вздрагивает, когда кассета встала на место
+var _insertion: InsertScript  # полёт кассеты из коробки в щель
+var _cut: CutScript  # афиша на весь экран: полка сменяется меню под ней
 var _spot := 0.0  # где сейчас стоит ряд; к _goal подъезжает плавно
 var _goal := 0
 var _inserting := false
@@ -80,7 +83,8 @@ func open() -> void:
 		var name_id: String = CassettesScript.COVERS[i]["cover"] if i < cover_buttons.size() else "random"
 		_boxes[i].picture = load(PLACE % name_id)
 	_inserting = false
-	_tape.visible = false
+	_insertion.stop()
+	_deck.position = PLAYER_AT
 	root.visible = true
 	_goal = cassettes.selected if cassettes != null and cassettes.selected != cassettes.RANDOM else cover_buttons.size()
 	_spot = _goal
@@ -93,6 +97,8 @@ func close() -> void:
 	if not root.visible:
 		return
 	root.visible = false
+	_inserting = false
+	_insertion.stop()
 	for picture in [_wall, _board, _player]:
 		picture.texture = null
 	for box in _boxes:
@@ -142,7 +148,9 @@ func refresh() -> void:
 func _process(delta: float) -> void:
 	if not is_open():
 		return
-	if absf(_spot - _goal) > 0.001:
+	if _inserting:
+		_follow_insertion()
+	elif absf(_spot - _goal) > 0.001:
 		_spot = lerpf(_spot, _goal, 1.0 - exp(-SLIDE_SPEED * delta))
 		_arrange()
 
@@ -163,6 +171,7 @@ func _arrange() -> void:
 		var light := lerpf(1.0, 0.42, near)
 		box.modulate = Color(light, light, lerpf(1.0, 0.55, near), clampf((1.7 - far) * 2.5, 0.0, 1.0))
 		box.turned = off
+		box.rotation = 0.0
 
 
 func _current() -> int:
@@ -196,21 +205,46 @@ func _on_box_pressed(i: int) -> void:
 		_go_to(i)
 
 
-## Кассета выезжает из коробки в щель магнитофона, и полка закрывается.
+## Вставить кассету: она вылетает из коробки в щель, потом афиша разворачивается на весь экран и закрывает собой полку.
 func _insert() -> void:
 	if _inserting or play_button.disabled:
 		return
 	_inserting = true
-	Sound.play("start")
+	_spot = _goal
+	_arrange()
+	var i := _current()
+	var is_random := i == cover_buttons.size()
+	var id: String = "random" if is_random else CassettesScript.COVERS[i]["cover"]
+	display.text = ""
+	_insertion.play(
+		load("res://assets/covers/tape_%s.webp" % id), _boxes[i].color, FLOOR - Box.SIZE.y, PLAYER_AT + SLOT
+	)
+
+
+## Кассета щёлкнула на место.
+func _on_tape_seated() -> void:
 	display.text = "PLAY"
-	var slot := PLAYER_AT + SLOT
-	_tape.visible = true
-	_tape.scale = Vector2.ONE
-	_tape.position = Vector2(360, 560) - _tape.size / 2.0
-	var tween := create_tween()
-	tween.tween_property(_tape, "position", slot - _tape.size / 2.0, INSERT_TIME * 0.62).set_trans(Tween.TRANS_BACK)
-	tween.tween_property(_tape, "scale", Vector2(0.92, 0.0), INSERT_TIME * 0.38)
-	tween.tween_callback(close)
+	display.add_theme_color_override("font_color", Art.CYAN)
+
+
+func _on_tape_loaded() -> void:
+	var box: Box = _boxes[_current()]
+	_cut.play(box.picture, box.get_global_rect())
+
+
+## Нажатие во время показа проматывает его.
+func _skip() -> void:
+	_insertion.stop()
+	_cut.stop()
+	close()
+
+
+## Коробка пружинит, когда из неё выскакивает кассета, а магнитофон — когда та встаёт на место.
+func _follow_insertion() -> void:
+	var box: Box = _boxes[_current()]
+	box.scale = _insertion.box_scale()
+	box.rotation = _insertion.box_tilt()
+	_deck.position = PLAYER_AT + _insertion.deck_shake()
 
 
 func _input(event: InputEvent) -> void:
@@ -218,6 +252,11 @@ func _input(event: InputEvent) -> void:
 		return
 	var button := event as InputEventMouseButton  # касания приходят сюда же: проект превращает их в мышь
 	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
+		if _inserting:
+			if button.pressed:
+				_skip()
+				get_viewport().set_input_as_handled()
+			return
 		var at := _frame.get_global_transform().affine_inverse() * button.position
 		if button.pressed:
 			_was_swipe = false
@@ -234,7 +273,7 @@ func _input(event: InputEvent) -> void:
 		return
 	match key.keycode:
 		KEY_ESCAPE:
-			close()
+			_skip()
 		KEY_LEFT, KEY_A:
 			_move_to(_goal - 1)
 		KEY_RIGHT, KEY_D:
@@ -329,18 +368,24 @@ func _build_stats() -> void:
 
 
 func _build_player() -> void:
-	_tape = _picture(Vector2.ZERO, Vector2(150, 101))
-	_tape.texture = load("res://assets/bullet_cassette.png")
-	_tape.pivot_offset = Vector2(75, 50)
-	_tape.z_index = 12
-	_player = _picture(PLAYER_AT, Vector2(680, 200))
-	_frame.add_child(_player)
-	_frame.add_child(_tape)
-	display = _label("", PLAYER_AT + Vector2(48, 110), Vector2(440, 54), 24, Art.CYAN, HORIZONTAL_ALIGNMENT_LEFT)
+	_deck = Control.new()
+	_deck.position = PLAYER_AT
+	_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame.add_child(_deck)
+	_player = _picture(Vector2.ZERO, Vector2(680, 200))
+	_deck.add_child(_player)
+	display = _label("", Vector2(48, 110), Vector2(440, 54), 24, Art.CYAN, HORIZONTAL_ALIGNMENT_LEFT)
 	display.add_theme_font_override("font", Art.OSD_FONT)
-	_frame.add_child(display)
+	_deck.add_child(display)
+	_insertion = InsertScript.new()
+	_insertion.seated.connect(_on_tape_seated)
+	_insertion.loaded.connect(_on_tape_loaded)
+	_frame.add_child(_insertion)
+	_cut = CutScript.new()
+	_cut.covered.connect(close)
+	add_child(_cut)
 	play_button = Button.new()
-	play_button.position = PLAYER_AT + Vector2(533, 49)
+	play_button.position = Vector2(533, 49)
 	play_button.size = Vector2(113, 113)
 	play_button.focus_mode = Control.FOCUS_NONE
 	play_button.tooltip_text = "Вставить кассету"
@@ -362,7 +407,7 @@ func _build_player() -> void:
 			var tint := Color("6b5a8e") if play_button.disabled else Art.WHITE
 			play_button.draw_colored_polygon([Vector2(44, 34), Vector2(44, 80), Vector2(82, 57)], tint)
 	)
-	_frame.add_child(play_button)
+	_deck.add_child(play_button)
 
 
 func _picture(at: Vector2, area: Vector2) -> TextureRect:
