@@ -8,34 +8,30 @@ const SECTION := "cassettes"
 const RANDOM := -1  # на полке выбрана «случайная кассета»
 const EMPTY_STATS := {"seen": false, "takes": 0, "censors": 0, "kills": 0, "finals": 0}
 # Обложки: порядок и названия как в main.GENRES (дымовой прогон сверяет).
-# note — только то, что правда работает в игре (beam.gd, enemy.gd).
+# cover — афиша из assets/covers. note — только то, что правда работает в игре (beam.gd, enemy.gd).
 const COVERS := [
 	{
 		"name": "УЖАСЫ",
-		"tagline": "НОЧЬ, КОТОРУЮ СТЁРЛИ",
 		"color": Color("ff2e88"),
-		"sprite": "res://assets/enemy_maniac.png",
-		"note": "БОИТСЯ СВЕТА: ФОНАРЬ БЬЁТ НА 50% СИЛЬНЕЕ",
+		"cover": "horror",
+		"note": "Боится света: фонарь бьёт на 50% сильнее",
 	},
 	{
 		"name": "БОЕВИК",
-		"tagline": "ПАТРОНЫ НЕ КОНЧАЮТСЯ",
 		"color": Color("ff8a00"),
-		"sprite": "res://assets/enemy_mercenary.png",
+		"cover": "action",
 		"note": "",
 	},
 	{
 		"name": "ВЕСТЕРН",
-		"tagline": "ПОЛДЕНЬ БЕЗ ПЕРЕМОТКИ",
 		"color": Color("d9904a"),
-		"sprite": "res://assets/enemy_bandit.png",
-		"note": "ЗАМИРАЕТ ОТ ПАУЗЫ: ПУЛЬТ ДЕРЖИТ ДОЛЬШЕ",
+		"cover": "western",
+		"note": "Замирает от паузы: пульт держит дольше",
 	},
 	{
 		"name": "КИБЕРПАНК",
-		"tagline": "ГОРОД НА ЧУЖОЙ ПЛЁНКЕ",
 		"color": Color("8cff4a"),
-		"sprite": "res://assets/enemy_robot.png",
+		"cover": "cyber",
 		"note": "",
 	},
 ]

@@ -20,7 +20,10 @@ func data() -> void:
 		t._expect(
 			CassettesScript.COVERS[i]["name"] == t.main.GENRES[i]["name"], "полка: название %d не совпало с жанром" % i
 		)
-		t._expect(ResourceLoader.exists(CassettesScript.COVERS[i]["sprite"]), "полка: нет спрайта обложки %d" % i)
+		t._expect(
+			ResourceLoader.exists("res://assets/covers/%s.webp" % CassettesScript.COVERS[i]["cover"]),
+			"полка: нет афиши %d" % i
+		)
 	var absolute := ProjectSettings.globalize_path(CASSETTES_PATH)
 	DirAccess.remove_absolute(absolute)
 	var other := ConfigFile.new()
@@ -92,7 +95,9 @@ func shelf() -> void:
 		t._expect(t.main.cassettes.selected == seen_idx, "полка: тап по обложке %d не выбрал её" % seen_idx)
 		var details_name: String = t.main.cassettes.COVERS[seen_idx]["name"]
 		t._expect(shelf.details_title.text == details_name, "полка: панель не показывает выбранную кассету")
-		t._expect("ДУБЛЕЙ" in shelf.details_stats.text, "полка: в панели нет статистики выбранной кассеты")
+		t._expect(
+			int(shelf.stat_values[0].text) == t.main.cassettes.stats(seen_idx)["takes"], "полка: нет статистики кассеты"
+		)
 		shelf.close()
 		var tape_name: String = t.main.cassettes.COVERS[seen_idx]["name"]
 		var btn_tip: String = t.main.run_menu.shelf_button.tooltip_text
@@ -107,8 +112,17 @@ func shelf() -> void:
 	# Кнопка «СЛУЧАЙНАЯ КАССЕТА»
 	shelf.random_button.pressed.emit()
 	t._expect(t.main.cassettes.selected == t.main.cassettes.RANDOM, "полка: случайная кнопка не вернула RANDOM")
-	t._expect(shelf.details_title.text == "СЛУЧАЙНАЯ КАССЕТА", "полка: для RANDOM не показан заголовок кассеты")
-	t._expect(shelf.details_tagline.text != "", "полка: для RANDOM не показано описание")
+	t._expect(shelf.details_title.text == "СЛУЧАЙНАЯ", "полка: для RANDOM не показан заголовок кассеты")
+	# Листание: полный круг возвращает ту же кассету, закрытая не выбирается
+	for i in total + 1:
+		var before: int = t.main.cassettes.selected
+		shelf._move_to(shelf._goal + 1)
+		var at: int = shelf._current()
+		var is_choosable: bool = at == total or t.main.cassettes.is_seen(at)
+		t._expect(shelf.play_button.disabled != is_choosable, "полка: кнопка пуска у коробки %d" % at)
+		if not is_choosable:
+			t._expect(t.main.cassettes.selected == before, "полка: закрытая кассета %d выбралась" % at)
+	t._expect(t.main.cassettes.selected == t.main.cassettes.RANDOM, "полка: круг не вернулся к случайной")
 
 	# Кнопка «НАЗАД»
 	shelf.back_button.pressed.emit()

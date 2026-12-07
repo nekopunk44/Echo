@@ -1,69 +1,91 @@
 extends CanvasLayer
-## Экран «ПОЛКА ВИДЕОПРОКАТА»: коллекция кассет игрока, выбор активной кассеты для забега,
-## статистика дублей, побед над Цензором и финалов кампании.
+## Экран «ВИДЕОПРОКАТ»: выбор кассеты для забега. На полке стоят коробки с афишами, их листают пальцем: средняя — та,
+## что пойдёт в забег. Внизу видеомагнитофон: табло показывает кассету, круглая кнопка вставляет её и закрывает экран.
+## Коробка, на которой ещё не снято ни дубля, стоит без афиши. Последняя в ряду — случайная кассета.
 ## Открывается из главного меню поверх него (слой 25, меню 20, реклама 30).
 
 signal closed
 
 const Art := preload("res://core/art.gd")
+const FxKit := preload("res://fx/fx_kit.gd")
 const CassettesScript := preload("res://core/cassettes.gd")
+const Box := preload("res://ui/shelf_box.gd")
 
-const BG_COLOR := Color(0.05, 0.02, 0.10)
-const CARD_SIZE := Vector2(310, 320)
-const BUTTON_SIZE := Vector2(500, 88)
+const PLACE := "res://assets/covers/%s.webp"
+const RANDOM_COLOR := Color("ffd23a")
+const LILAC := Color("b69cff")
+const PLATE := Color("1f0f3a")
+const FLOOR := 838.0  # на этой высоте коробки стоят на доске
+const SIDE_STEP := 268.0  # насколько соседняя коробка отстоит от средней
+const FAR_STEP := 170.0
+const SIDE_SCALE := 0.66
+const SLIDE_SPEED := 11.0
+const SWIPE := 48.0  # короче — касание, а не листание
+const SWIPE_ZONE := Vector2(120.0, 940.0)
+const PLAYER_AT := Vector2(20, 1064)
+const SLOT := Vector2(214, 68)  # середина щели магнитофона
+const INSERT_TIME := 0.5
 
 var cassettes  # объект cassettes.gd, передаётся из run_menu до вызова add_child
 var root: Control
-var count_label: Label
-var details_panel: Panel
-var details_title: Label
-var details_tagline: Label
-var details_stats: Label
+var details_title: Label  # ценник на рейке полки
 var details_note: Label
-var cover_buttons: Array = []  # кнопки обложек для тестов и взаимодействия
+var stat_values: Array[Label] = []  # дублей, Цензоров, убито, финалов
+var cover_buttons: Array = []  # коробки жанров по порядку cassettes.COVERS
+var random_box: Button
 var random_button: Button
 var back_button: Button
-var _card_views: Array = []  # кэш ссылок на дочерние элементы обложек, чтобы refresh() не пересоздавал дерево
+var play_button: Button
+var display: Label
+var _frame: Control
+var _boxes: Array = []  # все коробки: жанры и случайная
+var _tag: Panel
+var _wall: TextureRect
+var _board: TextureRect
+var _player: TextureRect
+var _tape: TextureRect  # кассета, которая едет в щель
+var _spot := 0.0  # где сейчас стоит ряд; к _goal подъезжает плавно
+var _goal := 0
+var _inserting := false
+var _press_x := INF
+var _was_swipe := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 25
-
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP  # меню под полкой не ловит случайные касания
 	root.visible = false
 	add_child(root)
-
-	# Непрозрачный фон перекрывает меню под полкой и съедает случайные касания
-	var dim := ColorRect.new()
-	dim.color = BG_COLOR
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	root.add_child(dim)
-
-	var title_lbl := _label("ПОЛКА ВИДЕОПРОКАТА", Vector2(0, 70), Vector2(720, 56), 46, Art.PINK)
-	title_lbl.add_theme_font_override("font", Art.BOLD_FONT)
-	root.add_child(title_lbl)
-
-	count_label = _label("", Vector2(0, 130), Vector2(720, 36), 24, Art.CYAN)
-	root.add_child(count_label)
-
-	_build_details()
-	_build_covers()
-	_build_buttons()
-
-## Открыть полку кассет и актуализировать состояние всех карточек.
+	_wall = _picture(Vector2.ZERO, Vector2.ZERO)
+	_wall.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_wall.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(_wall)
 	# Вёрстка полки рассчитана на 1280 по высоте: на вытянутом экране она встаёт по центру, фон — на весь экран.
-	var frame := Art.frame(root)
-	for child in root.get_children():
-		if child != dim and child != frame:
-			child.reparent(frame, false)
+	_frame = Art.frame(root)
+	_build_shelf()
+	_build_header()
+	_build_stats()
+	_build_player()
 
 
+## Открыть полку на той кассете, что выбрана. Картинки большие, поэтому живут в памяти, только пока экран открыт.
 func open() -> void:
+	_wall.texture = load(PLACE % "wall")
+	_board.texture = load(PLACE % "board")
+	_player.texture = load(PLACE % "player")
+	for i in _boxes.size():
+		var name_id: String = CassettesScript.COVERS[i]["cover"] if i < cover_buttons.size() else "random"
+		_boxes[i].picture = load(PLACE % name_id)
+	_inserting = false
+	_tape.visible = false
 	root.visible = true
+	_goal = cassettes.selected if cassettes != null and cassettes.selected != cassettes.RANDOM else cover_buttons.size()
+	_spot = _goal
 	refresh()
+	_arrange()
 
 
 ## Закрыть полку и уведомить главное меню для обновления подписи на кнопке.
@@ -71,6 +93,10 @@ func close() -> void:
 	if not root.visible:
 		return
 	root.visible = false
+	for picture in [_wall, _board, _player]:
+		picture.texture = null
+	for box in _boxes:
+		box.picture = null
 	closed.emit()
 
 
@@ -78,280 +104,312 @@ func is_open() -> bool:
 	return root != null and root.visible
 
 
-## Полное обновление содержимого карточек без пересоздания узлов.
+## Надписи и коробки по нынешнему состоянию коллекции.
 func refresh() -> void:
 	if cassettes == null:
 		return
-	var seen_cnt: int = cassettes.seen_count()
-	var total_cnt: int = cassettes.count()
-	count_label.text = "НА ПОЛКЕ: %d / %d" % [seen_cnt, total_cnt]
-	_refresh_details()
-
-	for i in total_cnt:
-		if i >= _card_views.size():
-			break
-		var view: Dictionary = _card_views[i]
-		var btn: Button = view["button"]
-		var is_open_cover: bool = cassettes.is_seen(i)
-		var cover_data: Dictionary = cassettes.COVERS[i]
-		var st: Dictionary = cassettes.stats(i)
-		var is_chosen: bool = cassettes.selected == i
-
-		btn.disabled = not is_open_cover
-
-		if is_open_cover:
-			view["banner"].visible = true
-			var banner_color: Color = cover_data["color"]
-			var banner_sb := StyleBoxFlat.new()
-			banner_sb.bg_color = banner_color
-			banner_sb.corner_radius_top_left = 14
-			banner_sb.corner_radius_top_right = 14
-			view["banner"].add_theme_stylebox_override("panel", banner_sb)
-			view["title_label"].text = cover_data["name"]
-
-			view["qmark_label"].visible = false
-
-			var spr_path: String = cover_data["sprite"]
-			view["sprite_rect"].texture = load(spr_path)
-			view["sprite_rect"].modulate = Color.WHITE
-
-			view["unseen_label"].visible = false
-
-			var finals_cnt: int = int(st["finals"])
-			view["final_badge"].visible = finals_cnt > 0
-			if finals_cnt > 0:
-				view["final_badge"].get_meta("label").text = "ФИНАЛ ×%d" % finals_cnt
-
-			view["player_badge"].visible = is_chosen
-
-			var border_col: Color = Art.YELLOW if is_chosen else Color("6b4fa8")
-			var border_w: int = 5 if is_chosen else 2
-			_apply_card_styles(btn, Color("1f0f3a"), border_col, border_w)
-		else:
-			view["banner"].visible = false
-			view["qmark_label"].visible = true
-
-			var base_path: String = cover_data["sprite"]
-			var sil_path: String = base_path.replace(".png", "_silhouette.png")
-			var tex_path: String = sil_path if ResourceLoader.exists(sil_path) else base_path
-			view["sprite_rect"].texture = load(tex_path)
-			view["sprite_rect"].modulate = Color(0.25, 0.2, 0.35)
-
-			view["unseen_label"].visible = true
-			view["final_badge"].visible = false
-			view["player_badge"].visible = false
-
-			btn.add_theme_stylebox_override("disabled", _style(Color("140a26"), Color("3a2a5c"), 2))
-
-	var is_rand_active: bool = cassettes.selected == cassettes.RANDOM
-	var rand_border: Color = Art.YELLOW if is_rand_active else Color("b69cff")
-	_apply_button_styles(random_button, Color("1f0f3a"), rand_border, 3)
+	for i in cover_buttons.size():
+		var is_seen: bool = cassettes.is_seen(i)
+		cover_buttons[i].disabled = not is_seen
+		cover_buttons[i].is_locked = not is_seen
+		cover_buttons[i].queue_redraw()
+	var i := _current()
+	var is_random := i == cover_buttons.size()
+	var is_ready: bool = is_random or cassettes.is_seen(i)
+	var color: Color = RANDOM_COLOR if is_random else CassettesScript.COVERS[i]["color"]
+	details_title.text = "СЛУЧАЙНАЯ" if is_random else str(CassettesScript.COVERS[i]["name"]) if is_ready else "???"
+	var tag_style := _style(color if is_ready else Color("6b5a8e"), Color("120a26"), 4)
+	tag_style.set_corner_radius_all(6)
+	_tag.add_theme_stylebox_override("panel", tag_style)
+	play_button.disabled = not is_ready
+	display.text = "НАУГАД" if is_random else "КАССЕТА ГОТОВА" if is_ready else "НЕТ КАССЕТЫ"
+	display.add_theme_color_override("font_color", Art.CYAN if is_ready else Color("5a7a94"))
+	var has_stats := not is_random and is_ready
+	var row: Dictionary = cassettes.stats(i) if has_stats else {}
+	for k in stat_values.size():
+		stat_values[k].get_parent().visible = has_stats
+		if has_stats:
+			stat_values[k].text = str(int(row[["takes", "censors", "kills", "finals"][k]]))
+	details_note.position.y = 1022.0 if has_stats else 978.0
+	if is_random:
+		details_note.text = "Жанр выпадает перед забегом"
+	elif is_ready:
+		details_note.text = str(CassettesScript.COVERS[i]["note"])
+	else:
+		details_note.text = "Откроется, когда попадёшь в этот жанр"
 
 
-func _build_covers() -> void:
-	var total_cards: int = cassettes.count() if cassettes != null else CassettesScript.COVERS.size()
-	for i in total_cards:
-		var col_idx: int = i % 2
-		var row_idx: int = int(i / 2)
-		var card_x: float = 40.0 if col_idx == 0 else 370.0
-		var card_y: float = 180.0 if row_idx == 0 else 515.0
-
-		var btn := Button.new()
-		btn.position = Vector2(card_x, card_y)
-		btn.size = CARD_SIZE
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.pressed.connect(_on_cover_pressed.bind(i))
-		root.add_child(btn)
-		cover_buttons.append(btn)
-
-		# Цветная полоса названия для открытых кассет
-		var banner := Panel.new()
-		banner.position = Vector2.ZERO
-		banner.size = Vector2(CARD_SIZE.x, 56)
-		banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		btn.add_child(banner)
-
-		var title_lbl := _label("", Vector2.ZERO, Vector2(CARD_SIZE.x, 48), 26, Art.DARK)
-		title_lbl.add_theme_font_override("font", Art.BOLD_FONT)
-		banner.add_child(title_lbl)
-
-		# Вопросительные знаки шрифтом экранного меню плеера для закрытых кассет
-		var qmark_lbl := _label("???", Vector2(0, 12), Vector2(CARD_SIZE.x, 50), 40, Color("6b5a8e"))
-		qmark_lbl.add_theme_font_override("font", Art.OSD_FONT)
-		btn.add_child(qmark_lbl)
-
-		# Спрайт врага: expand_mode и stretch_mode задаются строго ДО size и texture
-		var sprite_rect := TextureRect.new()
-		sprite_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		sprite_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		sprite_rect.size = Vector2(170, 160)
-		sprite_rect.position = Vector2(70, 55)
-		sprite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		btn.add_child(sprite_rect)
-
-		var unseen_lbl := _label(
-			"ЕЩЁ НЕ СМОТРЕЛИ", Vector2(10, 228), Vector2(CARD_SIZE.x - 20, 40), 18, Color("6b5a8e")
-		)
-		btn.add_child(unseen_lbl)
-
-		var final_badge := _badge(Vector2(CARD_SIZE.x - 118, CARD_SIZE.y - 42), Vector2(110, 32), "")
-		btn.add_child(final_badge)
-
-		var player_badge := _badge(Vector2(8, CARD_SIZE.y - 42), Vector2(116, 32), "В ПЛЕЕРЕ")
-		btn.add_child(player_badge)
-
-		(
-			_card_views
-			. append(
-				{
-					"button": btn,
-					"banner": banner,
-					"title_label": title_lbl,
-					"qmark_label": qmark_lbl,
-					"sprite_rect": sprite_rect,
-					"unseen_label": unseen_lbl,
-					"final_badge": final_badge,
-					"player_badge": player_badge,
-				}
-			)
-		)
-
-
-func _build_buttons() -> void:
-	random_button = _button("СЛУЧАЙНАЯ КАССЕТА", Vector2(110, 1000), BUTTON_SIZE, Color("b69cff"))
-	random_button.pressed.connect(_on_random_pressed)
-	root.add_child(random_button)
-
-	back_button = _button("НАЗАД", Vector2(110, 1110), BUTTON_SIZE, Art.PINK)
-	back_button.pressed.connect(close)
-	root.add_child(back_button)
-
-
-func _on_cover_pressed(idx: int) -> void:
-	if cassettes == null:
+func _process(delta: float) -> void:
+	if not is_open():
 		return
-	cassettes.select(idx)
+	if absf(_spot - _goal) > 0.001:
+		_spot = lerpf(_spot, _goal, 1.0 - exp(-SLIDE_SPEED * delta))
+		_arrange()
+
+
+## Коробки по местам: средняя крупная, соседние меньше, дальше и в тени, остальные за краем.
+func _arrange() -> void:
+	var n := _boxes.size()
+	for i in n:
+		var off := fposmod(i - _spot + n / 2.0, n) - n / 2.0
+		var far := absf(off)
+		var box: Box = _boxes[i]
+		var near := minf(far, 1.0)
+		var x := signf(off) * (SIDE_STEP * near + FAR_STEP * maxf(0.0, far - 1.0))
+		box.scale = Vector2.ONE * (lerpf(1.0, SIDE_SCALE, near) - 0.12 * maxf(0.0, far - 1.0))
+		box.position = Vector2(360.0 + x - Box.SIZE.x / 2.0, FLOOR - Box.SIZE.y - 10.0 * near)
+		box.z_index = 8 - roundi(far * 4.0)
+		box.visible = far < 1.7
+		var light := lerpf(1.0, 0.42, near)
+		box.modulate = Color(light, light, lerpf(1.0, 0.55, near), clampf((1.7 - far) * 2.5, 0.0, 1.0))
+		box.turned = off
+
+
+func _current() -> int:
+	return posmod(_goal, _boxes.size())
+
+
+## Подвинуть ряд. Кассета в середине сразу выбрана; у закрытой выбирать нечего — в забег пойдёт прежняя.
+func _move_to(goal: int) -> void:
+	if _inserting or goal == _goal:
+		return
+	_goal = goal
+	Sound.play("switch")
+	var i := _current()
+	cassettes.select(cassettes.RANDOM if i == cover_buttons.size() else i)
 	refresh()
 
 
-func _on_random_pressed() -> void:
-	if cassettes == null:
+## К коробке i — в ту сторону, где она ближе.
+func _go_to(i: int) -> void:
+	var n := _boxes.size()
+	_move_to(_goal + posmod(i - _goal + n / 2, n) - n / 2)
+
+
+func _on_box_pressed(i: int) -> void:
+	if cassettes == null or _was_swipe:
 		return
-	cassettes.select(cassettes.RANDOM)
-	refresh()
+	if i == _current():
+		cassettes.select(cassettes.RANDOM if i == cover_buttons.size() else i)
+		refresh()
+	else:
+		_go_to(i)
 
 
-func _build_details() -> void:
-	details_panel = Panel.new()
-	details_panel.position = Vector2(40, 850)
-	details_panel.size = Vector2(640, 140)
-	details_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var panel_style := _style(Color("140a26"), Color("6b4fa8"), 2)
-	details_panel.add_theme_stylebox_override("panel", panel_style)
-	root.add_child(details_panel)
-
-	details_title = _label("", Vector2(12, 4), Vector2(616, 28), 20, Art.YELLOW)
-	details_title.add_theme_font_override("font", Art.BOLD_FONT)
-	details_panel.add_child(details_title)
-	details_tagline = _label("", Vector2(12, 32), Vector2(616, 26), 18, Art.WHITE)
-	details_panel.add_child(details_tagline)
-	details_stats = _label("", Vector2(12, 58), Vector2(616, 36), 18, Art.CYAN)
-	details_panel.add_child(details_stats)
-	details_note = _label("", Vector2(12, 94), Vector2(616, 40), 18, Art.YELLOW)
-	details_panel.add_child(details_note)
-
-
-func _refresh_details() -> void:
-	if cassettes.selected == cassettes.RANDOM:
-		details_title.text = "СЛУЧАЙНАЯ КАССЕТА"
-		details_title.add_theme_color_override("font_color", Art.YELLOW)
-		details_tagline.text = "Жанр выбирается игрой перед каждым дублем."
-		details_stats.text = ""
-		details_note.text = ""
+## Кассета выезжает из коробки в щель магнитофона, и полка закрывается.
+func _insert() -> void:
+	if _inserting or play_button.disabled:
 		return
-
-	var idx: int = cassettes.selected
-	if idx < 0 or idx >= cassettes.COVERS.size() or not cassettes.is_seen(idx):
-		details_title.text = ""
-		details_tagline.text = ""
-		details_stats.text = ""
-		details_note.text = ""
-		return
-
-	var cover: Dictionary = cassettes.COVERS[idx]
-	var stat: Dictionary = cassettes.stats(idx)
-	details_title.text = str(cover["name"])
-	details_title.add_theme_color_override("font_color", cover["color"])
-	details_tagline.text = str(cover["tagline"])
-	details_stats.text = "ДУБЛЕЙ %d, ЦЕНЗОРОВ %d\nУБИТО %d" % [stat["takes"], stat["censors"], stat["kills"]]
-	details_note.text = str(cover["note"])
+	_inserting = true
+	Sound.play("start")
+	display.text = "PLAY"
+	var slot := PLAYER_AT + SLOT
+	_tape.visible = true
+	_tape.scale = Vector2.ONE
+	_tape.position = Vector2(360, 560) - _tape.size / 2.0
+	var tween := create_tween()
+	tween.tween_property(_tape, "position", slot - _tape.size / 2.0, INSERT_TIME * 0.62).set_trans(Tween.TRANS_BACK)
+	tween.tween_property(_tape, "scale", Vector2(0.92, 0.0), INSERT_TIME * 0.38)
+	tween.tween_callback(close)
 
 
 func _input(event: InputEvent) -> void:
-	if not root.visible:
+	if not is_open():
+		return
+	var button := event as InputEventMouseButton  # касания приходят сюда же: проект превращает их в мышь
+	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
+		var at := _frame.get_global_transform().affine_inverse() * button.position
+		if button.pressed:
+			_was_swipe = false
+			_press_x = at.x if at.y > SWIPE_ZONE.x and at.y < SWIPE_ZONE.y else INF
+		elif _press_x != INF:
+			var way := at.x - _press_x
+			_press_x = INF
+			if absf(way) > SWIPE:
+				_was_swipe = true
+				_move_to(_goal - int(signf(way)))
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	if key.keycode == KEY_ESCAPE:
-		close()
-		get_viewport().set_input_as_handled()
+	match key.keycode:
+		KEY_ESCAPE:
+			close()
+		KEY_LEFT, KEY_A:
+			_move_to(_goal - 1)
+		KEY_RIGHT, KEY_D:
+			_move_to(_goal + 1)
+		KEY_ENTER, KEY_SPACE:
+			_insert()
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
-func _badge(pos: Vector2, badge_sz: Vector2, text_val: String) -> Panel:
-	var panel := Panel.new()
-	panel.position = pos
-	panel.size = badge_sz
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Art.YELLOW
-	sb.set_corner_radius_all(6)
-	panel.add_theme_stylebox_override("panel", sb)
-	var lbl := _label(text_val, Vector2.ZERO, badge_sz, 18, Art.DARK)
-	lbl.add_theme_font_override("font", Art.BOLD_FONT)
-	panel.add_child(lbl)
-	panel.set_meta("label", lbl)
-	return panel
+func _build_shelf() -> void:
+	var light := Control.new()  # свет цвета выбранной афиши за коробкой
+	light.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	light.material = FxKit.additive()
+	light.draw.connect(_draw_light.bind(light))
+	_frame.add_child(light)
+	_board = _picture(Vector2(0, 822), Vector2(720, 115))
+	_frame.add_child(_board)
+	for i in CassettesScript.COVERS.size() + 1:
+		var box := Box.new()
+		var is_random := i == CassettesScript.COVERS.size()
+		box.color = RANDOM_COLOR if is_random else CassettesScript.COVERS[i]["color"]
+		box.pressed.connect(_on_box_pressed.bind(i))
+		_frame.add_child(box)
+		_boxes.append(box)
+		if is_random:
+			random_box = box
+		else:
+			cover_buttons.append(box)
+	_tag = Panel.new()
+	_tag.position = Vector2(210, 866)
+	_tag.size = Vector2(300, 60)
+	_tag.rotation = -0.02
+	_tag.z_index = 10
+	_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame.add_child(_tag)
+	details_title = _label("", Vector2.ZERO, Vector2(300, 58), 32, Color("120a26"))
+	details_title.add_theme_font_override("font", Art.BOLD_FONT)
+	_tag.add_child(details_title)
+
+
+func _draw_light(light: Control) -> void:
+	var i := _current()
+	var color: Color = RANDOM_COLOR if i == cover_buttons.size() else CassettesScript.COVERS[i]["color"]
+	FxKit.glow(light, Vector2(360, 520), 470.0, Color(color, 0.42))
+
+
+func _build_header() -> void:
+	back_button = _button(Vector2(24, 24))
+	back_button.tooltip_text = "Назад"
+	back_button.pressed.connect(close)
+	back_button.draw.connect(
+		func(): back_button.draw_polyline([Vector2(52, 28), Vector2(34, 44), Vector2(52, 60)], Art.WHITE, 7.0, true)
+	)
+	random_button = _button(Vector2(608, 24))
+	random_button.tooltip_text = "Случайная кассета"
+	random_button.pressed.connect(func(): _go_to(cover_buttons.size()))
+	random_button.draw.connect(_draw_shuffle)
+	for shift: Array in [[Vector2(-4, 0), Art.CYAN], [Vector2(4, 0), Art.PINK], [Vector2.ZERO, Art.WHITE]]:
+		var title := _label("ВИДЕОПРОКАТ", Vector2(112, 40) + shift[0], Vector2(496, 56), 46, shift[1])
+		title.add_theme_font_override("font", Art.BOLD_FONT)
+		_frame.add_child(title)
+
+
+## Две перекрещенные стрелки: в шрифтах игры такого значка нет.
+func _draw_shuffle() -> void:
+	for up: float in [1.0, -1.0]:
+		var line := PackedVector2Array()
+		for i in 13:
+			var k := i / 12.0
+			line.append(Vector2(22.0 + 36.0 * k, 44.0 + up * 13.0 * cos(PI * smoothstep(0.15, 0.85, k))))
+		random_button.draw_polyline(line, RANDOM_COLOR, 6.0, true)
+		var tip := Vector2(68, 44.0 - up * 13.0)
+		random_button.draw_colored_polygon([tip, tip + Vector2(-14, -10), tip + Vector2(-14, 10)], RANDOM_COLOR)
+
+
+func _build_stats() -> void:
+	var names := ["дублей", "Цензоров", "убито", "финалов"]
+	for i in names.size():
+		var cell := Control.new()
+		cell.position = Vector2(40.0 + i * 160.0, 944)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_frame.add_child(cell)
+		var value := _label("", Vector2.ZERO, Vector2(160, 44), 36, Art.WHITE)
+		value.add_theme_font_override("font", Art.BOLD_FONT)
+		cell.add_child(value)
+		cell.add_child(_label(names[i], Vector2(0, 42), Vector2(160, 26), 20, LILAC))
+		stat_values.append(value)
+	details_note = _label("", Vector2(30, 1022), Vector2(660, 30), 20, Art.YELLOW)
+	_frame.add_child(details_note)
+
+
+func _build_player() -> void:
+	_tape = _picture(Vector2.ZERO, Vector2(150, 101))
+	_tape.texture = load("res://assets/bullet_cassette.png")
+	_tape.pivot_offset = Vector2(75, 50)
+	_tape.z_index = 12
+	_player = _picture(PLAYER_AT, Vector2(680, 200))
+	_frame.add_child(_player)
+	_frame.add_child(_tape)
+	display = _label("", PLAYER_AT + Vector2(48, 110), Vector2(440, 54), 24, Art.CYAN, HORIZONTAL_ALIGNMENT_LEFT)
+	display.add_theme_font_override("font", Art.OSD_FONT)
+	_frame.add_child(display)
+	play_button = Button.new()
+	play_button.position = PLAYER_AT + Vector2(533, 49)
+	play_button.size = Vector2(113, 113)
+	play_button.focus_mode = Control.FOCUS_NONE
+	play_button.tooltip_text = "Вставить кассету"
+	for state_name: String in ["normal", "hover", "pressed", "disabled"]:
+		var style := _style(Art.PINK, Color("ff7ab8"), 4)
+		style.set_corner_radius_all(57)
+		if state_name == "disabled":
+			style.bg_color = Color("3a2a5c")
+			style.border_color = Color("6b5a8e")
+		elif state_name == "pressed":
+			style.bg_color = Color("d61e6f")
+		else:
+			style.shadow_color = Color(Art.PINK, 0.4)
+			style.shadow_size = 12
+		play_button.add_theme_stylebox_override(state_name, style)
+	play_button.pressed.connect(_insert)
+	play_button.draw.connect(
+		func():
+			var tint := Color("6b5a8e") if play_button.disabled else Art.WHITE
+			play_button.draw_colored_polygon([Vector2(44, 34), Vector2(44, 80), Vector2(82, 57)], tint)
+	)
+	_frame.add_child(play_button)
+
+
+func _picture(at: Vector2, area: Vector2) -> TextureRect:
+	var rect := TextureRect.new()
+	# Режим растяжения — до размера: иначе размер упрётся в исходник картинки.
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.position = at
+	rect.size = area
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
 
 
 func _label(
-	text_val: String,
-	pos: Vector2,
-	sz: Vector2,
-	font_sz: int,
-	col: Color,
+	text: String,
+	at: Vector2,
+	area: Vector2,
+	font_size: int,
+	color: Color,
 	align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER
 ) -> Label:
-	var lbl := Label.new()
-	lbl.text = text_val
-	lbl.position = pos
-	lbl.size = sz
-	lbl.horizontal_alignment = align
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.add_theme_font_size_override("font_size", font_sz)
-	lbl.add_theme_color_override("font_color", col)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return lbl
+	var label := Label.new()
+	label.text = text
+	label.position = at
+	label.size = area
+	label.horizontal_alignment = align
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
 
 
-func _button(text_val: String, pos: Vector2, sz: Vector2, border: Color) -> Button:
-	var btn := Button.new()
-	btn.text = text_val
-	btn.position = pos
-	btn.size = sz
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_override("font", Art.BOLD_FONT)
-	btn.add_theme_font_size_override("font_size", 26)
-	btn.add_theme_color_override("font_disabled_color", Color("6b5a8e"))
-	var normal := _style(Color("1f0f3a"), border, 3)
-	var hover := _style(Color("3d1d75"), border, 3)
-	var disabled := _style(Color("140a26"), Color("3a2a5c"), 2)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", hover)
-	btn.add_theme_stylebox_override("disabled", disabled)
-	return btn
+## Квадратная кнопка в углу, как на остальных экранах меню.
+func _button(at: Vector2) -> Button:
+	var button := Button.new()
+	button.position = at
+	button.size = Vector2(88, 88)
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(Sound.play.bind("click"))
+	var normal := _style(PLATE, Color("6b4fa8"), 3)
+	var hover := _style(Color("3d1d75"), Color("6b4fa8"), 3)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	_frame.add_child(button)
+	return button
 
 
 func _style(bg: Color, border: Color, width: int) -> StyleBoxFlat:
@@ -361,19 +419,3 @@ func _style(bg: Color, border: Color, width: int) -> StyleBoxFlat:
 	sb.set_border_width_all(width)
 	sb.set_corner_radius_all(14)
 	return sb
-
-
-func _apply_card_styles(btn: Button, bg: Color, border: Color, width: int) -> void:
-	var sb_normal := _style(bg, border, width)
-	var sb_hover := _style(Color("3d1d75"), border, width)
-	btn.add_theme_stylebox_override("normal", sb_normal)
-	btn.add_theme_stylebox_override("hover", sb_hover)
-	btn.add_theme_stylebox_override("pressed", sb_hover)
-
-
-func _apply_button_styles(btn: Button, bg: Color, border: Color, width: int) -> void:
-	var sb_normal := _style(bg, border, width)
-	var sb_hover := _style(Color("3d1d75"), border, width)
-	btn.add_theme_stylebox_override("normal", sb_normal)
-	btn.add_theme_stylebox_override("hover", sb_hover)
-	btn.add_theme_stylebox_override("pressed", sb_hover)
