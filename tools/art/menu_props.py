@@ -179,6 +179,96 @@ def stamp():
     return Image.fromarray(solid, "RGBA").rotate(9, Image.BICUBIC, expand=True)
 
 
+def clapper():
+    """Хлопушка-кнопка «Кампания»: доска и планка отдельно, планку поднимает и хлопает игра."""
+    w, h = 904, 356
+
+    def face(d, s):
+        d.rounded_rectangle(s(0, 0, w - 1, h - 1), 34, fill=INK)
+        d.rounded_rectangle(s(11, 11, w - 12, h - 12), 25, fill="#ff2e88")
+        d.rounded_rectangle(s(11, 11, w - 12, 60), 25, fill="#ff6aa8")
+        d.rectangle(s(11, 36, w - 12, 62), fill="#ff2e88")
+        for y in (194,):
+            d.line(s(34, y, w - 34, y + 1), fill="#ffd0e4", width=6)
+        d.line(s(452, 204, 451, h - 30), fill="#ffd0e4", width=6)
+        for x, y in ((30, 30), (w - 30, 30), (30, h - 30), (w - 30, h - 30)):
+            d.ellipse(s(x - 9, y - 9, x + 9, y + 9), fill="#a81258")
+
+    board = raster(draw_big(w, h, face), "#d3176c", lambda u, v: np.clip((v - 0.38) * 0.95, 0, 0.55) * (u > 0.02) * (u < 0.98) * (v < 0.955), 12)
+    sw, sh = 904, 92
+
+    def bar(d, s):
+        d.rounded_rectangle(s(0, 0, sw - 1, sh - 1), 24, fill=INK)
+        d.rounded_rectangle(s(10, 10, sw - 11, sh - 11), 15, fill="#fff4fa")
+        for x in range(-40, sw, 148):
+            d.polygon(s(x + 44, 10, x + 118, 10, x + 74, sh - 11, x, sh - 11), fill="#2a1240")
+        d.rounded_rectangle(s(0, 0, sw - 1, sh - 1), 24, outline=INK, width=22)
+        d.ellipse(s(22, 22, 70, 70), fill=INK)
+        d.ellipse(s(32, 32, 60, 60), fill="#ffd23a")
+
+    return worn(board, 6), worn(draw_big(sw, sh, bar), 7)
+
+
+def reel():
+    """Бобина бесконечного режима: пять отверстий, намотанная плёнка по краю. Середину и знак рисует игра."""
+    n = 420
+    image = Image.new("RGBA", (n * 2, n * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    c = n
+
+    def ring(r, fill):
+        d.ellipse((c - r, c - r, c + r, c + r), fill=fill)
+
+    ring(416, INK)
+    ring(396, "#8a5ae0")
+    ring(372, "#6a3fc0")
+    ring(330, INK)
+    ring(318, "#a878ff")
+    for k in range(5):
+        a = np.pi / 2 + k * 2 * np.pi / 5
+        x, y = c + np.cos(a) * 208, c - np.sin(a) * 208
+        d.ellipse((x - 92, y - 92, x + 92, y + 92), fill=INK)
+        d.ellipse((x - 76, y - 76, x + 76, y + 76), fill="#2a1550")
+        d.ellipse((x - 76, y - 76, x + 76, y + 30), fill="#1c0d38")
+    for k in range(40):  # перфорация намотанной плёнки
+        a = k * np.pi / 20
+        x, y = c + np.cos(a) * 384, c + np.sin(a) * 384
+        d.ellipse((x - 7, y - 7, x + 7, y + 7), fill=INK)
+    image = image.resize((n, n), Image.LANCZOS)
+    return worn(raster(image, "#7a4ad8", lambda u, v: np.clip((u + v - 0.9) * 0.6, 0, 0.5) * (np.hypot(u - 0.5, v - 0.5) < 0.375), 11), 8)
+
+
+def seal():
+    """Лента с замком поперёк бобины, пока бесконечный режим закрыт."""
+    w, h = 440, 150
+
+    def paint(d, s):
+        d.polygon(s(4, 52, 436, 34, 432, 104, 8, 122), fill=INK)
+        d.polygon(s(10, 60, 430, 42, 426, 96, 14, 114), fill="#ffd23a")
+        for x in range(20, 420, 56):
+            d.polygon(s(x + 22, 59 - x * 0.043, x + 46, 58 - x * 0.043, x + 24, 113 - x * 0.043, x, 114 - x * 0.043), fill="#2a1240")
+        d.arc(s(188, 4, 252, 80), 180, 360, fill=INK, width=34)
+        d.arc(s(192, 8, 248, 76), 180, 360, fill="#e8dcff", width=16)
+        d.rounded_rectangle(s(170, 46, 270, 134), 26, fill=INK)
+        d.rounded_rectangle(s(178, 54, 262, 126), 18, fill="#e8dcff")
+        d.ellipse(s(208, 70, 232, 94), fill=INK)
+        d.polygon(s(214, 86, 226, 86, 231, 114, 209, 114), fill=INK)
+
+    return worn(draw_big(w, h, paint), 9)
+
+
+def frame_dots():
+    """Растр для фона кадра с героем: белым, цвет кладёт игра."""
+    w, h = 316, 220
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    p, q = (u + v) / 15.5, (v - u) / 15.5
+    d = np.hypot(p - np.round(p), q - np.round(q)) * 1.42
+    mask = np.clip((np.clip((v / h - 0.15) * 0.95, 0, 0.8) * 1.15 - d) / 0.2 + 0.5, 0, 1)
+    a = np.full((h, w, 4), 255, np.uint8)
+    a[..., 3] = np.uint8(mask * 255)
+    return Image.fromarray(a, "RGBA")
+
+
 def main():
     os.makedirs(PROPS, exist_ok=True)
     for name in TAPES:
@@ -187,6 +277,12 @@ def main():
     badge().save(os.path.join(PROPS, "badge.webp"), quality=94, method=6)
     pass_card().save(os.path.join(PROPS, "pass.webp"), quality=94, method=6)
     stamp().save(os.path.join(PROPS, "stamp.webp"), quality=94, method=6)
+    board, stick = clapper()
+    board.save(os.path.join(PROPS, "clapper.webp"), quality=94, method=6)
+    stick.save(os.path.join(PROPS, "clapper_stick.webp"), quality=94, method=6)
+    reel().save(os.path.join(PROPS, "reel.webp"), quality=94, method=6)
+    seal().save(os.path.join(PROPS, "seal.webp"), quality=94, method=6)
+    frame_dots().save(os.path.join(PROPS, "frame_dots.webp"), quality=90, method=6)
     price().save(os.path.join(PROPS, "price.webp"), quality=94, method=6)
 
 
