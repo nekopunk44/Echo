@@ -1,9 +1,9 @@
 """Листы героя из съёмки tools/blender/heroes.py.
 
-    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|fight
+    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|fight|photo
 show — сценка для экрана выбора: assets/heroes/<герой>_show.webp, первый кадр <герой>.png (карточки, финал, нарезка
 плёнки) и ui/hero_shows.gd. fight — бой: assets/heroes/<герой>_fight.webp, белые силуэты вдвое мельче <герой>_mask.png для
-копий и actors/hero_cells.gd. Кадры лежат вплотную, без пустых полей. Нарисованное остаётся в папке съёмки (*_done.png),
+копий и actors/hero_cells.gd. photo — снимок на бейдж <герой>_photo.webp. Кадры лежат вплотную, без пустых полей. Нарисованное остаётся в папке съёмки (*_done.png),
 повторный запуск его не перерисовывает. Сам рисунок — в hero_print.py.
 """
 
@@ -108,11 +108,24 @@ def fight(hero, folder, out):
     print(hero, len(frames), sheet.size)
 
 
+def photo(hero, folder, out):
+    base = os.path.join(folder, hero + "_photo_photo_00")
+    picture = printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", 1700, 5, True)
+    # Кадр под рамку бейджа 104 на 109: герой посередине, макушка у верхнего края.
+    picture = picture.crop((12, 12, picture.width - 12, picture.height - 12))  # по самому краю лежит след сдвига красок
+    box = picture.getchannel("A").getbbox()
+    wide = 0.64 * 750  # метров по 750 точек
+    middle, top = (box[0] + box[2]) / 2, box[1] - 14
+    picture = picture.crop((round(middle - wide / 2), round(top), round(middle + wide / 2), round(top + wide * 109 / 104)))
+    picture.resize((218, 229), Image.LANCZOS).save(os.path.join(out, hero + "_photo.webp"), quality=94, method=6)
+    print(hero, picture.size)
+
+
 def main():
     hero, folder, part = sys.argv[1:4]
     out = os.path.join(ROOT, "assets", "heroes")
     os.makedirs(out, exist_ok=True)
-    {"show": show, "fight": fight}[part](hero, folder, out)
+    {"show": show, "fight": fight, "photo": photo}[part](hero, folder, out)
 
 
 SHOWS_FILE = {

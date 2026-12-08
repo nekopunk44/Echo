@@ -358,3 +358,27 @@ def moved(kind, frame, view, H, C, D, feet):
         "H": H, "C": C, "D": D, "feet": feet, "shrug": 0.0, "hands": hands, "tape": held, "ribbon": None, "face": move["face"],
         "alarm": move.get("alarm", False), "sweat": None, "hair": move["hair"],
     }
+
+
+# ---------------------------------------------------------------- фото на пропуск
+
+
+def portrait():
+    """Лео позирует для бейджа: подмигнул, оскалился во все зубы, показал «викторию» — с пластырем на носу."""
+    H = place((-0.015, -0.035, 0.772), pitch=-0.04, roll=0.08, yaw=0.0)
+    C = H @ place((-0.012, 0.006, 0.30), pitch=-0.02, roll=-0.13, yaw=-0.16)
+    D = C @ place((0.05, 0.0, 0.232), pitch=0.02, roll=0.20, yaw=-0.34)
+    look = V((0.90, -0.436, 0.05))  # к камере
+    up = V((-0.02, 0.0, 1.0)) + look.cross(V((0, 0, 1))) * -0.16
+    hands = {
+        -1: {
+            "arm": bent(C @ V((-0.005, -0.150, 0.095)), V((0.120, -0.375, 1.085)), 0.225, 0.205, V((0.1, -0.7, -1.0))),
+            "facing": up, "back": -look, "fingers": ((0.02, 0.05), (0.02, 0.05), (1.45, 1.55), (1.45, 1.55)), "fans": (0.30, -0.12, -0.10, -0.16),
+            "thumb": -0.85, "swap": True, "hidden": False,
+        },
+        1: {"arm": bent(C @ V((-0.005, 0.150, 0.095)), C @ V((0.03, 0.24, -0.30)), 0.225, 0.205, C.to_3x3() @ V((-0.8, 0.6, 0))), "facing": V((0.1, 0, -1)), "back": V((0, 1, 0)), "fingers": GRIP, "thumb": 0.5, "hidden": False},
+    }
+    return {
+        "H": H, "C": C, "D": D, "feet": [(-1, V((-0.035, -0.075, 0.125)), 0.0, 0.0), (1, V((0.10, 0.10, 0.125)), 0.0, 0.3)], "shrug": 0.01, "hands": hands, "tape": None,
+        "ribbon": None, "face": ("cheese", 0.0, 1.0, 0.034, -0.002, 0.0, (-0.02, 0.0), 1.06), "alarm": False, "sweat": None, "hair": 0.0, "plaster": True,
+    }

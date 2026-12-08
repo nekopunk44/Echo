@@ -319,9 +319,10 @@ class Figure:
 
     # ---------------------------------------------------------------- части тела
 
-    def hand(self, wrist, forward, back, material, curl=(0.4, 0.5), spread=0.16, thumb=0.6, size=1.0, left=True, fingers=None):
+    def hand(self, wrist, forward, back, material, curl=(0.4, 0.5), spread=0.16, thumb=0.6, size=1.0, left=True, fingers=None, fans=None):
         """Кисть: forward — куда смотрят пальцы, back — куда тыльная сторона. curl — сгиб двух суставов,
-        fingers — свой сгиб для каждого из четырёх пальцев, если жест особый."""
+        fingers — свой сгиб для каждого из четырёх пальцев, если жест особый; fans — куда каждый отклонён вбок (рад, плюс —
+        к большому пальцу). Большой палец при left=True ложится по z × x: для жеста крупным планом сторону надо проверить."""
         x = V(forward).normalized()
         z = V(back)
         z = (z - x * z.dot(x)).normalized()
@@ -335,7 +336,7 @@ class Figure:
         for i in range(4):
             side = (i - 1.5) * 0.0235 * k * -toward
             c = fingers[i] if fingers else curl
-            fan = (i - 1.5) * spread * -toward
+            fan = fans[i] * toward if fans else (i - 1.5) * spread * -toward
             root = V((0.070 * k, side, 0.002))
             a = V((math.cos(c[0]) * math.cos(fan), math.sin(fan), -math.sin(c[0])))
             b = V((math.cos(c[0] + c[1]) * math.cos(fan), math.sin(fan), -math.sin(c[0] + c[1])))

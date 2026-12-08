@@ -1,6 +1,6 @@
 """Герои ECHO: разные люди, у каждого своя поза и свой бег. Фигура строится заново на каждый кадр (hero_kit.py).
 
-    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|test|rough|draft]
+    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|photo|test|rough|draft]
 Здесь только основа рисунка: каждый кадр снимается трижды — плоские цвета с тушью (_ink), карта света (_lit:
 красный — освещённость, зелёный — край, синий — в какую сторону край) и карта течения (_flow: вдоль детали, поперёк и
 из чего она). Сам рисунок — комикс с фактурой тканей — кладёт tools/art/hero_print.py.
@@ -26,6 +26,7 @@ IDLE = 6
 GAME = (("walk", WALK), ("idle", IDLE), ("toss", 4), ("dash", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
 VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
     "menu": (-1.12, 0.06, 800, 2.0, -0.16, 2.10),
+    "photo": (-1.12, 0.05, 1500, 0.90, 0.90, 1.80),
 }
 # Бой: девять ракурсов через 22,5 градуса, от лица (v0) через правый бок (v4) до спины (v8). Левую половину круга игра
 # получает отражением — всего шестнадцать направлений.
@@ -184,7 +185,7 @@ def clerk(f, run, phase, blink, act=None, move=None):
             f.tube([wrist, wrist + V((0.01, 0.005, -0.045))], (0.040, 0.034), skin, line=0.011)  # кисть ушла в карман
             f.crease([H @ V((0.092, -0.105, 0.012)), H @ V((0.075, -0.142, -0.012)), H @ V((0.030, -0.152, -0.028))], 0.008)
         elif doing:
-            f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=side > 0, thumb=doing["thumb"], fingers=doing["fingers"], spread=0.22)
+            f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=(side > 0) != doing.get("swap", False), thumb=doing["thumb"], fingers=doing["fingers"], spread=0.22, fans=doing.get("fans"))
         elif not run:
             hand = f.hand(wrist + way * 0.012, facing, back, skin, size=1.12, left=True, thumb=0.9, fingers=((0.0, 0.05), (1.5, 1.5), (1.6, 1.5), (1.6, 1.5)))
             tip = hand @ V((0.168, 0.040, 0.0))
@@ -227,6 +228,11 @@ def leo_mouth(f, D, kind, white):
         f.tube(rim, (0.009, 0.0165, 0.0175, 0.0165, 0.009), white, line=0.0065, sides=14)
         ahead = D.to_3x3() @ V((0.0185, 0, 0))
         f.tube([q + ahead for q in rim], (0.0015, 0.0022, 0.0022, 0.0022, 0.0015), ink, line=0, sides=6)
+    elif kind == "cheese":  # во все зубы и набок
+        rim = [D @ V((0.139 - abs(y) * 0.42, y, -0.097 + 0.026 * (y / 0.06) ** 2 + 0.16 * y)) for y in (-0.062, -0.040, -0.015, 0.015, 0.040, 0.062)]
+        f.tube(rim, (0.007, 0.021, 0.0255, 0.0265, 0.023, 0.008), white, line=0.0075, sides=16)
+        ahead = D.to_3x3() @ V((0.026, 0, 0))
+        f.tube([q + ahead * k for q, k in zip(rim, (0.4, 0.85, 1.0, 1.02, 0.9, 0.4))], (0.0014, 0.0022, 0.0024, 0.0024, 0.0022, 0.0014), ink, line=0, sides=6)
     elif kind == "flat":  # неуверенная волна
         f.tube([D @ V((x, y, z)) for x, y, z in ((0.126, -0.032, -0.108), (0.136, -0.012, -0.100), (0.138, 0.008, -0.108), (0.128, 0.032, -0.100))], (0.003, 0.0050, 0.0050, 0.003), ink, line=0, sides=8)
     else:
@@ -260,6 +266,13 @@ def leo_head(f, D, run, phase, blink, skin, blush, hair, under, rib, white, dark
     if act and act["sweat"] is not None:  # капля пота ползёт по виску
         z = 0.075 - 0.075 * act["sweat"]
         f.tube([D @ V((0.075, -0.150, z + 0.045)), D @ V((0.080, -0.158, z + 0.012)), D @ V((0.082, -0.160, z))], (0.002, 0.012, 0.016), flat("Sweat", "#9ff2ff", RUBBER), line=0.007, sides=14)
+
+    if act and act.get("plaster"):
+        strip = D @ place((0.171, 0.002, -0.022), roll=0.30, pitch=-0.12)
+        f.box(strip, (0, 0, 0), (0.012, 0.092, 0.027), flat("Plaster", "#ffe3b0", COTTON), line=0.005, bevel=0.005)
+        f.box(strip, (0.005, 0, 0), (0.008, 0.032, 0.027), flat("PlasterPad", "#ffc98a", COTTON), line=0, bevel=0)
+        for y in (-0.034, -0.026, 0.026, 0.034):
+            f.ball(strip, (0.007, y, 0.004 if int(abs(y) * 1000) == 26 else -0.005), (0.002, 0.0022, 0.0022), f.stroke(), line=0, detail=8)
 
     # Выбритые виски и вихры: каждый — отдельная прядь с острым концом.
     f.loft([
@@ -321,7 +334,9 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
             bpy.data.objects.remove(obj)
     figure = Figure(scene, ink)
     phase = 2 * math.pi * frame / count
-    if action == "show":
+    if action == "photo":
+        HEROES[name](figure, False, 0.0, False, ACTS[name].portrait())
+    elif action == "show":
         act = ACTS[name].pose(float(frame))
         act["ribbon"] = ACTS[name].ribbon(frame)
         HEROES[name](figure, False, 0.0, False, act)
@@ -372,7 +387,7 @@ def main():
     folder = os.path.abspath(args[0])
     os.makedirs(folder, exist_ok=True)
     names = [args[1]] if len(args) > 1 and args[1] in HEROES else list(ACTS)
-    part = args[-1] if args[-1] in ("game", "menu", "test", "rough", "draft") else "all"
+    part = args[-1] if args[-1] in ("game", "menu", "photo", "test", "rough", "draft") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
@@ -387,6 +402,8 @@ def main():
             jobs += [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)][share[0] :: share[1]]
         if part == "rough":  # быстрый прогон сценки: только тушь, мелко
             jobs = [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)]
+        if part == "photo":
+            jobs = [("photo", "photo", 0, 1)]
         if part == "test":
             jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "v2", 1, WALK), ("walk", "v2", 5, WALK), ("walk", "v6", 1, WALK)]
         for action, view, frame, count in jobs:

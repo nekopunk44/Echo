@@ -10,12 +10,11 @@ const HANG := Vector2(230, -170)  # за эту точку бейдж висит
 const PHOTO := Rect2(19, 69, 104, 109)
 const INK := Color("120a26")
 const SWAY := 0.011  # рад
-const FACE_X := {"clerk": 0.43}  # где у рисунка голова, доля ширины: у Лео справа ещё рука с кассетой
 
 var room_label: Label
 var name_label: Label
 var trait_label: Label
-var _photo: AtlasTexture
+var _photo: Texture2D
 var _time := 0.0
 var _swing := 0.0  # размах после смены героя, гаснет
 var _swing_time := 0.0
@@ -36,12 +35,17 @@ func _init() -> void:
 
 ## hero — чьё фото, info — строка героя из upgrades.gd, room — где он работает.
 func show_hero(hero: String, info: Dictionary, room: String, animate: bool) -> void:
-	var picture := Art.hero_texture(hero)
-	var side := picture.get_width() * (0.74 if FACE_X.has(hero) else 0.78)
-	_photo = AtlasTexture.new()
-	_photo.atlas = picture
-	var middle: float = picture.get_width() * FACE_X.get(hero, 0.5)
-	_photo.region = Rect2(middle - side / 2.0, 0.0, side, side * PHOTO.size.y / PHOTO.size.x)
+	var path := "res://assets/heroes/%s_photo.webp" % hero
+	if ResourceLoader.exists(path):  # снимок для пропуска, со своей мимикой
+		_photo = load(path)
+	else:
+		var picture := Art.hero_texture(hero)
+		var side := picture.get_width() * 0.78
+		var face := AtlasTexture.new()
+		face.atlas = picture
+		var left := (picture.get_width() - side) / 2.0
+		face.region = Rect2(left, 0.0, side, side * PHOTO.size.y / PHOTO.size.x)
+		_photo = face
 	name_label.text = info["name"]
 	# Имя длиннее «Охранника» не должно наехать на штрихкод.
 	name_label.add_theme_font_size_override(
