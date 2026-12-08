@@ -9,6 +9,9 @@ uniform sampler2D room : filter_linear, repeat_disable;
 uniform sampler2D room_dim : filter_linear, repeat_disable;  // та же комната с просевшим неоном
 uniform sampler2D depth_map : filter_linear, repeat_disable;
 uniform float dim : hint_range(0.0, 1.0) = 0.0;
+// Сколько света добавляет в комнату киноэкран за окном: снято белым, цвет и яркость даёт идущий фильм.
+uniform sampler2D room_glow : filter_linear, repeat_disable, hint_default_black;
+uniform vec3 glow = vec3(0.0);
 uniform float yaw = 0.0;
 uniform float pitch_sin = 0.5;
 uniform vec2 view = vec2(720.0, 1280.0);  // размер кадра в единицах вёрстки
@@ -58,5 +61,6 @@ vec2 find(vec2 seen) {
 void fragment() {
 	vec2 uv = to_uv(find(UV * view - target));
 	vec3 lit = textureLod(room, uv, 0.0).rgb;
-	COLOR = vec4(dim > 0.001 ? mix(lit, textureLod(room_dim, uv, 0.0).rgb, dim) : lit, 1.0);
+	lit = dim > 0.001 ? mix(lit, textureLod(room_dim, uv, 0.0).rgb, dim) : lit;
+	COLOR = vec4(lit + textureLod(room_glow, uv, 0.0).rgb * glow, 1.0);
 }

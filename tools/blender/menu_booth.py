@@ -5,7 +5,7 @@
 
 Оси Blender: Z вверх. Комната 6x6 м, видимые стены — левая (x = -3) и задняя (y = +3); камера в Godot
 смотрит из угла (+x, -y). Узлы, которые Godot двигает или подсвечивает, названы явно: FeedReel, TakeReel,
-Lens, PortWindow, LampBulb, LampHouse, Indicator, ClockFace, PosterLight, HallLight.
+Lens, PortWindow, HallFilm, LampBulb, LampHouse, Indicator, ClockFace, PosterLight, HallLight.
 """
 
 import importlib
@@ -24,6 +24,8 @@ importlib.reload(kit)  # в живом Blender модуль остаётся в 
 material = kit.material
 
 SCENE_NAME = "ECHO_Booth"
+# Окно в зал на левой стене: середина и размер. За ним по линии взгляда камеры стоит экран.
+WINDOW_Y, WINDOW_Z, WINDOW_W, WINDOW_H = 0.6, 2.45, 3.0, 1.8
 
 
 def build():
@@ -57,10 +59,14 @@ def build():
         "yellow": material("LabelYellow", "#ffe94a", 0.6, 0.0, "#ffe94a", 0.6),
         "shade": material("LampShade", "#8a2a52", 0.6),
         "bulb": material("Bulb", "#ffd28a", 0.2, 0.0, "#ffc46a", 10.0),
-        "poster": material("Poster", "#a0206a", 0.7, 0.0, "#c22a7a", 1.4),
-        "sun": material("PosterSun", "#ffe94a", 0.5, 0.0, "#ffe94a", 3.0),
         "frame": material("Frame", "#140a1a", 0.6),
-        "hall": material("HallDark", "#050309", 1.0),
+        "hall": material("HallDark", "#0d0618", 1.0),
+        "hall_trim": material("HallTrim", "#241238", 0.7),
+        "hall_head": material("HallHead", "#07030e", 1.0),
+        "seat": material("HallSeat", "#3a0d24", 0.9),
+        "curtain": material("HallCurtain", "#8a1636", 0.85),
+        "curtain_dark": material("HallCurtainDark", "#5a0c28", 0.9),
+        "film_screen": material("ScreenHall", "#d8f6ff", 0.5, 0.0, "#d8f6ff", 2.0),
         "screen": material("HallScreen", "#d8f6ff", 0.5, 0.0, "#d8f6ff", 5.0),
         "clock": material("ClockBody", "#120a14", 0.5),
         "paper": material("Paper", "#d9cfe8", 0.9),
@@ -69,15 +75,15 @@ def build():
     # --- Пол и стены уходят за края кадра: сцена занимает весь экран телефона ---
     # Комната открыта к камере: пол тянется вперёд и вправо до x = 7 и y = -7, стены высотой 7 м.
     # В левой стене окошко в зал.
-    kit.shell(b, mats, port=(-0.25, 2.45, 1.3, 0.95))
-    b.box("Rug", (2.8, 2.0, 0.02), (0.5, -1.0, 0.07), mats["rug"], bevel=0.0)
-    b.box("RugInner", (2.4, 1.6, 0.02), (0.5, -1.0, 0.075), mats["rug_in"], bevel=0.0)
+    kit.shell(b, mats, port=(WINDOW_Y, WINDOW_Z, WINDOW_W, WINDOW_H))
+    b.box("Rug", (2.8, 2.0, 0.02), (-1.0, -0.6, 0.07), mats["rug"], bevel=0.0)
+    b.box("RugInner", (2.4, 1.6, 0.02), (-1.0, -0.6, 0.075), mats["rug_in"], bevel=0.0)
     for i in range(9):
         b.box("BattenBack%d" % i, (0.06, 0.05, 3.2), (-2.2 + i * 1.15, 2.98, 2.95), mats["batten"], bevel=0.0)
     for i in range(9):
         y = 2.2 - i * 1.15
-        if abs(y + 0.25) < 0.8:
-            continue  # окошко
+        if abs(y - WINDOW_Y) < WINDOW_W / 2 + 0.15:
+            continue  # окно
         b.box("BattenLeft%d" % i, (0.05, 0.06, 3.2), (-2.88, y, 2.95), mats["batten"], bevel=0.0)
     # Вентиляционная решётка и трубы под потолком: верх кадра не пустой.
     b.box("Duct", (0.5, 10.4, 0.5), (-2.6, -1.9, 5.6), mats["metal_dark"], bevel=0.04)
@@ -85,23 +91,44 @@ def build():
     for i in range(6):
         b.box("DuctRing%d" % i, (0.56, 0.08, 0.56), (-2.6, 1.8 - i * 1.6, 5.6), mats["metal"], bevel=0.01)
         b.box("DuctRingBack%d" % i, (0.08, 0.56, 0.56), (-1.2 + i * 1.6, 2.7, 5.6), mats["metal"], bevel=0.01)
-    # Рамка окошка и зал за ним: темнота, далёкий светящийся экран, головы последнего ряда.
+    # Окно: толстая рама со скруглёнными углами, подоконник, на который удобно ставить попкорн.
+    y0, y1 = WINDOW_Y - WINDOW_W / 2, WINDOW_Y + WINDOW_W / 2
+    z0, z1 = WINDOW_Z - WINDOW_H / 2, WINDOW_Z + WINDOW_H / 2
     for name, size, loc in (
-        ("PortFrameTop", (0.4, 1.46, 0.08), (-2.9, -0.25, 2.96)),
-        ("PortFrameBottom", (0.44, 1.46, 0.1), (-2.88, -0.25, 1.94)),
-        ("PortFrameA", (0.4, 0.08, 1.04), (-2.9, -0.94, 2.45)),
-        ("PortFrameB", (0.4, 0.08, 1.04), (-2.9, 0.44, 2.45)),
+        ("PortFrameTop", (0.42, WINDOW_W + 0.24, 0.12), (-2.9, WINDOW_Y, z1 + 0.05)),
+        ("PortFrameBottom", (0.62, WINDOW_W + 0.32, 0.10), (-2.80, WINDOW_Y, z0 - 0.04)),
+        ("PortFrameA", (0.42, 0.12, WINDOW_H), (-2.9, y0 - 0.05, WINDOW_Z)),
+        ("PortFrameB", (0.42, 0.12, WINDOW_H), (-2.9, y1 + 0.05, WINDOW_Z)),
     ):
-        b.box(name, size, loc, mats["metal_dark"], bevel=0.01)
-    b.box("Hall", (0.1, 2.4, 1.8), (-3.9, -0.25, 2.45), mats["hall"], bevel=0.0)
-    b.box("HallScreen", (0.02, 0.9, 0.5), (-3.84, -0.25, 2.6), mats["screen"], bevel=0.0)
-    for i in range(4):
-        b.sphere("HallHead%d" % i, 0.11, (-3.5, -0.75 + i * 0.33, 2.05), mats["hall"])
-    b.empty("PortWindow", (-3.2, -0.25, 2.5))
-    b.empty("HallLight", (-3.6, -0.25, 2.5))
+        b.box(name, size, loc, mats["metal_dark"], bevel=0.03)
+    for y in (y0 + 0.05, y1 - 0.05):
+        for z in (z0 + 0.05, z1 - 0.05):
+            b.cylinder("PortBolt", 0.035, 0.06, (-2.67, y + (0.1 if y > WINDOW_Y else -0.1), z), mats["metal_light"], axis="X")
+    # Зал: экран стоит ровно за окном по линии взгляда камеры, вокруг занавес, внизу затылки зрителей.
+    far = 2.2
+    sx, sy, sz = -3.0 - far, WINDOW_Y + far, WINDOW_Z - 0.88 * far
+    b.box("HallWall", (0.1, 14.0, 12.0), (sx - 0.35, sy, sz), mats["hall"], bevel=0.0)
+    b.box("HallScreenFrame", (0.08, 2.16, 1.50), (sx - 0.05, sy, sz + 0.10), mats["hall_trim"], bevel=0.02)
+    b.box("HallFilm", (0.02, 2.00, 1.334), (sx + 0.02, sy, sz + 0.10), mats["film_screen"], bevel=0.0)
+    for side in (-1, 1):
+        for i in range(9):
+            y = sy + side * (1.16 + i * 0.17)
+            b.cylinder("Curtain", 0.10, 2.9, (sx + 0.10 - 0.05 * (i % 2), y, sz + 0.2), mats["curtain" if i % 2 else "curtain_dark"], segments=14)
+    b.box("CurtainTop", (0.24, 6.2, 0.42), (sx + 0.14, sy, sz + 1.20), mats["curtain_dark"], bevel=0.08)
+    for i in range(15):
+        b.sphere("CurtainScallop", 0.17, (sx + 0.24, sy - 2.45 + i * 0.35, sz + 1.02), mats["curtain"], scale=(0.5, 1.0, 0.9))
+    for row, (back, low) in enumerate(((1.45, 0.86), (0.75, 0.90))):
+        rx, ry, rz = -3.0 - back, WINDOW_Y + back, WINDOW_Z - 0.88 * back - low
+        for i in range(9):
+            y = ry - 1.9 + i * 0.46 + row * 0.21
+            b.box("HallSeat", (0.16, 0.38, 0.62), (rx, y, rz - 0.18), mats["seat"], bevel=0.07)
+            if (i * 5 + row * 3) % 4 != 0:  # зал полупустой: сеанс ночной
+                b.sphere("HallHead", 0.125, (rx + 0.02, y, rz + 0.24), mats["hall_head"], scale=(0.95, 0.9, 1.1))
+    b.empty("PortWindow", (-3.05, WINDOW_Y + 0.35, WINDOW_Z + 0.05))
+    b.empty("HallLight", (-2.2, WINDOW_Y, WINDOW_Z))
 
     # --- Проектор ---
-    proj = b.empty("Projector", (0.55, -0.25, 0.0))
+    proj = b.empty("Projector", (-0.10, 1.20, 0.0))
     b.box("ProjBase", (1.8, 1.25, 0.14), (0, 0, 0.07), mats["metal_dark"], proj, bevel=0.03)
     b.box("ProjColumn", (0.7, 0.7, 1.35), (0.05, 0.05, 0.8), mats["metal"], proj, bevel=0.05)
     b.box("ProjBody", (1.5, 0.92, 1.0), (0.0, 0.0, 1.95), mats["metal"], proj, bevel=0.08)
@@ -118,7 +145,9 @@ def build():
     b.empty("LampHouse", (1.08, -0.6, 1.98), proj)
     for i in range(5):
         b.box("Vent%d" % i, (0.5, 0.03, 0.05), (1.08, -0.415, 1.66 + i * 0.15), mats["vent"], proj, bevel=0.0)
-    b.cylinder("Chimney", 0.15, 4.5, (1.08, 0.0, 4.8), mats["metal_dark"], proj, bevel=0.01)
+    b.cylinder("Chimney", 0.13, 0.7, (1.08, 0.0, 2.9), mats["metal_dark"], proj, bevel=0.01)
+    b.sphere("ChimneyElbow", 0.15, (1.08, 0.0, 3.25), mats["metal_dark"], proj)
+    b.cylinder("ChimneyPipe", 0.13, 1.9, (1.08, 0.95, 3.25), mats["metal_dark"], proj, axis="Y", bevel=0.01)
     b.cylinder("ChimneyCollar", 0.2, 0.1, (1.08, 0.0, 2.62), mats["metal_light"], proj, bevel=0.01)
     b.cylinder("Knob", 0.07, 0.12, (1.48, -0.25, 2.2), mats["metal_light"], proj, axis="X", bevel=0.01)
     b.sphere("Indicator", 0.045, (0.58, -0.48, 2.34), mats["indicator"], proj)
@@ -137,34 +166,25 @@ def build():
         strip.rotation_euler = (0, rot, 0)
 
     # --- Столик у левой стены: коробки с плёнкой и лампа ---
-    b.box("TableTop", (1.5, 0.95, 0.08), (-2.0, -1.75, 0.98), mats["wood"], bevel=0.02)
+    b.box("TableTop", (1.1, 0.95, 0.08), (-2.42, -1.35, 0.98), mats["wood"], bevel=0.02)
     for dx, dy in ((-0.65, -0.38), (0.65, -0.38), (-0.65, 0.38), (0.65, 0.38)):
-        b.box("TableLeg", (0.08, 0.08, 0.94), (-2.0 + dx, -1.75 + dy, 0.47), mats["wood_dark"], bevel=0.01)
+        b.box("TableLeg", (0.08, 0.08, 0.94), (-2.42 + dx * 0.7, -1.35 + dy, 0.47), mats["wood_dark"], bevel=0.01)
     labels = ("pink", "cyan", "yellow")
     for i in range(3):
         z = 1.07 + i * 0.105
-        b.cylinder("TableCan%d" % i, 0.34, 0.09, (-2.25 + i * 0.03, -1.75, z), mats["can"], bevel=0.01)
-        b.cylinder("TableCanBand%d" % i, 0.345, 0.03, (-2.25 + i * 0.03, -1.75, z), mats[labels[i]])
-    b.cylinder("LampBase", 0.15, 0.05, (-1.55, -1.55, 1.05), mats["metal_dark"], bevel=0.01)
-    arm = b.cylinder("LampArm", 0.025, 0.55, (-1.6, -1.55, 1.3), mats["metal_dark"])
+        b.cylinder("TableCan%d" % i, 0.34, 0.09, (-2.60 + i * 0.03, -1.45, z), mats["can"], bevel=0.01)
+        b.cylinder("TableCanBand%d" % i, 0.345, 0.03, (-2.60 + i * 0.03, -1.45, z), mats[labels[i]])
+    b.cylinder("LampBase", 0.15, 0.05, (-2.12, -1.18, 1.05), mats["metal_dark"], bevel=0.01)
+    arm = b.cylinder("LampArm", 0.025, 0.55, (-2.17, -1.18, 1.3), mats["metal_dark"])
     arm.rotation_euler = (0, -0.35, 0)
-    shade = b.cylinder("LampShade", 0.24, 0.26, (-1.72, -1.55, 1.56), mats["shade"], top=0.07)
+    shade = b.cylinder("LampShade", 0.24, 0.26, (-2.29, -1.18, 1.56), mats["shade"], top=0.07)
     shade.rotation_euler = (0, 0.5, 0)
-    b.sphere("Bulb", 0.07, (-1.75, -1.55, 1.5), mats["bulb"])
-    b.empty("LampBulb", (-1.78, -1.55, 1.42))
-    # Табурет механика.
-    b.cylinder("StoolSeat", 0.3, 0.07, (-1.1, -0.6, 0.66), mats["wood"], bevel=0.015)
-    for i in range(3):
-        a = i * 2 * math.pi / 3
-        leg = b.cylinder("StoolLeg%d" % i, 0.03, 0.64, (-1.1 + math.cos(a) * 0.18, -0.6 + math.sin(a) * 0.18, 0.32), mats["wood_dark"])
-        leg.rotation_euler = (math.sin(a) * 0.18, -math.cos(a) * 0.18, 0)
-
+    b.sphere("Bulb", 0.07, (-2.32, -1.18, 1.5), mats["bulb"])
+    b.empty("LampBulb", (-2.35, -1.18, 1.42))
     # --- Задняя стена: афиша, часы, полка с коробками ---
-    b.box("PosterFrame", (1.3, 0.06, 1.8), (-0.15, 2.95, 2.75), mats["frame"], bevel=0.01)
-    b.box("Poster", (1.16, 0.02, 1.66), (-0.15, 2.91, 2.75), mats["poster"], bevel=0.0)
-    b.cylinder("PosterSun", 0.27, 0.02, (-0.15, 2.895, 3.05), mats["sun"], axis="Y")
-    b.empty("PosterLight", (-0.15, 2.4, 2.75))
-    b.empty("PosterText", (-0.15, 2.88, 2.25))
+    b.box("PosterFrame", (1.16, 0.06, 1.90), (-1.35, 2.95, 2.95), mats["frame"], bevel=0.01)
+    b.empty("PosterLight", (-1.35, 2.4, 2.95))
+    b.empty("PosterText", (-1.35, 2.90, 2.95))
     b.box("Clock", (0.95, 0.08, 0.36), (1.25, 2.95, 3.85), mats["clock"], bevel=0.02)
     b.empty("ClockFace", (1.25, 2.9, 3.85))
     for z in (2.15, 2.95):
@@ -184,7 +204,7 @@ def build():
     b.cylinder("Bin", 0.24, 0.55, (2.45, 1.9, 0.33), mats["metal_dark"], top=0.27, bevel=0.01)
 
     # Тележка с бобинами справа от проектора: следующая часть фильма ждёт своей очереди.
-    cart = b.empty("Cart", (2.95, -1.55, 0.0))
+    cart = b.empty("Cart", (1.75, 0.10, 0.0))
     b.box("CartTop", (1.1, 0.7, 0.06), (0, 0, 0.95), mats["metal"], cart, bevel=0.015)
     b.box("CartShelf", (1.1, 0.7, 0.05), (0, 0, 0.35), mats["metal"], cart, bevel=0.015)
     for dx, dy in ((-0.5, -0.3), (0.5, -0.3), (-0.5, 0.3), (0.5, 0.3)):

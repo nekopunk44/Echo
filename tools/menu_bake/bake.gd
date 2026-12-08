@@ -1,10 +1,11 @@
 extends Node
 ## Съёмка комнат меню: из моделей assets/menu/*.glb получаются картинки и живой слой assets/menu/baked.
 ## Запуск после любой правки моделей или света в menu3d (нужен настоящий рендер, без --headless):
-## godot --path . res://tools/menu_bake/bake.tscn, затем godot --headless --path . --import
+## godot --path . res://tools/menu_bake/bake.tscn [-- booth clerk …], затем godot --headless --path . --import
 ## Для каждой комнаты: <имя>.webp — всё неподвижное со светом, тенями и свечением; <имя>_dim.webp — то же
 ## с просевшим неоном; <имя>_depth.png — карта глубины; <имя>.scn — живые предметы, лампы и «ластик»:
-## неподвижные предметы, которые стоят перед живыми, слитые в одну сетку.
+## неподвижные предметы, которые стоят перед живыми, слитые в одну сетку. У проекционной ещё booth_glow.webp:
+## что высвечивает в ней киноэкран (белым; цвет даёт фильм).
 
 const View := preload("res://menu3d/diorama_view.gd")
 const BoothScript := preload("res://menu3d/booth_3d.gd")
@@ -28,8 +29,12 @@ const ANCHOR_KINDS := ["Light", "LightShadow", "Spot", "SpotShadow", "HeroSpot",
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 	View.from_models = true
-	await _bake("booth", BoothScript.new(), BoothScript.MODEL)
+	var chosen := OS.get_cmdline_user_args()
+	if chosen.is_empty() or "booth" in chosen:
+		await _bake("booth", BoothScript.new(), BoothScript.MODEL)
 	for hero in RoomScript.ROOM_HEROES:
+		if not chosen.is_empty() and not hero in chosen:
+			continue
 		var room := RoomScript.new()
 		room.hero = hero
 		await _bake(hero, room, RoomScript.ROOM_PATH % hero)
@@ -61,6 +66,8 @@ func _bake(id: String, view: View, model_path: String) -> void:
 	for light in model.find_children("*", "Light3D", true, false):  # пятно от мигалки и фонаря застыло бы на стене
 		light.visible = not _is_under(light, model, ["SpinY", "SpinZ", "WeaponSpot"])
 	(await _shoot(view)).save_webp(OUT_DIR + id + ".webp", true, QUALITY)
+	if view is BoothScript:
+		await _shoot_glow(id, view)
 	for neon in view._neon:
 		neon[0].emission_energy_multiplier = neon[1] * View.NEON_DIP
 	var dimmed := await _shoot(view)
@@ -75,6 +82,36 @@ func _bake(id: String, view: View, model_path: String) -> void:
 	view.queue_free()
 	await get_tree().process_frame
 	print("снято: ", id, ", живых сеток ", live.size())
+
+
+## Свет киноэкрана отдельно: все лампы погашены, а то, что светится само, вычитается вторым снимком.
+func _shoot_glow(id: String, view: BoothScript) -> void:
+	var env: Environment = view.world.find_children("*", "WorldEnvironment", true, false)[0].environment
+	var ambient := env.ambient_light_energy
+	env.ambient_light_energy = 0.0
+	var lamps := []
+	for light in view.world.find_children("*", "Light3D", true, false):
+		if light.visible and not light in view.film_lamps:
+			light.visible = false
+			lamps.append(light)
+	for lamp in view.film_lamps:
+		lamp.visible = true
+	var lit := await _shoot(view)
+	for lamp in view.film_lamps:
+		lamp.visible = false
+	var dark := await _shoot(view)
+	for image: Image in [lit, dark]:
+		image.resize(HALF.x, HALF.y, Image.INTERPOLATE_LANCZOS)
+	var with_film := lit.get_data()
+	var without := dark.get_data()
+	for i in with_film.size():
+		with_film[i] = maxi(with_film[i] - without[i], 0)
+	Image.create_from_data(HALF.x, HALF.y, false, Image.FORMAT_RGB8, with_film).save_webp(
+		OUT_DIR + id + "_glow.webp", true, QUALITY
+	)
+	env.ambient_light_energy = ambient
+	for light in lamps:
+		light.visible = true
 
 
 func _shoot(view: View) -> Image:

@@ -1,16 +1,36 @@
 extends "res://menu3d/diorama_view.gd"
 ## Стартовая сцена меню в 3D: изометрическая диорама проекционной (модель assets/menu/booth.glb, собирается
 ## скриптом tools/blender/menu_booth.py). Здесь — свет, луч проектора с пылью и всё, что движется:
-## бобины крутятся, луч мерцает с частотой плёнки, на корпусе мигает лампочка, камера чуть плывёт.
+## бобины крутятся, луч мерцает с частотой плёнки, на корпусе мигает лампочка, камера чуть плывёт. За большим окном зал:
+## на экране идут трейлеры жанров, и комната светлеет и меняет цвет вслед за фильмом (booth_glow.webp, film_light.gd).
 
 const Art := preload("res://core/art.gd")
 const MODEL := "res://assets/menu/booth.glb"
 
+const FilmShader := preload("res://menu3d/hall_film.gdshader")
+const FilmLight := preload("res://menu3d/film_light.gd")
+const TRAILER := "res://assets/covers/trailer_%s.webp"
+const POSTER := "res://assets/covers/%s.webp"
+const GLOW := "booth_glow.webp"
+
 const REEL_SPEED := 0.9
+const FILM_FPS := 12.0
+const FILM_FRAMES := 36
+const FILM_LOOPS := 2  # столько раз трейлер идёт подряд, потом афиша и следующий фильм
+const POSTER_TIME := 2.4
+const FADE := 0.22  # склейка: лампа гаснет и разгорается
+const GLOW_POWER := 1.0
 const FRAME_RATE := 24.0
 const WARM := Color("ffb357")
 const BEAM := Color("fff0cc")
 
+var films: Array = ["horror"]  # афиши жанров, которые игрок уже видел
+var film_colour := Color.BLACK  # чем экран светит в комнату прямо сейчас
+var film_lamps: Array = []  # лампы за окном: нужны только съёмке
+var _film := 0
+var _film_time := 0.0
+var _is_film_ready := false
+var _film_look: ShaderMaterial
 var _model: Node3D
 var _reels: Array = []  # [узел, скорость]
 var _beam_materials: Array = []
@@ -23,8 +43,8 @@ var _frame_clock := 0.0
 
 
 func _init() -> void:
-	view_size = 11.5  # комната заполняет весь экран, края уходят за кадр
-	view_target = Vector3(0.3, 2.4, 0.3)
+	view_size = 7.5  # окно в зал слева, проектор справа, на переднем плане место для Лео
+	view_target = Vector3(-0.784, 2.16, -0.077)
 	sway = 0.035
 
 
@@ -34,6 +54,7 @@ func _build() -> void:
 	_build_lights()
 	_build_beam()
 	_build_labels()
+	_build_film()
 	for reel_def in [["FeedReel", 1.0], ["TakeReel", -1.6]]:
 		var node := _find(reel_def[0])
 		if node != null:
@@ -45,6 +66,7 @@ func _build() -> void:
 
 
 func _tick(delta: float) -> void:
+	_run_film(delta)
 	for reel in _reels:
 		reel[0].rotation.z = -time * REEL_SPEED * reel[1]
 	_frame_clock += delta
@@ -64,8 +86,7 @@ func _tick(delta: float) -> void:
 func _build_lights() -> void:
 	_bulb = _omni("LampBulb", WARM, 2.4, 4.5, true)
 	_omni("LampHouse", Color("ff8a3c"), 1.6, 3.0, false)
-	_omni("HallLight", Color("8ad8ff"), 1.2, 2.2, false)
-	_omni("PosterLight", Art.PINK, 1.0, 2.6, false)
+	_omni("PosterLight", Color("ffd0a0"), 1.6, 2.2, false)
 	var lens := _find("Lens")
 	var port := _find("PortWindow")
 	if lens != null and port != null:
@@ -92,6 +113,85 @@ func _omni(anchor: String, color: Color, energy: float, light_range: float, shad
 	return light
 
 
+## Экран в зале. На съёмке вместо фильма за окном две белые лампы: прямой свет рисует на полу окно, второй — отсвет.
+func _build_film() -> void:
+	var screen := _find("HallFilm") as MeshInstance3D
+	if screen == null:
+		return
+	_film_look = ShaderMaterial.new()
+	_film_look.shader = FilmShader
+	_film_look.set_shader_parameter("centre", screen.global_position)
+	screen.set_surface_override_material(0, _film_look)
+	if not from_models:
+		(_picture.material as ShaderMaterial).set_shader_parameter("room_glow", load(BAKED_PATH % GLOW))
+		_start_film()
+		return
+	var through := SpotLight3D.new()
+	through.light_energy = 14.0
+	through.spot_range = 10.0
+	through.spot_angle = 40.0
+	through.spot_attenuation = 0.6
+	through.shadow_enabled = true
+	world.add_child(through)
+	through.look_at_from_position(Vector3(-5.0, 3.7, -0.7), Vector3(-0.9, 0.0, -0.1))
+	var around := _omni("HallLight", Color.WHITE, 1.6, 4.6, false)
+	film_lamps = [through, around]
+	for lamp in film_lamps:
+		lamp.visible = false
+
+
+## Какие фильмы крутить: игрок видит только те жанры, что уже открыл.
+func show_films(ids: Array) -> void:
+	if ids == films or ids.is_empty():
+		return
+	films = ids
+	_film = 0
+	if _film_look != null and not from_models:
+		_start_film()
+
+
+func _start_film() -> void:
+	_is_film_ready = false
+	_film_time = 0.0
+	_film_look.set_shader_parameter("film", null)
+	_film_look.set_shader_parameter("poster", load(POSTER % films[_film]))
+	ResourceLoader.load_threaded_request(TRAILER % films[_film])
+
+
+## Трейлер, афиша, следующий фильм. Пока лист трейлера читается с диска, на экране афиша.
+func _run_film(delta: float) -> void:
+	if _film_look == null or from_models:
+		return
+	var id: String = films[_film]
+	if not _is_film_ready:
+		var path := TRAILER % id
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			_film_look.set_shader_parameter("film", ResourceLoader.load_threaded_get(path))
+			_is_film_ready = true
+			_film_time = 0.0
+	_film_time += delta
+	var action := FILM_LOOPS * FILM_FRAMES / FILM_FPS
+	var is_poster := not _is_film_ready or _film_time >= action
+	if _is_film_ready and _film_time >= action + POSTER_TIME:
+		if films.size() > 1:
+			_film = (_film + 1) % films.size()
+			_start_film()
+		else:
+			_film_time = 0.0
+		is_poster = films.size() > 1
+	var edge := minf(absf(_film_time - action), minf(_film_time, absf(action + POSTER_TIME - _film_time)))
+	var lamp := smoothstep(0.0, FADE, edge) * (0.93 + 0.07 * _flicker)
+	var frame := posmod(floori(_film_time * FILM_FPS), FILM_FRAMES)
+	_film_look.set_shader_parameter("frame", frame)
+	_film_look.set_shader_parameter("still", 1.0 if is_poster else 0.0)
+	_film_look.set_shader_parameter("pan", 0.12 + 0.4 * clampf((_film_time - action) / POSTER_TIME, 0.0, 1.0))
+	_film_look.set_shader_parameter("shown", lamp)
+	var light: Color = FilmLight.POSTERS[id] if is_poster else FilmLight.TRAILERS[id][frame]
+	film_colour = film_colour.lerp(light * lamp, 0.45)  # глаз и пыль в луче чуть смягчают скачки
+	var power := film_colour * GLOW_POWER
+	(_picture.material as ShaderMaterial).set_shader_parameter("glow", Vector3(power.r, power.g, power.b))
+
+
 ## Луч проектора: два вложенных конуса от объектива к окошку и пыль внутри.
 func _build_beam() -> void:
 	var lens := _find("Lens")
@@ -101,7 +201,7 @@ func _build_beam() -> void:
 	var from := lens.global_position
 	var to := port.global_position
 	var length := from.distance_to(to)
-	for def in [[0.07, 0.5, 0.10], [0.04, 0.3, 0.12]]:
+	for def in [[0.07, 0.5, 0.055], [0.04, 0.3, 0.065]]:
 		var cone := Node3D.new()
 		world.add_child(cone)
 		D.aim_y(cone, to, from)
@@ -121,9 +221,17 @@ func _build_labels() -> void:
 	if face != null:
 		_clock = D.label(world, "23:58", face.global_position + Vector3(0, 0, 0.03), Art.OSD_FONT, 34, Color("ff4d4d"))
 	var poster := _find("PosterText")
-	if poster != null and from_models:  # афиша не меняется: она уже на картинке
-		D.label(world, "СЕАНС", poster.global_position + Vector3(0, 0.08, 0.04), Art.BOLD_FONT, 52, Art.WHITE)
-		D.label(world, "23:00", poster.global_position + Vector3(0, -0.2, 0.04), Art.OSD_FONT, 30, Art.WHITE)
+	if poster != null and from_models:  # афиша на стене не меняется: она остаётся на картинке комнаты
+		var paper := MeshInstance3D.new()
+		var sheet := QuadMesh.new()
+		sheet.size = Vector2(1.02, 1.76)
+		var print_look := StandardMaterial3D.new()
+		print_look.albedo_texture = load(POSTER % "western")
+		print_look.roughness = 0.9
+		paper.mesh = sheet
+		paper.material_override = print_look
+		_model.add_child(paper)
+		paper.global_position = poster.global_position
 
 
 func _find(node_name: String) -> Node3D:
