@@ -1,6 +1,7 @@
 extends Control
-## Герои на киноплёнке: каждый — кадр с крупным лицом на фоне своего цвета. Выбранный кадр светится, будто за ним лампа
-## проектора, остальные в тени; при выборе плёнка протягивается в его сторону.
+## Герои на киноплёнке: в кадре не лицо (оно уже есть на бейдже, а сам герой стоит в комнате), а вещь, по которой его
+## узнают. Выбранный кадр светится, будто за ним лампа проектора, вещь в нём покачивается; остальные в тени. При выборе
+## плёнка протягивается в его сторону.
 
 signal picked(hero: String)
 
@@ -14,13 +15,11 @@ const GAP := 12.0
 const HOLE_EVERY := 28.0
 const COLORS := {
 	"clerk": [Color("7a4ae0"), Color("00d8f0")],
-	"courier": [Color("d8a010"), Color("ff6a3a")],
+	"courier": [Color("0a8fa8"), Color("9af07a")],
 	"guard": [Color("2a5ac8"), Color("6ae0ff")],
-	"projectionist": [Color("8a2a9a"), Color("ff8ac0")],
+	"projectionist": [Color("c8283c"), Color("ffb04a")],
 }
-# Какая часть рисунка попадает в кадр: ширина в долях картинки и сдвиг вниз. Лицо должно быть крупным.
-const CROPS := {"clerk": [1.12, 0.05]}
-const CROP := [0.98, 0.02]
+const THING := "res://assets/heroes/thing_%s.webp"
 
 var cards: Array = []
 var _heroes: Array = []
@@ -41,11 +40,12 @@ func _init(heroes: Array, names: Array) -> void:
 		card.size = FRAME
 		card.pivot_offset = FRAME / 2.0
 		card.focus_mode = Control.FOCUS_NONE
+		card.clip_contents = true  # вещь покачивается, но из кадра не вылезает
 		card.tooltip_text = names[i]
 		for state_name: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 			card.add_theme_stylebox_override(state_name, StyleBoxEmpty.new())
 		card.pressed.connect(func(): picked.emit(heroes[i]))
-		card.draw.connect(_draw_card.bind(card, heroes[i], _portrait(heroes[i])))
+		card.draw.connect(_draw_card.bind(card, heroes[i], load(THING % heroes[i])))
 		add_child(card)
 		cards.append(card)
 
@@ -73,8 +73,8 @@ func _process(delta: float) -> void:
 		var step := _pull * (1.0 - exp(-9.0 * delta))
 		_pull -= step
 		_roll += step
-		queue_redraw()
-	cards[_heroes.find(_chosen)].queue_redraw()  # лампа за кадром дрожит
+	queue_redraw()  # лампа за кадром дрожит
+	cards[_heroes.find(_chosen)].queue_redraw()
 
 
 func _draw() -> void:
@@ -85,29 +85,22 @@ func _draw() -> void:
 	for i in range(-1, 27):
 		for y: float in [5.0, HEIGHT - 14.0]:
 			draw_rect(Rect2(i * HOLE_EVERY + shift, y, 15, 9), Color("4a3278"))
+	var lamp := Color(Art.YELLOW, 0.30 + 0.05 * sin(_time * 23.0) * sin(_time * 7.0))
+	FxKit.glow(self, cards[_heroes.find(_chosen)].position + FRAME / 2.0, 150.0, lamp)
 
 
-func _portrait(hero: String) -> AtlasTexture:
-	var picture := Art.hero_texture(hero)
-	var crop: Array = CROPS.get(hero, CROP)
-	var width: float = picture.get_width() * crop[0]
-	var part := AtlasTexture.new()
-	part.atlas = picture
-	part.region = Rect2(
-		(picture.get_width() - width) / 2.0, picture.get_width() * crop[1], width, width * FRAME.y / FRAME.x
-	)
-	return part
-
-
-func _draw_card(card: Button, hero: String, portrait: AtlasTexture) -> void:
+func _draw_card(card: Button, hero: String, thing: Texture2D) -> void:
 	var is_chosen := hero == _chosen
 	var colors: Array = COLORS[hero]
 	var place := Rect2(Vector2.ZERO, FRAME)
-	if is_chosen:
-		FxKit.glow(card, FRAME / 2.0, 150.0, Color(Art.YELLOW, 0.30 + 0.05 * sin(_time * 23.0) * sin(_time * 7.0)))
 	card.draw_rect(place, colors[0])
 	card.draw_texture_rect(DOTS, place, false, Color(colors[1], 0.85))
-	card.draw_texture_rect(portrait, place, false)
+	var sway := sin(_time * 2.2) if is_chosen else 0.0
+	card.draw_set_transform(
+		FRAME / 2.0 + Vector2(0, 2.0 * sway), 0.035 * sway, Vector2.ONE * (1.04 if is_chosen else 0.96)
+	)
+	card.draw_texture_rect(thing, Rect2(-FRAME / 2.0, FRAME), false)
+	card.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if not is_chosen:
 		card.draw_rect(place, Color(0.04, 0.02, 0.12, 0.52))
 	card.draw_rect(place, Art.YELLOW if is_chosen else Color("0a0418"), false, 6.0 if is_chosen else 3.0)

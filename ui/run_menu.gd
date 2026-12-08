@@ -348,7 +348,8 @@ func _back_to_title() -> void:
 ## О герое рассказывает его бейдж, об оружии — ценник у прилавка.
 func _build_hero_info() -> void:
 	badge = BadgeScript.new()
-	badge.position = Vector2(22, 134)
+	badge.position = Vector2(95, 146)  # между стрелкой «назад» и коробкой: не над самой головой героя
+	badge.scale = Vector2.ONE * 0.9
 	select_page.add_child(badge)
 	var price := TextureRect.new()
 	price.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

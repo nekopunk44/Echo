@@ -26,7 +26,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_label = _label(Vector2(140, 60), Vector2(210, 48), 38, INK)
 	name_label.add_theme_font_override("font", Art.BOLD_FONT)
-	room_label = _label(Vector2(140, 104), Vector2(300, 24), 18, Color("8a2a9a"))
+	room_label = _label(Vector2(140, 104), Vector2(300, 24), 20, Color("8a2a9a"))
 	room_label.add_theme_font_override("font", Art.BOLD_FONT)
 	trait_label = _label(Vector2(140, 128), Vector2(304, 54), 20, INK)
 	trait_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
