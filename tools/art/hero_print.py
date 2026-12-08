@@ -55,8 +55,9 @@ def blur(field, radius):
     return np.asarray(Image.fromarray(np.uint8(np.clip(field, 0, 1) * 255)).filter(ImageFilter.GaussianBlur(radius)), float) / 255.0
 
 
-def printed(ink_path, lit_path, flow_path, px, seed, is_big):
-    """Готовый кадр. px — точек в метре у карт (итог вдвое мельче); is_big — крупный рисунок меню: фактуры мельче и подробнее."""
+def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False):
+    """Готовый кадр. px — точек в метре у карт (итог вдвое мельче); is_big — крупный рисунок меню: фактуры мельче и подробнее.
+    is_solid — предмет, а не человек: объём важнее ткани, поэтому тени в три ступени и твёрдый блик."""
     flat = np.asarray(Image.open(ink_path).convert("RGBA"), float)
     lit = np.asarray(Image.open(lit_path).convert("RGBA"), float) / 255.0
     raw = np.asarray(Image.open(flow_path).convert("RGBA"), float) / 255.0
@@ -77,7 +78,7 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big):
     shade = np.clip(lush * np.array([0.58, 0.36, 0.80]) + np.array([0.05, 0.01, 0.11]), 0, 1)
     shade = np.where((kind == SKIN)[..., None], np.clip(lush * np.array([0.86, 0.52, 0.62]) + np.array([0.04, 0, 0.04]), 0, 1), shade)
     # Резина в тени остаётся своего цвета: иначе подошва на бегу сливается с тушью.
-    shade = np.where((kind == RUBBER)[..., None], np.clip(lush * np.array([0.78, 0.62, 0.86]), 0, 1), shade)
+    shade = np.where((kind == RUBBER)[..., None] & (not is_solid), np.clip(lush * np.array([0.78, 0.62, 0.86]), 0, 1), shade)
     deep = np.clip(shade * np.array([0.52, 0.42, 0.70]), 0, 1)
     bright = np.clip(lush * 1.06 + np.array([0.22, 0.18, 0.10]), 0, 1)
     out = lush.copy()
@@ -126,6 +127,9 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big):
 
     # ---------------------------------------------------------------- свет
     light = light + (smooth_noise((h, w), int(unit * 9), rng) - 0.5) * 0.07
+    if is_solid:  # без поверхности — значит, светится само: лампа, стекло фонаря
+        light = np.where(kind == PLAIN, 0.75, light)
+        face = np.where(kind == PLAIN, 1.0, face)
     pitch = unit * (1.9 if is_big else 1.75)
     p, q = (xx + yy) * 0.7071 / pitch, (yy - xx) * 0.7071 / pitch
     dot = np.hypot(p - np.round(p), q - np.round(q)) * 1.42  # 0 в центре точки, 1 в углу клетки
@@ -139,6 +143,14 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big):
     strokes = wave(u + 0.02 * np.sin(v * 40), 20 // thin)
     lay(deep, screen(np.clip((0.40 - light) / 0.26, 0, 0.62), strokes, 0.18) * (1 - on(SKIN, RUBBER)) * 0.9)
     lay(bright, screen(np.clip((light - 0.90) / 0.12, 0, 0.7), dot) * (1 - on(RUBBER, SATIN, HAIR)) * 0.8)
+    if is_solid:
+        lay(shade, screen(np.clip((0.70 - light) / 0.20, 0, 1), dot))
+        lay(deep, screen(np.clip((0.47 - light) / 0.20, 0, 1), dot))
+        lay(deep * 0.62, screen(np.clip((0.27 - light) / 0.16, 0, 0.9), dot))
+        lay(bright, screen(np.clip((light - 0.80) / 0.12, 0, 1), dot) * 0.9)
+        lay(np.array([1.0, 1.0, 1.0]), soft(light, 0.965, 0.02) * 0.9)
+        # Снизу и сбоку предмет подсвечен голубым: край отделяется от собственной тени.
+        lay(np.array([0.30, 0.75, 1.0]), screen(np.clip((0.55 - face) / 0.30, 0, 0.7) * soft(0.55 - light, 0.0, 0.2), dot) * 0.8)
     rough = smooth_noise((h, w), int(unit * 4), rng) * 0.10
     # Цветной кант держится у края: иначе плоский бок (пятка кеда, спина) заливало бы им целиком.
     near = soft(blur(np.maximum(ink, 1 - alpha), unit * 1.5), 0.13, 0.10)

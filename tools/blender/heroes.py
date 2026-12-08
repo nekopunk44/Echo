@@ -18,7 +18,7 @@ import bpy  # noqa: E402
 import kit  # noqa: E402
 import leo_act  # noqa: E402
 from hero_kit import CANVAS, COTTON, DENIM, HAIR, RIB, RUBBER, SATIN, SKIN  # noqa: E402
-from hero_kit import Figure, V, bent, flat, place, running_foot, show  # noqa: E402
+from hero_kit import SHADOWS, Figure, V, bent, flat, place, running_foot, show  # noqa: E402
 from set_kit import outline_material  # noqa: E402
 
 WALK = 8
@@ -374,6 +374,10 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
     render.image_settings.color_mode = "RGBA"
     for which, ending, samples in (("Paint", "ink", 8), ("Light", "lit", 4), ("Flow", "flow", 1))[: 1 if rough else 3]:
         show(which)
+        if SHADOWS["far"] > 0:  # свет считается без обводки: её оболочка загораживала бы предмету всё небо
+            for obj in scene.objects:
+                if "Ink" in obj.modifiers:
+                    obj.modifiers["Ink"].show_render = which != "Light"
         scene.cycles.samples = 3 if rough else samples
         scene.cycles.filter_width = 1.2 if which != "Flow" else 0.01  # карту течения нельзя смазывать на границах
         render.image_settings.color_depth = "16" if which == "Flow" else "8"

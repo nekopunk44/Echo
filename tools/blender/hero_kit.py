@@ -18,6 +18,7 @@ LIGHT = V((-0.45, -0.62, 0.64)).normalized()
 # Из чего сделана поверхность: рисунок ткани кладёт tools/art/hero_print.py, номера там те же.
 PLAIN, SKIN, HAIR, SATIN, COTTON, RIB, DENIM, CANVAS, RUBBER = range(9)
 FLOW = 0.32  # метров в одном обороте карты течения
+SHADOWS = {"far": 0.0}  # на сколько метров детали затеняют друг друга; 0 — свет зависит только от наклона (герои)
 
 
 def flat(name, color, kind=PLAIN):
@@ -50,7 +51,30 @@ def flat(name, color, kind=PLAIN):
         return half.outputs[0]
 
     mix = nodes.new("ShaderNodeCombineColor")
-    links.new(dot("Normal", LIGHT), mix.inputs[0])
+    if SHADOWS["far"] > 0:  # луч к свету упирается в соседнюю деталь — там тень; щели и стыки темнее сами
+        shade = nodes.new("ShaderNodeAmbientOcclusion")
+        shade.samples = 24
+        shade.inputs["Distance"].default_value = SHADOWS["far"]
+        aim = nodes.new("ShaderNodeVectorMath")
+        aim.operation = "ADD"
+        aim.inputs[1].default_value = LIGHT * 1.4
+        links.new(geometry.outputs["Normal"], aim.inputs[0])
+        turn = nodes.new("ShaderNodeVectorMath")
+        turn.operation = "NORMALIZE"
+        links.new(aim.outputs[0], turn.inputs[0])
+        links.new(turn.outputs[0], shade.inputs["Normal"])
+        floor = nodes.new("ShaderNodeMath")
+        floor.operation = "MULTIPLY_ADD"
+        floor.inputs[1].default_value = 0.72
+        floor.inputs[2].default_value = 0.28
+        links.new(shade.outputs["AO"], floor.inputs[0])
+        lit = nodes.new("ShaderNodeMath")
+        lit.operation = "MULTIPLY"
+        links.new(floor.outputs[0], lit.inputs[0])
+        links.new(dot("Normal", LIGHT), lit.inputs[1])
+        links.new(lit.outputs[0], mix.inputs[0])
+    else:
+        links.new(dot("Normal", LIGHT), mix.inputs[0])
     links.new(dot("Normal", "Incoming"), mix.inputs[1])
     links.new(dot("Normal", V((1, 0, 0))), mix.inputs[2])
     light = nodes.new("ShaderNodeEmission")

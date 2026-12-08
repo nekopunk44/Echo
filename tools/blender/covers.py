@@ -221,4 +221,5 @@ def main():
         heroes.shoot(name, "idle", SHOTS.get(name, "cover"), 0, 1, folder, ink, "rough" in args)
 
 
-main()
+if __name__ == "__main__":  # plate() берёт hero_things.py
+    main()
