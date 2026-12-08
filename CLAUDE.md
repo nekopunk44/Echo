@@ -49,7 +49,8 @@
 | `weapons/upgrades.gd`, `weapons/weapons.gd`, `weapons/loadout.gd` | каталог оружия и плёнок (данные), параметры оружия по уровням, сборка игрока |
 | `ui/shelf_tv.gd`, `ui/crt.gdshader`, `tools/trailers/`, `tools/art/trailers.py` | видеодвойка под полкой: трейлеры жанров — настоящий бой, снятый игрой; после заметных перемен в бою их стоит переснять |
 | `ui/shelf_insert.gd`, `ui/shelf_cut.gd` | вставка кассеты: полёт из коробки в щель магнитофона и афиша на весь экран; нажатие проматывает |
-| `ui/clapper_button.gd`, `ui/reel_button.gd`, `ui/film_strip.gd` | низ экрана выбора: «Кампания» — хлопушка (сначала хлопок, потом сигнал `clapped`), «Бесконечный» — бобина, герои — кадры на плёнке |
+| `ui/clapper_button.gd`, `ui/reel_button.gd`, `ui/film_strip.gd` | низ экрана выбора: «Кампания» — хлопушка (сначала хлопок, потом сигнал `clapped`), «Бесконечный» — бобина, герои — их вещи в кадрах на плёнке |
+| `tools/blender/hero_things.py`, `tools/art/hero_things.py` | вещи героев (`assets/heroes/thing_<герой>.webp`): кассета, конёк, фуражка с фонарём, бобина; свет со взаимными тенями (`SHADOWS` в `hero_kit.py`), рисунок с `is_solid` |
 | `ui/staff_badge.gd`, `ui/rental_button.gd`, `assets/menu/props/`, `tools/art/menu_props.py` | предметы экрана выбора вместо рамок: бейдж сотрудника с чертой героя, коробка выбранной кассеты, ценник оружия |
 | `ui/hud.gd`, `ui/levelup_ui.gd`, `ui/run_menu.gd` | HUD (слой 2), экран выбора плёнки с карточками-кадрами (слой 10), меню и экран победы (слой 20) |
 | `ui/hud_header.gd`, `ui/hud_loadout.gd` | шапка боя без подписей (REC, дубли делениями, уровень и опыт), ячейки оружия и плёнок внизу |
