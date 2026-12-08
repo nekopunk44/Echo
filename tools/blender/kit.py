@@ -343,7 +343,7 @@ class Builder:
             obj.rotation_euler = (math.pi / 2, 0, 0)
         elif facing == "+X":
             obj.rotation_euler = (math.pi / 2, 0, math.pi / 2)
-        return obj
+        return obj  # facing="Z" — надпись лежит лицом вверх
 
     def sector_cutter(self, name, r_in, r_out, start, span, depth):
         """Вырез в диске бобины: кольцевой сектор, вытянутый по Y."""

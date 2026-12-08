@@ -5,6 +5,7 @@ extends RefCounted
 enum { PAINT, WOOD, PLASTER, PANEL, TILE, STONE, METAL, CLOTH, CARD }
 
 const BakedShader := preload("res://menu3d/surface_baked.gdshader")
+const PrintShader := preload("res://menu3d/surface_print.gdshader")
 const LiveShader := preload("res://menu3d/surface_live.gdshader")
 
 # Начало имени -> поверхность; первое совпадение. Остальное с металлом — METAL, прочее — PAINT.
@@ -73,6 +74,12 @@ static func _surface(source: StandardMaterial3D, axis: int, is_live: bool) -> Sh
 			kind = rule[1]
 			break
 	var paint := ShaderMaterial.new()
+	if source.resource_name.begins_with("Print"):  # комиксовый рисунок: проектор и вещи вокруг Лео
+		paint.shader = PrintShader
+		paint.set_shader_parameter("tint", source.albedo_color)
+		paint.set_shader_parameter("shine", source.metallic)
+		paint.set_shader_parameter("seed", float(absi(hash(source.resource_name)) % 97) * 0.37)
+		return paint
 	paint.shader = LiveShader if is_live else BakedShader
 	paint.set_shader_parameter("tint", source.albedo_color)
 	paint.set_shader_parameter("rough", source.roughness)

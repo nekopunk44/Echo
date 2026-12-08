@@ -1,7 +1,7 @@
 extends "res://menu3d/diorama_view.gd"
 ## Комната героя на экране выбора в 3D: у каждого своё рабочее место в кинотеатре (модели
 ## assets/menu/room_<герой>.glb, собирает tools/blender/menu_rooms.py). Сам герой — плоский спрайт поверх
-## сцены (menu_hero.gd); здесь — светящийся круг и тень-пятно под ним. Справа над подставкой
+## сцены (menu_hero.gd); здесь — тень-пятно под ним. Справа над подставкой
 ## покачивается стартовое оружие под прожектором. Смена комнаты идёт через VHS-помеху.
 
 const Art := preload("res://core/art.gd")
@@ -46,7 +46,6 @@ var _weapon: Node3D
 var _weapon_basis := Basis.IDENTITY
 var _weapon_y := 0.0
 var _hero_mark: Node3D
-var _ring_material: StandardMaterial3D
 var _weapon_light: SpotLight3D
 var _overlay: Glitch
 
@@ -75,9 +74,6 @@ func _build() -> void:
 	blob.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	blob.albedo_color = Color(0, 0, 0, 0.4)
 	D.cylinder(_hero_mark, 0.62, 0.005, Vector3.ZERO, blob)
-	_ring_material = D.glow(Art.CYAN, 2.0)
-	D.ring(_hero_mark, 0.5, 0.56, Vector3(0, 0.004, 0), _ring_material).rotation.x = 0.0
-	D.halo(_hero_mark, 0.53, 0.34, Vector3(0, 0.006, 0), Color(Art.CYAN, 0.55))
 	for part in _hero_mark.get_children():
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_weapon_light = SpotLight3D.new()
@@ -128,7 +124,6 @@ func _tick(delta: float) -> void:
 			else:
 				_load(_pending)
 				_pending = ""
-	_ring_material.emission_energy_multiplier = 1.6 + 0.9 * sin(time * 3.0)
 	if _weapon != null:
 		_weapon.basis = _weapon_basis * Basis(Vector3.UP, sin(time * 0.7) * WEAPON_SWING)
 		_weapon.position.y = _weapon_y + sin(time * 1.6) * WEAPON_BOB
