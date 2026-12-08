@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Экран «ВИДЕОПРОКАТ»: выбор кассеты для забега. На полке стоят коробки с афишами, их листают пальцем: средняя — та,
-## что пойдёт в забег. Внизу видеомагнитофон: табло показывает кассету, круглая кнопка вставляет её и закрывает экран.
+## что пойдёт в забег. Внизу видеодвойка (shelf_tv.gd): на экране трейлер кассеты, кнопка пуска вставляет её.
 ## Коробка, на которой ещё не снято ни дубля, стоит без афиши. Последняя в ряду — случайная кассета.
 ## Открывается из главного меню поверх него (слой 25, меню 20, реклама 30).
 
@@ -12,10 +12,10 @@ const CassettesScript := preload("res://core/cassettes.gd")
 const Box := preload("res://ui/shelf_box.gd")
 const InsertScript := preload("res://ui/shelf_insert.gd")
 const CutScript := preload("res://ui/shelf_cut.gd")
+const TvScript := preload("res://ui/shelf_tv.gd")
 
 const PLACE := "res://assets/covers/%s.webp"
 const RANDOM_COLOR := Color("ffd23a")
-const LILAC := Color("b69cff")
 const PLATE := Color("1f0f3a")
 const FLOOR := 838.0  # на этой высоте коробки стоят на доске
 const SIDE_STEP := 268.0  # насколько соседняя коробка отстоит от средней
@@ -24,27 +24,21 @@ const SIDE_SCALE := 0.66
 const SLIDE_SPEED := 11.0
 const SWIPE := 48.0  # короче — касание, а не листание
 const SWIPE_ZONE := Vector2(120.0, 940.0)
-const PLAYER_AT := Vector2(20, 1064)
-const SLOT := Vector2(214, 68)  # середина щели магнитофона
+const TV_AT := Vector2(10, 944)
 
 var cassettes  # объект cassettes.gd, передаётся из run_menu до вызова add_child
 var root: Control
 var details_title: Label  # ценник на рейке полки
-var details_note: Label
-var stat_values: Array[Label] = []  # дублей, Цензоров, убито, финалов
+var tv: TvScript
 var cover_buttons: Array = []  # коробки жанров по порядку cassettes.COVERS
 var random_box: Button
 var random_button: Button
 var back_button: Button
-var play_button: Button
-var display: Label
 var _frame: Control
 var _boxes: Array = []  # все коробки: жанры и случайная
 var _tag: Panel
 var _wall: TextureRect
 var _board: TextureRect
-var _player: TextureRect
-var _deck: Control  # магнитофон целиком: вздрагивает, когда кассета встала на место
 var _insertion: InsertScript  # полёт кассеты из коробки в щель
 var _cut: CutScript  # афиша на весь экран: полка сменяется меню под ней
 var _spot := 0.0  # где сейчас стоит ряд; к _goal подъезжает плавно
@@ -70,21 +64,19 @@ func _ready() -> void:
 	_frame = Art.frame(root)
 	_build_shelf()
 	_build_header()
-	_build_stats()
-	_build_player()
+	_build_tv()
 
 
 ## Открыть полку на той кассете, что выбрана. Картинки большие, поэтому живут в памяти, только пока экран открыт.
 func open() -> void:
 	_wall.texture = load(PLACE % "wall")
 	_board.texture = load(PLACE % "board")
-	_player.texture = load(PLACE % "player")
+	tv.turn_on()
 	for i in _boxes.size():
-		var name_id: String = CassettesScript.COVERS[i]["cover"] if i < cover_buttons.size() else "random"
-		_boxes[i].picture = load(PLACE % name_id)
+		_boxes[i].picture = load(PLACE % _cover_id(i))
 	_inserting = false
 	_insertion.stop()
-	_deck.position = PLAYER_AT
+	tv.position = TV_AT
 	root.visible = true
 	_goal = cassettes.selected if cassettes != null and cassettes.selected != cassettes.RANDOM else cover_buttons.size()
 	_spot = _goal
@@ -99,7 +91,8 @@ func close() -> void:
 	root.visible = false
 	_inserting = false
 	_insertion.stop()
-	for picture in [_wall, _board, _player]:
+	tv.turn_off()
+	for picture: TextureRect in [_wall, _board]:
 		picture.texture = null
 	for box in _boxes:
 		box.picture = null
@@ -127,22 +120,21 @@ func refresh() -> void:
 	var tag_style := _style(color if is_ready else Color("6b5a8e"), Color("120a26"), 4)
 	tag_style.set_corner_radius_all(6)
 	_tag.add_theme_stylebox_override("panel", tag_style)
-	play_button.disabled = not is_ready
-	display.text = "НАУГАД" if is_random else "КАССЕТА ГОТОВА" if is_ready else "НЕТ КАССЕТЫ"
-	display.add_theme_color_override("font_color", Art.CYAN if is_ready else Color("5a7a94"))
-	var has_stats := not is_random and is_ready
-	var row: Dictionary = cassettes.stats(i) if has_stats else {}
-	for k in stat_values.size():
-		stat_values[k].get_parent().visible = has_stats
-		if has_stats:
-			stat_values[k].text = str(int(row[["takes", "censors", "kills", "finals"][k]]))
-	details_note.position.y = 1022.0 if has_stats else 978.0
-	if is_random:
-		details_note.text = "Жанр выпадает перед забегом"
+	var stats := {}
+	if is_random:  # у случайной — счёт всех кассет вместе
+		stats = CassettesScript.EMPTY_STATS.duplicate()
+		for k in cover_buttons.size():
+			for id: String in ["takes", "censors", "kills"]:
+				stats[id] += int(cassettes.stats(k)[id])
 	elif is_ready:
-		details_note.text = str(CassettesScript.COVERS[i]["note"])
-	else:
-		details_note.text = "Откроется, когда попадёшь в этот жанр"
+		stats = cassettes.stats(i)
+	var note := "Жанр выпадет перед забегом" if is_random else str(CassettesScript.COVERS[i]["note"])
+	tv.show_tape(_cover_id(i), color, stats, note if is_ready else "Откроется, когда попадёшь в этот жанр")
+
+
+## Имя афиши у коробки i.
+func _cover_id(i: int) -> String:
+	return "random" if i == cover_buttons.size() else CassettesScript.COVERS[i]["cover"]
 
 
 func _process(delta: float) -> void:
@@ -207,29 +199,19 @@ func _on_box_pressed(i: int) -> void:
 
 ## Вставить кассету: она вылетает из коробки в щель, потом афиша разворачивается на весь экран и закрывает собой полку.
 func _insert() -> void:
-	if _inserting or play_button.disabled:
+	if _inserting or tv.play_button.disabled:
 		return
 	_inserting = true
 	_spot = _goal
 	_arrange()
 	var i := _current()
-	var is_random := i == cover_buttons.size()
-	var id: String = "random" if is_random else CassettesScript.COVERS[i]["cover"]
-	display.text = ""
-	_insertion.play(
-		load("res://assets/covers/tape_%s.webp" % id), _boxes[i].color, FLOOR - Box.SIZE.y, PLAYER_AT + SLOT
-	)
-
-
-## Кассета щёлкнула на место.
-func _on_tape_seated() -> void:
-	display.text = "PLAY"
-	display.add_theme_color_override("font_color", Art.CYAN)
+	var tape: Texture2D = load("res://assets/covers/tape_%s.webp" % _cover_id(i))
+	_insertion.play(tape, _boxes[i].color, FLOOR - Box.SIZE.y, TV_AT + TvScript.SLOT)
 
 
 func _on_tape_loaded() -> void:
 	var box: Box = _boxes[_current()]
-	_cut.play(box.picture, box.get_global_rect())
+	_cut.play(box.picture, tv.glass_rect())
 
 
 ## Нажатие во время показа проматывает его.
@@ -244,7 +226,7 @@ func _follow_insertion() -> void:
 	var box: Box = _boxes[_current()]
 	box.scale = _insertion.box_scale()
 	box.rotation = _insertion.box_tilt()
-	_deck.position = PLAYER_AT + _insertion.deck_shake()
+	tv.position = TV_AT + _insertion.deck_shake()
 
 
 func _input(event: InputEvent) -> void:
@@ -351,63 +333,19 @@ func _draw_shuffle() -> void:
 		random_button.draw_colored_polygon([tip, tip + Vector2(-14, -10), tip + Vector2(-14, 10)], RANDOM_COLOR)
 
 
-func _build_stats() -> void:
-	var names := ["дублей", "Цензоров", "убито", "финалов"]
-	for i in names.size():
-		var cell := Control.new()
-		cell.position = Vector2(40.0 + i * 160.0, 944)
-		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_frame.add_child(cell)
-		var value := _label("", Vector2.ZERO, Vector2(160, 44), 36, Art.WHITE)
-		value.add_theme_font_override("font", Art.BOLD_FONT)
-		cell.add_child(value)
-		cell.add_child(_label(names[i], Vector2(0, 42), Vector2(160, 26), 20, LILAC))
-		stat_values.append(value)
-	details_note = _label("", Vector2(30, 1022), Vector2(660, 30), 20, Art.YELLOW)
-	_frame.add_child(details_note)
-
-
-func _build_player() -> void:
-	_deck = Control.new()
-	_deck.position = PLAYER_AT
-	_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_frame.add_child(_deck)
-	_player = _picture(Vector2.ZERO, Vector2(680, 200))
-	_deck.add_child(_player)
-	display = _label("", Vector2(48, 110), Vector2(440, 54), 24, Art.CYAN, HORIZONTAL_ALIGNMENT_LEFT)
-	display.add_theme_font_override("font", Art.OSD_FONT)
-	_deck.add_child(display)
+func _build_tv() -> void:
+	tv = TvScript.new()
+	tv.position = TV_AT
+	tv.play_pressed.connect(_insert)
+	tv.step_pressed.connect(func(way: int): _move_to(_goal + way))
+	_frame.add_child(tv)
 	_insertion = InsertScript.new()
-	_insertion.seated.connect(_on_tape_seated)
+	_insertion.seated.connect(tv.start_film)
 	_insertion.loaded.connect(_on_tape_loaded)
 	_frame.add_child(_insertion)
 	_cut = CutScript.new()
 	_cut.covered.connect(close)
 	add_child(_cut)
-	play_button = Button.new()
-	play_button.position = Vector2(533, 49)
-	play_button.size = Vector2(113, 113)
-	play_button.focus_mode = Control.FOCUS_NONE
-	play_button.tooltip_text = "Вставить кассету"
-	for state_name: String in ["normal", "hover", "pressed", "disabled"]:
-		var style := _style(Art.PINK, Color("ff7ab8"), 4)
-		style.set_corner_radius_all(57)
-		if state_name == "disabled":
-			style.bg_color = Color("3a2a5c")
-			style.border_color = Color("6b5a8e")
-		elif state_name == "pressed":
-			style.bg_color = Color("d61e6f")
-		else:
-			style.shadow_color = Color(Art.PINK, 0.4)
-			style.shadow_size = 12
-		play_button.add_theme_stylebox_override(state_name, style)
-	play_button.pressed.connect(_insert)
-	play_button.draw.connect(
-		func():
-			var tint := Color("6b5a8e") if play_button.disabled else Art.WHITE
-			play_button.draw_colored_polygon([Vector2(44, 34), Vector2(44, 80), Vector2(82, 57)], tint)
-	)
-	_deck.add_child(play_button)
 
 
 func _picture(at: Vector2, area: Vector2) -> TextureRect:

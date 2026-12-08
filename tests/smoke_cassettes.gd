@@ -96,7 +96,7 @@ func shelf() -> void:
 		var details_name: String = t.main.cassettes.COVERS[seen_idx]["name"]
 		t._expect(shelf.details_title.text == details_name, "полка: панель не показывает выбранную кассету")
 		t._expect(
-			int(shelf.stat_values[0].text) == t.main.cassettes.stats(seen_idx)["takes"], "полка: нет статистики кассеты"
+			int(shelf.tv.values[0].text) == t.main.cassettes.stats(seen_idx)["takes"], "полка: нет статистики кассеты"
 		)
 		shelf.close()
 		var tape_name: String = t.main.cassettes.COVERS[seen_idx]["name"]
@@ -119,13 +119,13 @@ func shelf() -> void:
 		shelf._move_to(shelf._goal + 1)
 		var at: int = shelf._current()
 		var is_choosable: bool = at == total or t.main.cassettes.is_seen(at)
-		t._expect(shelf.play_button.disabled != is_choosable, "полка: кнопка пуска у коробки %d" % at)
+		t._expect(shelf.tv.play_button.disabled != is_choosable, "полка: кнопка пуска у коробки %d" % at)
 		if not is_choosable:
 			t._expect(t.main.cassettes.selected == before, "полка: закрытая кассета %d выбралась" % at)
 	t._expect(t.main.cassettes.selected == t.main.cassettes.RANDOM, "полка: круг не вернулся к случайной")
 
 	# Вставка: кассета долетает до щели, афиша закрывает экран, полка закрывается сама; второе нажатие её проматывает
-	shelf.play_button.pressed.emit()
+	shelf.tv.play_button.pressed.emit()
 	t._expect(shelf.is_open() and shelf._inserting, "полка: кнопка пуска не начала вставку")
 	var limit := Time.get_ticks_msec() + 20000
 	while shelf.is_open() and Time.get_ticks_msec() < limit:
