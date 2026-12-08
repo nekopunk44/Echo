@@ -269,6 +269,144 @@ def frame_dots():
     return Image.fromarray(a, "RGBA")
 
 
+# ---------------------------------------------------------------- вывеска ECHO
+
+NEON = (1240, 420)  # две точки на единицу вёрстки
+LETTERS = ("#ff2e88", "#ff2e88", "#ff2e88", "#ffd23a")
+
+
+def tubes():
+    """Трубки вывески: у каждой буквы свои ломаные; «О» — бобина с прорезями. Последняя запись — голубая рамка."""
+    def arc(cx, cy, rx, ry, a0, a1, n=48):
+        return [(cx + rx * np.cos(np.radians(a0 + (a1 - a0) * k / n)), cy + ry * np.sin(np.radians(a0 + (a1 - a0) * k / n))) for k in range(n + 1)]
+
+    top, low, mid = 96, 316, 206
+    e = [[(330, top), (190, top), (170, top + 20), (170, low - 20), (190, low), (330, low)], [(204, mid), (306, mid)]]
+    c = [arc(500, mid, 98, 110, -52, -308)]
+    h = [[(668, top), (668, low)], [(824, top), (824, low)], [(668, mid), (824, mid)]]
+    o = [arc(1002, mid, 110, 110, 0, 360)] + [arc(1002 + 58 * np.cos(np.radians(a)), mid + 58 * np.sin(np.radians(a)), 21, 21, 0, 360, 24) for a in (-90, 30, 150)] + [arc(1002, mid, 13, 13, 0, 360, 16)]
+    frame = [[(96, 40), (1144, 40), (1180, 76), (1180, 336), (1144, 372), (96, 372), (60, 336), (60, 76), (96, 40)]]
+    return [e, c, h, o, frame]
+
+
+def stroke(lines, wide, k=2):
+    image = Image.new("L", (NEON[0] * k, NEON[1] * k), 0)
+    d = ImageDraw.Draw(image)
+    for line in lines:
+        points = [(x * k, y * k) for x, y in line]
+        d.line(points, fill=255, width=round(wide * k), joint="curve")
+        r = wide * k / 2
+        for x, y in (points[0], points[-1]):
+            d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    return np.asarray(image.resize(NEON, Image.LANCZOS), np.float32) / 255.0
+
+
+def neon():
+    """Вывеска тремя листами: щит с погасшими трубками, розовая часть света по буквам и рамка. Свет лежит отдельно:
+    игра зажигает и гасит буквы поодиночке. Лист света — буквы одна под другой, последней рамка."""
+    w, h = NEON
+
+    def board(d, s):
+        for x in (250, 990):  # подвес
+            d.line(s(x, 0, x, 40), fill=INK, width=18)
+            d.line(s(x, 0, x, 40), fill="#5a4a8a", width=8)
+        d.polygon(s(84, 16, 1156, 16, 1204, 64, 1204, 348, 1156, 396, 84, 396, 36, 348, 36, 64), fill=INK)
+        d.polygon(s(90, 28, 1150, 28, 1192, 70, 1192, 342, 1150, 384, 90, 384, 48, 342, 48, 70), fill="#24123f")
+
+    back = raster(draw_big(w, h, board), "#1a0b30", lambda u, v: np.clip((v - 0.3) * 0.9, 0, 0.6) * (u > 0.045) * (u < 0.955) * (v < 0.9) * (v > 0.08), 12)
+    a = np.asarray(back, np.float32).copy()
+    parts = tubes()
+    for part in parts:  # погасшая трубка: стекло и тень под ней
+        wide = 20 if part is not parts[-1] else 9
+        shadow, glass, shine = stroke([[(x + 7, y + 9) for x, y in line] for line in part], wide), stroke(part, wide), stroke([[(x - wide * 0.16, y - wide * 0.18) for x, y in line] for line in part], wide * 0.28)
+        for mask, colour, power in ((shadow, "#0c0418", 0.8), (glass, "#5a4478", 1.0), (shine, "#a894c8", 0.8)):
+            m = (mask * power)[..., None] * (a[..., 3:] / 255.0)
+            a[..., :3] = a[..., :3] * (1 - m) + rgb(colour) * m
+    back = worn(Image.fromarray(np.uint8(np.clip(a, 0, 255)), "RGBA"), 12)
+
+    lights = []
+    for part, colour in zip(parts, (*LETTERS, "#00e0ff")):
+        wide = 20 if part is not parts[-1] else 9
+        tube, core = stroke(part, wide), stroke(part, wide * 0.52)
+
+        def blur(mask, r):
+            return np.asarray(Image.fromarray(np.uint8(mask * 255)).filter(ImageFilter.GaussianBlur(r)), np.float32) / 255.0
+
+        halo = np.clip(blur(stroke(part, wide * 1.6), 10) * 0.75 + blur(stroke(part, wide * 2.4), 30) * 0.55, 0, 1)
+        cover = np.clip(np.maximum(tube, halo * 0.85), 0, 1)
+        colour = rgb(colour)
+        hot = colour * 0.25 + 255 * 0.75
+        body = colour * (1 - core[..., None]) + hot * core[..., None]
+        page = np.dstack([body, cover * 255])
+        lights.append(Image.fromarray(np.uint8(np.clip(page, 0, 255)), "RGBA"))
+    sheet = Image.new("RGBA", (w, h * len(lights)), (0, 0, 0, 0))
+    for i, light in enumerate(lights):
+        sheet.paste(light, (0, i * h))
+    return back, sheet
+
+
+# ---------------------------------------------------------------- табельные часы
+
+
+def punch_clock():
+    """Табельные часы: корпус с циферблатом (стрелки рисует игра), щель для карточки сверху и розовая плита-кнопка."""
+    w, h = 1240, 372
+
+    def body(d, s):
+        d.rounded_rectangle(s(0, 24, w - 1, h - 1), 60, fill=INK)
+        d.rounded_rectangle(s(12, 36, w - 13, h - 13), 48, fill="#4a2f86")
+        d.rounded_rectangle(s(12, 36, w - 13, 92), 48, fill="#7a55c0")
+        d.rectangle(s(12, 66, w - 13, 94), fill="#4a2f86")
+        d.rounded_rectangle(s(396, 6, 1140, 54), 22, fill=INK)  # щель
+        d.rounded_rectangle(s(410, 18, 1126, 40), 10, fill="#0a0418")
+        d.ellipse(s(34, 58, 316, 340), fill=INK)
+        d.ellipse(s(46, 70, 304, 328), fill="#ffd23a")
+        d.ellipse(s(62, 86, 288, 312), fill=INK)
+        d.ellipse(s(70, 94, 280, 304), fill="#fff4e0")
+        for k in range(12):
+            a = k * np.pi / 6
+            r0, r1 = (70, 94) if k % 3 == 0 else (82, 94)
+            d.line(s(175 + np.sin(a) * r0, 199 - np.cos(a) * r0, 175 + np.sin(a) * r1, 199 - np.cos(a) * r1), fill=INK, width=14 if k % 3 == 0 else 8)
+        d.rounded_rectangle(s(344, 110, w - 40, h - 44), 44, fill=INK)
+        d.rounded_rectangle(s(356, 122, w - 52, h - 64), 34, fill="#ff2e88")
+        d.rounded_rectangle(s(356, 122, w - 52, 168), 34, fill="#ff74ae")
+        d.rectangle(s(356, 146, w - 52, 170), fill="#ff2e88")
+        for x, y in ((348, 86), (w - 40, 86)):
+            d.ellipse(s(x - 9, y - 9, x + 9, y + 9), fill=INK)
+
+    image = draw_big(w, h, body)
+    image = raster(image, "#d3176c", lambda u, v: np.clip((v - 0.52) * 1.5, 0, 0.55) * (u > 0.292) * (u < 0.955) * (v < 0.82), 12)
+    return worn(raster(image, "#35206a", lambda u, v: np.clip((v - 0.45) * 1.1, 0, 0.5) * (((u > 0.02) & (u < 0.255) & (np.hypot((u - 0.141) * 3.33, v - 0.535) > 0.40)) | ((v > 0.90) & (v < 0.955) & (u > 0.05) & (u < 0.95))), 12), 13)
+
+
+def time_card():
+    """Карточка учёта: клетки, имя, прошлые отметки. Новую отметку пробивает игра."""
+    w, h = 660, 330
+
+    def paper(d, s):
+        d.polygon(s(6, 4, 612, 4, 654, 46, 654, h - 4, 6, h - 4), fill=INK)
+        d.polygon(s(15, 13, 608, 13, 645, 50, 645, h - 13, 15, h - 13), fill="#fbefd8")
+        d.rectangle(s(15, 13, 600, 62), fill="#00b8d8")
+        for y in (112, 162, 212, 262):
+            d.line(s(26, y, 634, y), fill="#d9bfa0", width=5)
+        for x in (150, 392):
+            d.line(s(x, 66, x, 312), fill="#d9bfa0", width=5)
+
+    image = worn(draw_big(w, h, paper), 14)
+
+    def write(text, size, x, y, colour):
+        mark = word(text, size, 800)
+        image.paste(Image.new("RGBA", mark.size, (*(int(v) for v in rgb(colour)), 255)), (x, y), mark)
+
+    write("ЛЕО", 40, 34, 24, "#ffffff")
+    write("НОЧНАЯ СМЕНА", 32, 190, 28, "#0a2a4a")
+    for row, (day, hour, note) in enumerate((("ПН", "23:04", "опоздал"), ("ВТ", "23:11", "опоздал"), ("СР", "", ""))):
+        for text, x, colour in ((day, 40, INK_HEX), (hour, 176, "#8a2a9a"), (note, 412, "#d81e4e")):
+            if text:
+                write(text, 30, x, 76 + row * 50, colour)
+    return image
+
+
 def main():
     os.makedirs(PROPS, exist_ok=True)
     for name in TAPES:
@@ -283,6 +421,11 @@ def main():
     reel().save(os.path.join(PROPS, "reel.webp"), quality=94, method=6)
     seal().save(os.path.join(PROPS, "seal.webp"), quality=94, method=6)
     frame_dots().save(os.path.join(PROPS, "frame_dots.webp"), quality=90, method=6)
+    back, lights = neon()
+    back.save(os.path.join(PROPS, "neon.webp"), quality=94, method=6)
+    lights.save(os.path.join(PROPS, "neon_lights.webp"), quality=94, method=6)
+    punch_clock().save(os.path.join(PROPS, "punch_clock.webp"), quality=94, method=6)
+    time_card().save(os.path.join(PROPS, "time_card.webp"), quality=94, method=6)
     price().save(os.path.join(PROPS, "price.webp"), quality=94, method=6)
 
 

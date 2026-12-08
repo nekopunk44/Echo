@@ -13,11 +13,14 @@ const Upgrades := preload("res://weapons/upgrades.gd")
 const Art := preload("res://core/art.gd")
 const ShelfScript := preload("res://ui/shelf_ui.gd")
 const BoothScript := preload("res://menu3d/booth_3d.gd")
+const BoothLeoScript := preload("res://ui/booth_leo.gd")
 const RoomScript := preload("res://menu3d/room_3d.gd")
 const HeroStageScript := preload("res://ui/menu_hero.gd")
 const ScanlinesScript := preload("res://ui/scanlines.gd")
 const BadgeScript := preload("res://ui/staff_badge.gd")
 const RentalButtonScript := preload("res://ui/rental_button.gd")
+const NeonScript := preload("res://ui/neon_sign.gd")
+const PunchScript := preload("res://ui/punch_button.gd")
 const ClapperScript := preload("res://ui/clapper_button.gd")
 const ReelScript := preload("res://ui/reel_button.gd")
 const FilmStripScript := preload("res://ui/film_strip.gd")
@@ -35,17 +38,6 @@ const LILAC := Color("b69cff")
 const PANEL := Color("1f0f3a")
 const PANEL_BORDER := Color("6b4fa8")
 const NIGHT := Color("0b0416")
-
-
-## Треугольник ▶ на главной кнопке: в жирном шрифте такого глифа нет, поэтому он нарисован.
-class PlayGlyph:
-	extends Control
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(26, 15), Vector2(0, 30)]), Art.WHITE)
 
 
 ## Шеврон «назад» на круглой кнопке.
@@ -81,11 +73,13 @@ var shelf_button: RentalButtonScript
 var shelf_name: Label  # «КАССЕТЫ» на кнопке полки, цветом выбранной кассеты
 var root: Control
 var title_page: Control
+var booth: BoothScript  # стартовая сцена: проекционная с окном в зал
 var select_page: Control
 var title_labels: Array = []  # голубой и розовый сдвиг под основным текстом
 var detail_label: Label
 var detail_plate: Panel  # тёмная плашка под итогами на экране победы
-var start_button: Button
+var neon: NeonScript  # вывеска ECHO; на экране победы вместо неё титры
+var start_button: PunchScript
 var room: Control
 var hero_stage: Control
 var badge: BadgeScript  # имя, должность и черта героя
@@ -102,7 +96,6 @@ var select_bottom: Control  # низ выбора героя: лента, кно
 var selected_hero := "clerk"
 var victory_visible := false
 var _strip: FilmStripScript
-var _glow_styles: Array = []  # стили главных кнопок: их свечение «дышит»
 var _shift_started := false  # после первой смены меню открывается сразу на выборе героя
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -137,9 +130,6 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_animate_title()
-	# Мягкое «дыхание» свечения главной кнопки зовёт нажать её, не мигая.
-	for style in _glow_styles:
-		style.shadow_size = int(14.0 + 8.0 * (0.5 + 0.5 * sin(_time * 2.6)))
 	var seconds := int(_time)
 	counter_label.text = "SP %d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
 	# Камера комнаты покачивается: спрайт героя стоит там, где на экране его точка на полу.
@@ -165,6 +155,16 @@ func open_select(animate: bool = true) -> void:
 		select_page.modulate.a = 1.0
 
 
+## Афиши жанров, которые игрок уже видел: их и крутят в зале. Новичку — первый фильм полки.
+func _seen_films() -> Array:
+	var seen := []
+	if cassettes != null:
+		for i in cassettes.COVERS.size():
+			if cassettes.is_seen(i):
+				seen.append(cassettes.COVERS[i]["cover"])
+	return seen if not seen.is_empty() else [cassettes.COVERS[0]["cover"] if cassettes != null else "horror"]
+
+
 ## Обновить кнопку полки: цвет выбранной кассеты на полоске и надписи, её название — во всплывающей подсказке.
 func _refresh_shelf_button() -> void:
 	if shelf_button == null:
@@ -188,7 +188,8 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 	Sound.music("menu")
 	root.visible = true
 	victory_visible = false
-	_set_title("ECHO", 112)
+	neon.visible = true
+	_set_title("", 72)
 	detail_label.visible = false
 	detail_plate.visible = false
 	start_button.visible = true
@@ -200,6 +201,7 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 	if _shift_started:
 		open_select(false)
 	else:
+		booth.show_films(_seen_films())
 		title_page.visible = true
 		select_page.visible = false
 
@@ -212,6 +214,7 @@ func show_victory(kills: int, level: int) -> void:
 	title_page.visible = true
 	title_page.modulate.a = 1.0
 	select_page.visible = false
+	neon.visible = false
 	_set_title("THE END", 72)
 	detail_label.visible = true
 	detail_plate.visible = true
@@ -240,14 +243,23 @@ func _build_title_page() -> void:
 	title_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	title_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(title_page)
-	title_page.add_child(BoothScript.new())
+	booth = BoothScript.new()
+	booth.films = _seen_films()
+	title_page.add_child(booth)
+	var leo := BoothLeoScript.new()
+	leo.booth = booth
+	title_page.add_child(leo)
 	title_page.add_child(_osd_corner("PLAY ▶", Vector2(40, 30), 24, Art.WHITE))
 	counter_label = _osd_corner("SP 0:00:00", Vector2(40, 66), 16, Color(Art.WHITE, 0.55))
 	title_page.add_child(counter_label)
+	neon = NeonScript.new()
+	neon.position = Vector2(135, 84)
+	neon.scale = Vector2.ONE * 0.9
+	title_page.add_child(neon)
 	for layer_def in [
 		[Vector2(-TITLE_SPLIT, 0), Art.CYAN], [Vector2(TITLE_SPLIT, 0), Art.PINK], [Vector2.ZERO, Art.WHITE]
 	]:
-		var l := _label("ECHO", Vector2(0, TITLE_TOP) + layer_def[0], Vector2(720, 130), 112, layer_def[1])
+		var l := _label("", Vector2(0, TITLE_TOP) + layer_def[0], Vector2(720, 130), 112, layer_def[1])
 		l.add_theme_font_override("font", Art.OSD_FONT)
 		title_page.add_child(l)
 		title_labels.append(l)
@@ -263,8 +275,9 @@ func _build_title_page() -> void:
 	title_page.add_child(detail_label)
 
 	title_bottom = Art.frame(title_page, 1.0)
-	start_button = _glow_button("НАЧАТЬ СМЕНУ", "", Vector2(100, 1110))
-	start_button.pressed.connect(open_select)
+	start_button = PunchScript.new()
+	start_button.position = Vector2(50, 1014)
+	start_button.punched.connect(open_select)
 	title_bottom.add_child(start_button)
 	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 1136), Vector2(520, 76), Art.PINK)
 	menu_button.pressed.connect(func(): menu_requested.emit())
@@ -413,36 +426,6 @@ func _select_hero(hero: String, animate: bool = true) -> void:
 	campaign_button.show_role(info["name"])
 	badge.show_hero(hero, info, RoomScript.title_of(hero), animate)
 	weapon_label.text = Upgrades.CATALOG[info["start_weapon"]]["name"]
-
-
-## Главная розовая кнопка со свечением, нарисованным ▶ и подписью под названием.
-func _glow_button(title_text: String, sub_text: String, pos: Vector2) -> Button:
-	var button := Button.new()
-	button.position = pos
-	button.size = Vector2(520, 92)
-	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(Sound.play.bind("start"))
-	var style := _style(Art.PINK, Color("ff7ab8"), 2)
-	style.shadow_color = Color(Art.PINK, 0.45)
-	style.shadow_size = 18
-	_glow_styles.append(style)
-	button.add_theme_stylebox_override("normal", style)
-	button.add_theme_stylebox_override("hover", style)
-	button.add_theme_stylebox_override("pressed", _style(Color("d61e6f"), Color("ff7ab8"), 2))
-	var glyph := PlayGlyph.new()
-	glyph.position = Vector2(56, 31)
-	button.add_child(glyph)
-	# Без подписи название стоит посередине кнопки.
-	var title_y := 10.0 if sub_text != "" else 24.0
-	var title := _label(title_text, Vector2(70, title_y), Vector2(400, 44), 32, Art.WHITE)
-	title.add_theme_font_override("font", Art.BOLD_FONT)
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(title)
-	if sub_text != "":
-		var sub := _label(sub_text, Vector2(70, 52), Vector2(400, 28), 18, Color(Art.WHITE, 0.85))
-		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		button.add_child(sub)
-	return button
 
 
 ## Надпись экранного меню видеоплеера в углу: моноширинный пиксельный шрифт.

@@ -1,6 +1,6 @@
 """Герои ECHO: разные люди, у каждого своя поза и свой бег. Фигура строится заново на каждый кадр (hero_kit.py).
 
-    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|photo|test|rough|draft]
+    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|movie|photo|test|rough|draft|sketch]
 Здесь только основа рисунка: каждый кадр снимается трижды — плоские цвета с тушью (_ink), карта света (_lit:
 красный — освещённость, зелёный — край, синий — в какую сторону край) и карта течения (_flow: вдоль детали, поперёк и
 из чего она). Сам рисунок — комикс с фактурой тканей — кладёт tools/art/hero_print.py.
@@ -17,6 +17,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import kit  # noqa: E402
 import leo_act  # noqa: E402
+import leo_booth  # noqa: E402
 from hero_kit import CANVAS, COTTON, DENIM, HAIR, RIB, RUBBER, SATIN, SKIN  # noqa: E402
 from hero_kit import SHADOWS, Figure, V, bent, flat, place, running_foot, show  # noqa: E402
 from set_kit import outline_material  # noqa: E402
@@ -26,6 +27,7 @@ IDLE = 6
 GAME = (("walk", WALK), ("idle", IDLE), ("toss", 4), ("dash", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
 VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
     "menu": (-1.12, 0.06, 800, 2.0, -0.16, 2.10),
+    "booth": (math.radians(-135), 0.622, 800, 2.0, -0.70, 1.50),
     "photo": (-1.12, 0.05, 1500, 0.90, 0.90, 1.80),
 }
 # Бой: девять ракурсов через 22,5 градуса, от лица (v0) через правый бок (v4) до спины (v8). Левую половину круга игра
@@ -105,7 +107,8 @@ def clerk(f, run, phase, blink, act=None, move=None):
     # Ноги: широкие штаны гармошкой ложатся на кеды.
     for side, foot, pitch, yaw in feet:
         hip = H @ V((0.0, side * 0.072, -0.01))
-        knee, ankle = bent(hip, foot, thigh, shin, H.to_3x3() @ V((1, side * 0.22, 0.05)))
+        aim = act["knees"] + V((0, side * 0.25, 0)) if act and "knees" in act else H.to_3x3() @ V((1, side * 0.22, 0.05))
+        knee, ankle = bent(hip, foot, thigh, shin, aim)
         sneaker(f, ankle, pitch, yaw, shoe, white, white, white, (knee - ankle).normalized(), 1.12)
         low = ankle.lerp(knee, 0.10)
         f.tube([hip, hip.lerp(knee, 0.55), knee, knee.lerp(low, 0.55), low], (0.092, 0.083, 0.072, 0.084, 0.098), pants)
@@ -194,6 +197,8 @@ def clerk(f, run, phase, blink, act=None, move=None):
         else:
             f.hand(wrist + way * 0.010, facing, back, skin, curl=(1.15, 1.25), size=1.05, left=side > 0, thumb=0.25)
 
+    if act and "stage" in act:
+        act["stage"](f)
     if act:
         if act["tape"]:
             tape(f, act["tape"], shell, dark, white, plastic)
@@ -233,6 +238,11 @@ def leo_mouth(f, D, kind, white):
         f.tube(rim, (0.007, 0.021, 0.0255, 0.0265, 0.023, 0.008), white, line=0.0075, sides=16)
         ahead = D.to_3x3() @ V((0.026, 0, 0))
         f.tube([q + ahead * k for q, k in zip(rim, (0.4, 0.85, 1.0, 1.02, 0.9, 0.4))], (0.0014, 0.0022, 0.0024, 0.0024, 0.0022, 0.0014), ink, line=0, sides=6)
+    elif kind in ("chew", "chew2"):  # набитые щёки ходят туда-сюда
+        way = 1 if kind == "chew" else -1
+        f.tube([D @ V((0.130, -0.022 + way * 0.006, -0.104)), D @ V((0.140, way * 0.006, -0.107 - way * 0.003)), D @ V((0.131, 0.022 + way * 0.006, -0.103))], (0.003, 0.0055, 0.003), ink, line=0, sides=8)
+        for side in (1, -1):
+            f.ball(D, (0.092, side * 0.082, -0.098), (0.040, 0.036 + 0.004 * way * side, 0.034), flat("LeoSkin", "#ffcfa3", SKIN), line=0)
     elif kind == "flat":  # неуверенная волна
         f.tube([D @ V((x, y, z)) for x, y, z in ((0.126, -0.032, -0.108), (0.136, -0.012, -0.100), (0.138, 0.008, -0.108), (0.128, 0.032, -0.100))], (0.003, 0.0050, 0.0050, 0.003), ink, line=0, sides=8)
     else:
@@ -334,7 +344,9 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
             bpy.data.objects.remove(obj)
     figure = Figure(scene, ink)
     phase = 2 * math.pi * frame / count
-    if action == "photo":
+    if action == "movie":
+        HEROES[name](figure, False, 0.0, False, leo_booth.pose(float(frame)))
+    elif action == "photo":
         HEROES[name](figure, False, 0.0, False, ACTS[name].portrait())
     elif action == "show":
         act = ACTS[name].pose(float(frame))
@@ -391,7 +403,7 @@ def main():
     folder = os.path.abspath(args[0])
     os.makedirs(folder, exist_ok=True)
     names = [args[1]] if len(args) > 1 and args[1] in HEROES else list(ACTS)
-    part = args[-1] if args[-1] in ("game", "menu", "photo", "test", "rough", "draft") else "all"
+    part = args[-1] if args[-1] in ("game", "menu", "movie", "photo", "test", "rough", "draft", "sketch") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
@@ -406,12 +418,14 @@ def main():
             jobs += [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)][share[0] :: share[1]]
         if part == "rough":  # быстрый прогон сценки: только тушь, мелко
             jobs = [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)]
+        if part in ("movie", "sketch"):  # стартовый экран: Лео в кресле; sketch — черновик
+            jobs = [("movie", "booth", i, leo_booth.COUNT) for i in range(leo_booth.COUNT)][share[0] :: share[1]]
         if part == "photo":
             jobs = [("photo", "photo", 0, 1)]
         if part == "test":
             jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "v2", 1, WALK), ("walk", "v2", 5, WALK), ("walk", "v6", 1, WALK)]
         for action, view, frame, count in jobs:
-            shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft"))
+            shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft", "sketch"))
 
 
 if __name__ == "__main__":  # covers.py берёт отсюда съёмку

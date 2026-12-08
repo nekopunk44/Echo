@@ -5,6 +5,8 @@ extends RefCounted
 const View := preload("res://menu3d/diorama_view.gd")
 const RoomScript := preload("res://menu3d/room_3d.gd")
 const Shows := preload("res://ui/hero_shows.gd")
+const FilmLight := preload("res://menu3d/film_light.gd")
+const BoothLeo := preload("res://ui/booth_leo.gd")
 const SHEET_LIMIT := 4096  # крупнее текстуры старые телефоны не берут
 
 var t
@@ -25,6 +27,8 @@ func run() -> void:
 	for hero in Shows.SHOWS:
 		await _check_show(hero)
 	await _check_clapper()
+	_check_booth()
+	await _check_punch()
 
 
 func _check_live(id: String) -> void:
@@ -69,3 +73,35 @@ func _check_clapper() -> void:
 		await t.get_tree().process_frame
 	t._expect(t.main.state == t.main.State.PLAY, "меню: после хлопка нет забега")
 	t.main._on_menu_requested()
+
+
+## Проекционная: у каждого жанра есть свет фильма, а кадры Лео лежат внутри своего листа.
+func _check_booth() -> void:
+	var booth = t.main.run_menu.booth
+	for cover: Dictionary in t.main.cassettes.COVERS:
+		var id: String = cover["cover"]
+		var is_lit: bool = FilmLight.POSTERS.has(id) and FilmLight.TRAILERS.has(id)
+		t._expect(
+			is_lit and FilmLight.TRAILERS[id].size() == booth.FILM_FRAMES, "проекционная: нет света фильма %s" % id
+		)
+	var size: Vector2 = (load(BoothLeo.SHOW) as Texture2D).get_size()
+	var rows := ceili(float(BoothLeo.BEATS.size()) / BoothLeo.COLUMNS)
+	var need := (
+		Vector2(BoothLeo.COLUMNS, rows) * (BoothLeo.CELL + Vector2.ONE * BoothLeo.GAP) - Vector2.ONE * BoothLeo.GAP
+	)
+	t._expect(size.x >= need.x and size.y >= need.y, "Лео в кресле: лист %s меньше кадров %s" % [size, need])
+	t._expect(maxf(size.x, size.y) <= SHEET_LIMIT, "Лео в кресле: лист %s больше предела" % size)
+
+
+## Табельные часы: смена начинается не сразу, а когда карточка пробита.
+func _check_punch() -> void:
+	var menu = t.main.run_menu
+	menu.show_menu("clerk")
+	menu.back_to_title()
+	menu.start_button.pressed.emit()
+	t._expect(menu.title_page.visible, "меню: смена началась раньше отметки")
+	var limit := Time.get_ticks_msec() + 10000
+	while menu.title_page.visible and Time.get_ticks_msec() < limit:
+		await t.get_tree().process_frame
+	t._expect(menu.select_page.visible, "меню: после отметки не открылся выбор героя")
+	menu.back_to_title()

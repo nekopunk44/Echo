@@ -1,6 +1,6 @@
 """Листы героя из съёмки tools/blender/heroes.py.
 
-    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|fight|photo
+    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|fight|photo|movie
 show — сценка для экрана выбора: assets/heroes/<герой>_show.webp, первый кадр <герой>.png (карточки, финал, нарезка
 плёнки) и ui/hero_shows.gd. fight — бой: assets/heroes/<герой>_fight.webp, белые силуэты вдвое мельче <герой>_mask.png для
 копий и actors/hero_cells.gd. photo — снимок на бейдж <герой>_photo.webp. Кадры лежат вплотную, без пустых полей. Нарисованное остаётся в папке съёмки (*_done.png),
@@ -23,6 +23,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 # Точек на метр: при съёмке (VIEWS в heroes.py), в листе (примерно столько же герой занимает на экране 1080);
 # низ и верх кадра в метрах.
 SHOW = {"shot": 800, "stored": 360.0, "low": -0.16, "high": 2.10}
+MOVIE = {"shot": 800, "stored": 400.0, "low": -0.70, "high": 1.50}
 FIGHT = {"shot": 300, "stored": 110.0, "low": -0.24, "high": 1.94}
 WIDTH = 2560  # высота листа не должна перерасти 4096: крупнее старые телефоны не берут
 GAP = 2
@@ -34,7 +35,7 @@ def draw(task):
     base, number, shot = task
     done = base + "_done.png"
     if not os.path.exists(done):
-        printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", shot, number * 31, shot == SHOW["shot"]).save(done)
+        printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", shot, number * 31, shot > FIGHT["shot"]).save(done)
     return done
 
 
@@ -108,6 +109,50 @@ def fight(hero, folder, out):
     print(hero, len(frames), sheet.size)
 
 
+# Сценка в кресле: в спокойных местах хватает каждого второго кадра, в быстрых нужны все. На некоторых глаз отдыхает.
+MOVIE_SCALE = 0.8  # лист мельче рисунка: он не должен перерасти 4096 точек
+MOVIE_FRAMES = [*range(0, 10, 2), *range(10, 30), *range(30, 44, 2), *range(44, 49), *range(50, 64, 2)]
+MOVIE_HOLDS = {0: 5, 24: 3, 38: 4, 48: 6}
+
+
+def draw_still(task):
+    """Кадр сценки в кресле: шум и дрожь пера одинаковы на всех кадрах, поэтому неподвижное не шевелится совсем."""
+    done = task + "_done.png"
+    if not os.path.exists(done):
+        printed(task + "_ink.png", task + "_lit.png", task + "_flow.png", MOVIE["shot"], 7, True).save(done)
+    return done
+
+
+def movie(hero, folder, out):
+    """Лео в кресле на стартовом экране. Кресло, ящик и ноги неподвижны: они лежат отдельной картинкой <герой>_booth.webp,
+    а в листе <герой>_booth_show.webp — только середина, где что-то меняется."""
+    bases = [p[: -len("_ink.png")] for p in sorted(glob.glob(os.path.join(folder, hero + "_movie_booth_*_ink.png")))]
+    with ProcessPoolExecutor(5) as pool:
+        frames = [np.asarray(Image.open(p).convert("RGBA")).copy() for p in pool.map(draw_still, bases)]
+    for frame in frames:  # по самому краю лежит след сдвига красок
+        frame[:6], frame[-6:], frame[:, :6], frame[:, -6:] = 0, 0, 0, 0
+    moves = np.zeros(frames[0].shape[:2], bool)
+    for frame in frames[1:]:
+        moves |= np.abs(frame.astype(np.int16) - frames[0]).max(2) > 10
+    rows, cols = np.flatnonzero(moves.any(1)), np.flatnonzero(moves.any(0))
+    x0, x1, y0, y1 = cols[0] - 2, cols[-1] + 3, rows[0] - 2, rows[-1] + 3
+    under = frames[0].copy()
+    under[y0:y1, x0:x1] = 0
+    h, w = under.shape[:2]
+    cell = (round((x1 - x0) * MOVIE_SCALE), round((y1 - y0) * MOVIE_SCALE))
+    columns = 4000 // (cell[0] + GAP)
+    lines = (len(MOVIE_FRAMES) + columns - 1) // columns
+    sheet = Image.new("RGBA", (columns * (cell[0] + GAP), lines * (cell[1] + GAP)), (0, 0, 0, 0))
+    for i, n in enumerate(MOVIE_FRAMES):
+        part = smaller(Image.fromarray(frames[n][y0:y1, x0:x1], "RGBA"), MOVIE_SCALE)
+        sheet.paste(part, (i % columns * (cell[0] + GAP), i // columns * (cell[1] + GAP)))
+    sheet.save(os.path.join(out, hero + "_booth_show.webp"), quality=94, method=6)
+    Image.fromarray(under, "RGBA").save(os.path.join(out, hero + "_booth.webp"), quality=94, method=6)
+    foot = (w / 2, h * MOVIE["high"] / (MOVIE["high"] - MOVIE["low"]))
+    beats = [MOVIE_HOLDS.get(n, (MOVIE_FRAMES + [len(frames)])[i + 1] - n) for i, n in enumerate(MOVIE_FRAMES)]
+    print("FOOT := Vector2(%.1f, %.1f)\nPART := Rect2(%d, %d, %d, %d)\nCELL := Vector2(%d, %d)\nCOLUMNS := %d\nBEATS := %s\nsheet %s" % (*foot, x0, y0, x1 - x0, y1 - y0, *cell, columns, beats, sheet.size))
+
+
 def photo(hero, folder, out):
     base = os.path.join(folder, hero + "_photo_photo_00")
     picture = printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", 1700, 5, True)
@@ -125,7 +170,7 @@ def main():
     hero, folder, part = sys.argv[1:4]
     out = os.path.join(ROOT, "assets", "heroes")
     os.makedirs(out, exist_ok=True)
-    {"show": show, "fight": fight, "photo": photo}[part](hero, folder, out)
+    {"show": show, "fight": fight, "photo": photo, "movie": movie}[part](hero, folder, out)
 
 
 SHOWS_FILE = {
