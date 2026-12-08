@@ -34,7 +34,9 @@ func run() -> void:
 func _check_live(id: String) -> void:
 	var live: Node3D = (load(View.BAKED_PATH % (id + ".scn")) as PackedScene).instantiate()
 	t._expect(live.has_meta("live_area") and live.has_meta("depth_limits"), "комната %s: живой слой без разметки" % id)
-	for spot in ["FeedReel", "TakeReel", "Lens", "ClockFace"] if id == "booth" else ["HeroSpot", "WeaponSpot"]:
+	for spot in (
+		["FeedReel", "TakeReel", "Lens", "ClockFace", "Garland_0"] if id == "booth" else ["HeroSpot", "WeaponSpot"]
+	):
 		t._expect(View.find_prefixed(live, spot) != null, "комната %s: нет узла %s" % [id, spot])
 	live.free()
 

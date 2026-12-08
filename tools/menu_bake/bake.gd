@@ -23,7 +23,7 @@ const LIVE_NODES := ["SpinY", "SpinZ", "Sway", "WeaponSpot", "FeedReel", "TakeRe
 const LIVE_MATERIALS := ["Screen", "Blink"]
 # По этим узлам код комнат находит места ламп, луча и надписей: они остаются, даже если сама сетка не нужна.
 const ANCHORS := ["LampBulb", "LampHouse", "HallLight", "PosterLight", "Lens", "PortWindow", "ClockFace", "PosterText"]
-const ANCHOR_KINDS := ["Light", "LightShadow", "Spot", "SpotShadow", "HeroSpot", "WeaponBeam"]
+const ANCHOR_KINDS := ["Garland", "Light", "LightShadow", "Spot", "SpotShadow", "HeroSpot", "WeaponBeam"]
 
 
 func _ready() -> void:
@@ -257,6 +257,9 @@ func _live_zones(root: Node3D, keep: Dictionary, view: View) -> Array:
 	if clock != null:
 		var at: Vector3 = view.camera.global_transform.affine_inverse() * clock.global_position
 		zones.append({"rect": Rect2(at.x - 0.5, at.y - 0.4, 1.0, 0.8), "far": at.z - 0.2})
+	for bulb: Node3D in root.find_children("Garland_*", "", true, false):  # ореолы лампочек рисует код
+		var at: Vector3 = view.camera.global_transform.affine_inverse() * bulb.global_position
+		zones.append({"rect": Rect2(at.x - 0.25, at.y - 0.25, 0.5, 0.5), "far": at.z - 0.05})
 	if root.find_child("Lens", true, false) != null:  # луч проектора — от объектива до окошка
 		var a: Vector3 = view.camera.global_transform.affine_inverse() * root.find_child("Lens").global_position
 		var b: Vector3 = view.camera.global_transform.affine_inverse() * root.find_child("PortWindow").global_position

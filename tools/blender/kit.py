@@ -238,6 +238,35 @@ class Builder:
             obj.data.materials.append(m)
         return obj
 
+    def ribbon(self, name, points, across, mat, parent=None):
+        """Лента по точкам: across — половина ширины вектором (провод гирлянды)."""
+        side = mathutils.Vector(across)
+        return self.strip(name, [(mathutils.Vector(p) - side, mathutils.Vector(p) + side) for p in points], mat, parent)
+
+    def strip(self, name, rows, mat, parent=None, dashed=False):
+        """Лента по парам точек её краёв; dashed — через одну (перфорация плёнки)."""
+        bm = bmesh.new()
+        made = [(bm.verts.new(a), bm.verts.new(c)) for a, c in rows]
+        for i, (a, c) in enumerate(zip(made, made[1:])):
+            if not dashed or i % 2 == 0:
+                bm.faces.new((a[0], c[0], c[1], a[1]))
+        obj = self._object(name, bm, mat, parent)
+        thick = obj.modifiers.new("Thick", "SOLIDIFY")  # без толщины одна сторона ленты пропадает
+        thick.thickness = 0.006
+        thick.offset = 0.0
+        return obj
+
+    def prism(self, name, outline, height, loc, mat, parent=None):
+        """Плоская фигура по контуру (x, y) с толщиной."""
+        bm = bmesh.new()
+        face = bm.faces.new([bm.verts.new((x, y, 0.0)) for x, y in outline])
+        up = bmesh.ops.extrude_face_region(bm, geom=[face])
+        bmesh.ops.translate(bm, vec=(0, 0, height), verts=[v for v in up["geom"] if isinstance(v, bmesh.types.BMVert)])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        obj = self._object(name, bm, mat, parent)
+        obj.location = loc
+        return obj
+
     def torus(self, name, major, minor, loc, mat, parent=None, axis="Z", segments=40, sides=10):
         """Кольцо: обод, проушина, бублик-основание."""
         bm = bmesh.new()

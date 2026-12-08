@@ -8,10 +8,21 @@ const Art := preload("res://core/art.gd")
 const MODEL := "res://assets/menu/booth.glb"
 
 const FilmShader := preload("res://menu3d/hall_film.gdshader")
+const BulbShader := preload("res://menu3d/bulb.gdshader")
 const FilmLight := preload("res://menu3d/film_light.gd")
 const TRAILER := "res://assets/covers/trailer_%s.webp"
 const POSTER := "res://assets/covers/%s.webp"
 const GLOW := "booth_glow.webp"
+
+const GUEST := preload("res://assets/menu/props/guest.webp")
+# Цензор в зале: первый раз приходит скоро, потом изредка. Секунды от выхода из-за занавеса.
+const GUEST_FIRST := 8.0
+const GUEST_PAUSE := Vector2(24.0, 40.0)
+const GUEST_STOP := 2.6
+const GUEST_LEAVE := 5.6
+const GUEST_GONE := 8.0
+const GUEST_SNIPS := [3.7, 4.25]  # когда щёлкают ножницы
+const GUEST_SHADE := 0.45  # какую долю света экрана он загораживает
 
 const REEL_SPEED := 0.9
 const FILM_FPS := 12.0
@@ -23,6 +34,15 @@ const GLOW_POWER := 1.0
 const FRAME_RATE := 24.0
 const WARM := Color("ffb357")
 const BEAM := Color("fff0cc")
+# Афиши на стенах: место в модели и размер листа. Не меняются, поэтому остаются на картинке комнаты.
+const PINNED := {
+	"PosterText": ["western", Vector2(1.02, 1.76)],
+	"Pinned_horror": ["horror", Vector2(0.60, 0.90)],
+	"Pinned_action": ["action", Vector2(0.56, 0.84)],
+	"Pinned_cyber": ["cyber", Vector2(0.56, 0.84)],
+}
+const BULBS: Array[Color] = [Color("ff2e88"), Color("ffd84a"), Color("00d8e8")]  # порядок — как в menu_booth.py
+const BULB_SIZE := 0.62
 
 var films: Array = ["horror"]  # афиши жанров, которые игрок уже видел
 var film_colour := Color.BLACK  # чем экран светит в комнату прямо сейчас
@@ -31,6 +51,8 @@ var _film := 0
 var _film_time := 0.0
 var _is_film_ready := false
 var _film_look: ShaderMaterial
+var _guest_time := -GUEST_FIRST  # меньше нуля — ещё не пришёл
+var _guest_cover := 0.0
 var _model: Node3D
 var _reels: Array = []  # [узел, скорость]
 var _beam_materials: Array = []
@@ -38,6 +60,7 @@ var _beam_alpha: Array = []
 var _bulb: OmniLight3D
 var _indicator: StandardMaterial3D
 var _clock: Label3D
+var _garland: MultiMesh
 var _flicker := 1.0
 var _frame_clock := 0.0
 
@@ -55,6 +78,7 @@ func _build() -> void:
 	_build_beam()
 	_build_labels()
 	_build_film()
+	_build_garland()
 	for reel_def in [["FeedReel", 1.0], ["TakeReel", -1.6]]:
 		var node := _find(reel_def[0])
 		if node != null:
@@ -66,6 +90,7 @@ func _build() -> void:
 
 
 func _tick(delta: float) -> void:
+	_run_guest(delta)
 	_run_film(delta)
 	for reel in _reels:
 		reel[0].rotation.z = -time * REEL_SPEED * reel[1]
@@ -75,6 +100,7 @@ func _tick(delta: float) -> void:
 		_flicker = _rng.randf_range(0.8, 1.0)
 		for i in _beam_materials.size():
 			_beam_materials[i].albedo_color.a = _beam_alpha[i] * _flicker
+	_twinkle()
 	if _bulb != null:
 		_bulb.light_energy = 2.4 + 0.15 * sin(time * 7.0) * sin(time * 2.3)
 	if _indicator != null:
@@ -121,6 +147,7 @@ func _build_film() -> void:
 	_film_look = ShaderMaterial.new()
 	_film_look.shader = FilmShader
 	_film_look.set_shader_parameter("centre", screen.global_position)
+	_film_look.set_shader_parameter("guest", GUEST)
 	screen.set_surface_override_material(0, _film_look)
 	if not from_models:
 		(_picture.material as ShaderMaterial).set_shader_parameter("room_glow", load(BAKED_PATH % GLOW))
@@ -187,9 +214,41 @@ func _run_film(delta: float) -> void:
 	_film_look.set_shader_parameter("pan", 0.12 + 0.4 * clampf((_film_time - action) / POSTER_TIME, 0.0, 1.0))
 	_film_look.set_shader_parameter("shown", lamp)
 	var light: Color = FilmLight.POSTERS[id] if is_poster else FilmLight.TRAILERS[id][frame]
+	lamp *= 1.0 - GUEST_SHADE * _guest_cover
 	film_colour = film_colour.lerp(light * lamp, 0.45)  # глаз и пыль в луче чуть смягчают скачки
 	var power := film_colour * GLOW_POWER
 	(_picture.material as ShaderMaterial).set_shader_parameter("glow", Vector3(power.r, power.g, power.b))
+
+
+## Цензор проходит перед экраном, останавливается, смотрит прямо на нас, щёлкает ножницами и уходит.
+func _run_guest(delta: float) -> void:
+	if _film_look == null or from_models:
+		return
+	_guest_time += delta
+	if _guest_time >= GUEST_GONE:
+		_guest_time = -_rng.randf_range(GUEST_PAUSE.x, GUEST_PAUSE.y)
+	var place := -0.3
+	var pose := 0
+	var bob := 0.0
+	if _guest_time >= 0.0:
+		var is_walking := _guest_time < GUEST_STOP or _guest_time > GUEST_LEAVE
+		if _guest_time < GUEST_STOP:
+			place = lerpf(-0.3, 0.5, _guest_time / GUEST_STOP)
+		elif is_walking:
+			place = lerpf(0.5, 1.3, (_guest_time - GUEST_LEAVE) / (GUEST_GONE - GUEST_LEAVE))
+		else:
+			place = 0.5
+			pose = 2
+			for snip: float in GUEST_SNIPS:
+				if absf(_guest_time - snip) < 0.12:
+					pose = 3
+					Sound.play("snip", 0.85, -10.0)  # глухо, из-за стекла
+		if is_walking:
+			pose = int(_guest_time * 3.2) % 2
+			bob = 0.022 * absf(sin(_guest_time * 3.2 * PI))
+	_guest_cover = clampf(1.0 - absf(place - 0.5) / 0.6, 0.0, 1.0)
+	_film_look.set_shader_parameter("guest_pose", pose)
+	_film_look.set_shader_parameter("guest_at", Vector2(place, bob))
 
 
 ## Луч проектора: два вложенных конуса от объектива к окошку и пыль внутри.
@@ -220,18 +279,63 @@ func _build_labels() -> void:
 	var face := _find("ClockFace")
 	if face != null:
 		_clock = D.label(world, "23:58", face.global_position + Vector3(0, 0, 0.03), Art.OSD_FONT, 34, Color("ff4d4d"))
-	var poster := _find("PosterText")
-	if poster != null and from_models:  # афиша на стене не меняется: она остаётся на картинке комнаты
+	if not from_models:
+		return
+	for spot: String in PINNED:
+		var place := _find(spot)
+		if place == null:
+			continue
 		var paper := MeshInstance3D.new()
 		var sheet := QuadMesh.new()
-		sheet.size = Vector2(1.02, 1.76)
+		sheet.size = PINNED[spot][1]
 		var print_look := StandardMaterial3D.new()
-		print_look.albedo_texture = load(POSTER % "western")
+		print_look.albedo_texture = load(POSTER % PINNED[spot][0])
 		print_look.roughness = 0.9
 		paper.mesh = sheet
 		paper.material_override = print_look
 		_model.add_child(paper)
-		paper.global_position = poster.global_position
+		paper.global_transform = place.global_transform
+		if spot != "PosterText":  # эти висят на левой стене: лист смотрит вдоль неё
+			paper.rotate_object_local(Vector3.UP, PI / 2.0)
+
+
+## Огоньки гирлянды: ореолы одной сеткой поверх стеклянных лампочек с картинки.
+func _build_garland() -> void:
+	var spots := _model.find_children("Garland_*", "", true, false)
+	if spots.is_empty():
+		return
+	spots.sort_custom(func(a: Node, b: Node): return _number(a) < _number(b))
+	var material := ShaderMaterial.new()
+	material.shader = BulbShader
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * BULB_SIZE
+	quad.material = material
+	_garland = MultiMesh.new()
+	_garland.transform_format = MultiMesh.TRANSFORM_3D
+	_garland.use_colors = true
+	_garland.mesh = quad
+	_garland.instance_count = spots.size()
+	for i in spots.size():
+		_garland.set_instance_transform(i, Transform3D(Basis.IDENTITY, (spots[i] as Node3D).global_position))
+	var holder := MultiMeshInstance3D.new()
+	holder.multimesh = _garland
+	world.add_child(holder)
+	_twinkle()
+
+
+static func _number(spot: Node) -> int:
+	return String(spot.name).get_slice("_", 1).to_int()
+
+
+## По гирлянде бежит волна, а одна лампочка с плохим контактом то гаснет, то вспыхивает.
+func _twinkle() -> void:
+	if _garland == null:
+		return
+	for i in _garland.instance_count:
+		var power := 0.12 + 0.88 * pow(0.5 + 0.5 * sin(time * 1.9 - i * TAU / 3.0), 2.0)
+		if i % 11 == 4:
+			power = 1.0 if sin(time * 23.0) * sin(time * 3.1) > 0.35 else 0.06
+		_garland.set_instance_color(i, Color(BULBS[i % 3], power))
 
 
 func _find(node_name: String) -> Node3D:

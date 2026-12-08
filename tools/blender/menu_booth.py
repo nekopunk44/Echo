@@ -11,6 +11,7 @@ Lens, PortWindow, HallFilm, LampBulb, LampHouse, Indicator, ClockFace, PosterLig
 import importlib
 import math
 import os
+import random
 import sys
 
 _HERE = os.path.dirname(globals().get("__file__", "") or "")
@@ -19,6 +20,7 @@ if not os.path.isfile(os.path.join(_HERE, "kit.py")):
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import kit  # noqa: E402
+import mathutils  # noqa: E402
 
 importlib.reload(kit)  # в живом Blender модуль остаётся в памяти между запусками
 material = kit.material
@@ -70,6 +72,24 @@ def build():
         "screen": material("HallScreen", "#d8f6ff", 0.5, 0.0, "#d8f6ff", 5.0),
         "clock": material("ClockBody", "#120a14", 0.5),
         "paper": material("Paper", "#d9cfe8", 0.9),
+        "wire": material("InkWire", "#0c0714", 0.8),
+        # Погасшие лампочки: горят они ореолами, которые рисует игра, иначе мигание не заметно.
+        "bulb_pink": material("BulbPink", "#8a1f52", 0.3, 0.0, "#ff2e88", 0.10),
+        "bulb_yellow": material("BulbYellow", "#8a7426", 0.3, 0.0, "#ffd84a", 0.10),
+        "bulb_cyan": material("BulbCyan", "#0f6d76", 0.3, 0.0, "#00d8e8", 0.10),
+        "red": material("CupRed", "#c81e48", 0.6),
+        "cream": material("CupCream", "#f2e6d0", 0.6),
+        "teal": material("ThermosTeal", "#0e8f9c", 0.45),
+        "corn": material("Popcorn", "#ffe08a", 0.9),
+        "corn_pale": material("PopcornPale", "#fff3cf", 0.9),
+        "card": material("CardboardBox", "#b98350", 0.9),
+        "card_in": material("CardboardIn", "#d8a56c", 0.9),
+        "crust": material("PizzaCrust", "#c9772e", 0.9),
+        "cheese": material("PizzaCheese", "#ffc63f", 0.7),
+        "salami": material("PizzaSalami", "#b8202f", 0.7),
+        "leaf": material("CactusGreen", "#2f9c5a", 0.8),
+        "tape": material("TapeShell", "#17101f", 0.5),
+        "kraft": material("TapeKraft", "#e9d9a4", 0.9),
     }
 
     # --- Пол и стены уходят за края кадра: сцена занимает весь экран телефона ---
@@ -224,8 +244,156 @@ def build():
         b.box("PanelSwitch%d" % i, (0.08, 0.06, 0.18), (2.15 + i * 0.2, 2.84, 2.1), mats["metal_light"], bevel=0.01)
         b.sphere("PanelLamp%d" % i, 0.035, (2.15 + i * 0.2, 2.85, 1.78), mats[("indicator", "cyan", "yellow")[i]])
 
+    lived_in(b, mats)
     b.finish()
     return scene
+
+
+def lived_in(b, mats):
+    """Следы ночных смен: гирлянда, афиши на скотче, еда на подоконнике и на полу, распущенная плёнка."""
+    rnd = random.Random(7)
+    # --- Гирлянда над окном и до афиши: провод провисает между гвоздями. Лампочки зажигает booth_3d.gd (Garland_…).
+    nails = [(-2.66, -1.55, 3.62), (-2.66, -0.35, 3.78), (-2.66, 0.85, 3.70), (-2.66, 2.05, 3.80), (-2.72, 2.72, 3.95),
+             (-2.05, 2.82, 4.12), (-0.75, 2.82, 4.16), (0.45, 2.82, 4.05), (1.6, 2.82, 4.2)]
+    wire = []
+    number = 0
+    for a, c in zip(nails, nails[1:]):
+        length = math.dist(a, c)
+        sag = 0.20 * length
+        steps = 10
+        for i in range(steps + (c is nails[-1])):
+            k = i / steps
+            wire.append([a[j] + (c[j] - a[j]) * k - (sag * 4 * k * (1 - k) if j == 2 else 0) for j in range(3)])
+        bulbs = max(1, round(length / 0.30))
+        for i in range(bulbs):
+            k = (i + 0.5) / bulbs
+            x, y, z = (a[j] + (c[j] - a[j]) * k - (sag * 4 * k * (1 - k) if j == 2 else 0) for j in range(3))
+            b.cylinder("Socket", 0.022, 0.05, (x, y, z - 0.03), mats["wire"], segments=10)
+            b.sphere("GlassBulb", 0.045, (x, y, z - 0.085), mats[("bulb_pink", "bulb_yellow", "bulb_cyan")[number % 3]], scale=(1, 1, 1.35))
+            b.empty("Garland_%d" % number, (x + 0.03, y - 0.03, z - 0.085))
+            number += 1
+    b.ribbon("Wire", wire, (0, 0, 0.011), mats["wire"])
+    for nail in nails:
+        b.sphere("Nail", 0.028, nail, mats["metal_light"])
+
+    # --- Афиши на скотче: сами листы кладёт booth_3d.gd (Pinned_<жанр>), здесь места и полоски скотча ---
+    for film, x, y, z, w, h, turn in (
+        ("horror", -2.88, 2.56, 2.42, 0.60, 0.90, 0.05),
+        ("action", -2.82, 0.42, 0.70, 0.56, 0.84, -0.07),
+        ("cyber", -2.82, 1.98, 0.68, 0.56, 0.84, 0.06),
+    ):
+        spot = b.empty("Pinned_%s" % film, (x, y, z))
+        spot.rotation_euler = (turn, 0, 0)
+        for dy in (-1, 1):
+            corner = b.box("Tape", (0.012, 0.17, 0.05), (0.01, dy * w * 0.46, h * 0.48), mats["kraft"], spot, bevel=0.0)
+            corner.rotation_euler = (dy * 0.75, 0, 0)
+
+    # --- Подоконник: термос с кружкой, стакан, кассеты, кактус в банке из-под плёнки ---
+    top = WINDOW_Z - WINDOW_H / 2 + 0.01
+    x = -2.62
+    b.cylinder("Thermos", 0.085, 0.34, (x, 1.72, top + 0.17), mats["teal"], bevel=0.012)
+    b.cylinder("ThermosBand", 0.088, 0.05, (x, 1.72, top + 0.12), mats["cream"])
+    b.cylinder("ThermosNeck", 0.062, 0.05, (x, 1.72, top + 0.36), mats["metal_light"])
+    b.cylinder("ThermosCork", 0.05, 0.05, (x, 1.72, top + 0.40), mats["red"], bevel=0.01)
+    b.cylinder("ThermosCup", 0.075, 0.10, (x + 0.03, 1.46, top + 0.05), mats["red"], top=0.085, bevel=0.01)
+    b.cylinder("Tea", 0.068, 0.01, (x + 0.03, 1.46, top + 0.10), mats["wood_dark"])
+    b.torus("ThermosHandle", 0.045, 0.012, (x + 0.12, 1.42, top + 0.055), mats["red"], axis="Y", segments=18, sides=6)
+    b.striped_cylinder("SodaCup", 0.075, 0.24, (x, 0.98, top + 0.12), (mats["red"], mats["cream"]), top=0.10)
+    b.cylinder("SodaLid", 0.108, 0.025, (x, 0.98, top + 0.25), mats["cream"], bevel=0.008)
+    straw = b.cylinder("Straw", 0.012, 0.22, (x + 0.02, 1.0, top + 0.35), mats["cyan"], segments=10)
+    straw.rotation_euler = (0.25, 0.15, 0)
+    for i, (label, turn) in enumerate((("pink", 0.1), ("yellow", -0.15), ("cyan", 0.32))):
+        tape = b.empty("TapeStack%d" % i, (x, 0.42, top + 0.032 + i * 0.062))
+        tape.rotation_euler = (0, 0, turn)
+        b.box("Cassette", (0.24, 0.40, 0.055), (0, 0, 0), mats["tape"], tape, bevel=0.008)
+        b.box("CassetteLabel", (0.012, 0.32, 0.032), (0.117, 0, 0), mats[label], tape, bevel=0.0)
+        b.box("CassetteTop", (0.13, 0.24, 0.006), (0, 0, 0.028), mats["kraft"], tape, bevel=0.0)
+    b.cylinder("CactusCan", 0.095, 0.13, (x, -0.12, top + 0.065), mats["can"], bevel=0.008)
+    b.cylinder("CactusBand", 0.097, 0.04, (x, -0.12, top + 0.065), mats["pink"])
+    b.sphere("Cactus", 0.085, (x, -0.12, top + 0.22), mats["leaf"], scale=(1, 1, 1.35))
+    b.sphere("CactusArm", 0.045, (x + 0.02, -0.03, top + 0.27), mats["leaf"], scale=(1, 1, 1.4))
+    b.sphere("CactusFlower", 0.03, (x + 0.01, -0.12, top + 0.345), mats["pink"])
+
+    # --- Пол у проектора: коробка с пиццей, банка, стаканчики ---
+    pizza = b.empty("PizzaBox", (0.50, -0.10, 0.06))
+    pizza.rotation_euler = (0, 0, 0.35)
+    b.box("PizzaBase", (0.66, 0.66, 0.05), (0, 0, 0.03), mats["card"], pizza, bevel=0.006)
+    b.box("PizzaInside", (0.60, 0.60, 0.012), (0, 0, 0.055), mats["card_in"], pizza, bevel=0.0)
+    lid = b.box("PizzaLid", (0.66, 0.02, 0.62), (0, 0.42, 0.32), mats["card"], pizza, bevel=0.004)
+    lid.rotation_euler = (-0.36, 0, 0)
+    for i, turn in enumerate((0.3, 1.1, 2.9)):  # три последних куска
+        piece = b.empty("Slice%d" % i, (0.03, 0.0, 0.068), pizza)
+        piece.rotation_euler = (0, 0, turn)
+        slice_of(b, piece, mats)
+    can = b.empty("SodaCan", (0.02, -0.52, 0.125))
+    can.rotation_euler = (0, math.pi / 2, 0.75)
+    b.cylinder("SodaCanBody", 0.062, 0.2, (0, 0, 0), mats["red"], can, bevel=0.014, segments=20)
+    b.cylinder("SodaCanBand", 0.064, 0.06, (0, 0, 0.01), mats["cream"], can, segments=20)
+    b.cylinder("SodaCanEnd", 0.05, 0.206, (0, 0, 0), mats["metal_light"], can, segments=20)
+    fallen = b.striped_cylinder("FallenCup", 0.07, 0.22, (-0.05, 0.42, 0.15), (mats["red"], mats["cream"]), top=0.095)
+    fallen.rotation_euler = (0.2, math.pi / 2, 0.5)
+    corn = []
+    for spot, spread, amount in (((-0.18, 0.28), 0.16, 14), ((-0.55, -0.55), 0.55, 26), ((-0.9, -1.5), 0.7, 22)):
+        for _ in range(amount):
+            px, py = rnd.gauss(spot[0], spread * 0.6), rnd.gauss(spot[1], spread * 0.6)
+            size = rnd.uniform(0.018, 0.032)
+            tone = rnd.randrange(2)
+            corn.append(((px, py, 0.085 + size * 0.5), size, tone))
+            corn.append(((px + size, py + size * 0.5, 0.085 + size), size * 0.8, 1 - tone))
+    b.blobs("Crumbs", corn, (mats["corn"], mats["corn_pale"]))
+
+    # --- Плёнка сползла с приёмной бобины и лежит кольцами; ниже — открытая банка и кассеты (видны на высоких экранах).
+    loose_film(b, mats)
+    b.cylinder("OpenCan", 0.36, 0.09, (0.50, -1.45, 0.12), mats["can"], bevel=0.01)
+    b.cylinder("OpenCanBand", 0.365, 0.03, (0.50, -1.45, 0.12), mats["yellow"])
+    b.cylinder("OpenCanFilm", 0.29, 0.03, (0.50, -1.45, 0.17), mats["film"])
+    b.cylinder("OpenCanHub", 0.08, 0.05, (0.50, -1.45, 0.18), mats["metal_light"])
+    lid = b.cylinder("CanLid", 0.37, 0.03, (0.90, -1.14, 0.22), mats["can"], bevel=0.008)
+    lid.rotation_euler = (0.5, 0.25, 0)
+    for i, (px, py, turn, label) in enumerate(((-0.25, -1.75, 0.5, "cyan"), (0.05, -1.95, -0.4, "pink"), (-0.1, -1.8, 1.2, "yellow"))):
+        tape = b.empty("FloorTape%d" % i, (px, py, 0.095 + (0.058 if i == 2 else 0)))
+        tape.rotation_euler = (0, 0, turn)
+        b.box("Cassette", (0.24, 0.40, 0.055), (0, 0, 0), mats["tape"], tape, bevel=0.008)
+        b.box("CassetteLabel", (0.14, 0.26, 0.006), (0, 0, 0.028), mats[label], tape, bevel=0.0)
+
+
+def loose_film(b, mats):
+    """Лента, сползшая с приёмной бобины: спуск на пол и две петли. Кадры на ней — светлые окошки."""
+    marks = [(-0.62, 0.52, 0.30), (-0.42, 0.40, 0.14), (-0.20, 0.20, 0.085), (-0.12, -0.08, 0.085), (-0.34, -0.22, 0.09),
+             (-0.52, -0.02, 0.095), (-0.36, 0.20, 0.105), (-0.08, 0.12, 0.115), (0.06, -0.16, 0.10), (-0.06, -0.42, 0.09),
+             (0.12, -0.68, 0.085), (0.42, -0.74, 0.085), (0.60, -0.92, 0.09), (0.46, -1.10, 0.10)]
+    path = [mathutils.Vector(p) for p in marks]
+    smooth = []
+    for i in range(1, len(path) - 2):  # сплайн Катмулла — Рома через отметки
+        p0, p1, p2, p3 = path[i - 1 : i + 3]
+        for step in range(12):
+            t = step / 12
+            smooth.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t**3))
+    for name, half, lift, mat in (("LooseFilm", 0.062, 0.0, "film"), ("LooseEdgeA", 0.006, 0.006, "cream"), ("LooseEdgeB", 0.006, 0.006, "cream")):
+        shift = {"LooseFilm": 0.0, "LooseEdgeA": 0.048, "LooseEdgeB": -0.048}[name]
+        rows = []
+        for i, point in enumerate(smooth):
+            way = (smooth[min(i + 1, len(smooth) - 1)] - smooth[max(i - 1, 0)]).normalized()
+            side = mathutils.Vector((-way.y, way.x, 0)).normalized()
+            rows.append((point + side * (shift - half) + mathutils.Vector((0, 0, lift)), point + side * (shift + half) + mathutils.Vector((0, 0, lift))))
+        b.strip(name, rows, mats[mat], dashed=name != "LooseFilm")
+    windows = []
+    for i in range(2, len(smooth) - 3, 4):
+        way = (smooth[i + 1] - smooth[i - 1]).normalized()
+        windows.append(((0.07, 0.062, 0.004), smooth[i] + mathutils.Vector((0, 0, 0.007)), (i // 4) % 3, math.atan2(way.y, way.x)))
+    b.merged("LooseFrames", windows, (mats["shade"], mats["wood"], mats["reel"]))
+
+
+def slice_of(b, parent, mats):
+    """Кусок пиццы: корочка, сыр, три кружка колбасы."""
+    for name, mat, z, inset in (("Dough", "crust", 0.0, 0.0), ("Cheese", "cheese", 0.014, 0.03)):
+        points = [(0.02 + inset * 0.6, 0.0)]
+        for i in range(6):
+            a = -0.36 + 0.72 * i / 5
+            points.append(((0.27 - inset) * math.cos(a), (0.27 - inset) * math.sin(a)))
+        b.prism("Pizza" + name, points, 0.02, (0, 0, z), mats[mat], parent)
+    for px, py in ((0.12, 0.01), (0.19, -0.035), (0.195, 0.045)):
+        b.cylinder("Salami", 0.022, 0.01, (px, py, 0.028), mats["salami"], parent, segments=12)
 
 
 kit.export(build(), os.path.join("assets", "menu", "booth.glb"))

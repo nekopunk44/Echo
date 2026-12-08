@@ -11,8 +11,14 @@ uniform float still : hint_range(0.0, 1.0) = 0.0;
 uniform float pan = 0.3;
 uniform float window = 0.385;
 uniform float shown : hint_range(0.0, 1.0) = 1.0; // яркость лампы проектора
+// Гость: силуэт Цензора между залом и экраном. Лист из четырёх кадров (tools/art/booth_guest.py).
+uniform sampler2D guest : source_color, filter_linear, hint_default_transparent;
+uniform int guest_pose = 0;
+uniform vec2 guest_at = vec2(-1.0, 0.0); // середина силуэта по ширине экрана и подъём на шаге
 uniform vec3 centre;
 uniform vec2 area = vec2(2.0, 1.334);
+
+const vec2 GUEST = vec2(0.52, 0.975); // размер силуэта в долях экрана
 
 varying vec3 at;
 
@@ -38,5 +44,11 @@ void fragment() {
 	color += scratch;
 	vec2 c = uv * 2.0 - 1.0;
 	color *= 1.0 - 0.28 * dot(c, c) * 0.5;
-	ALBEDO = color * shown * 1.25;
+	color *= shown * 1.25;
+	vec2 g = (uv - vec2(guest_at.x, 0.52 + guest_at.y)) / GUEST + 0.5;
+	if (all(greaterThan(g, vec2(0.004))) && all(lessThan(g, vec2(0.996)))) {
+		vec4 figure = textureLod(guest, vec2((g.x + float(guest_pose)) / 4.0, g.y), 0.0);
+		color = mix(color, figure.rgb, figure.a);
+	}
+	ALBEDO = color;
 }
