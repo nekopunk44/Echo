@@ -18,11 +18,12 @@ const HeroStageScript := preload("res://ui/menu_hero.gd")
 const ScanlinesScript := preload("res://ui/scanlines.gd")
 const BadgeScript := preload("res://ui/staff_badge.gd")
 const RentalButtonScript := preload("res://ui/rental_button.gd")
+const ClapperScript := preload("res://ui/clapper_button.gd")
+const ReelScript := preload("res://ui/reel_button.gd")
+const FilmStripScript := preload("res://ui/film_strip.gd")
 const PRICE := preload("res://assets/menu/props/price.webp")
 
-const THUMB_SIZE := Vector2(96, 104)
-const THUMB_GAP := 12.0
-const STRIP_TOP := 904.0
+const STRIP_TOP := 884.0
 const HERO_FEET := Vector2(214, 856)
 const HERO_HEIGHT := 420.0
 const TITLE_TOP := 92.0
@@ -74,22 +75,6 @@ class BottomShade:
 		draw_rect(Rect2(0, 916, 720, 364), Color(NIGHT, 0.92))
 
 
-## Кадры героев лежат на киноплёнке во всю ширину экрана.
-class FilmStrip:
-	extends Control
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		draw_rect(Rect2(0, 0, 720, 138), Color("0a0418"))
-		for y: float in [0.0, 135.0]:
-			draw_rect(Rect2(0, y, 720, 3), Color("6b4fa8"))
-		for i in 26:
-			for y: float in [7.0, 121.0]:
-				draw_rect(Rect2(6 + i * 28, y, 15, 10), Color("3a2560"))
-
-
 var cassettes  # cassettes.gd, задаёт main до add_child: меню строится в _ready
 var shelf
 var shelf_button: RentalButtonScript
@@ -107,15 +92,16 @@ var badge: BadgeScript  # имя, должность и черта героя
 var weapon_label: Label
 var hero_cards: Array = []
 var counter_label: Label
-var campaign_button: Button
-var endless_button: Button
+var campaign_button: ClapperScript
+var endless_button: ReelScript
+var continue_button: Button  # экран победы: дальше в бесконечном режиме
 var menu_button: Button
 var settings_button: Button  # шестерёнка на стартовой сцене
 var title_bottom: Control  # низ стартовой сцены прижат к низу экрана на любом телефоне
 var select_bottom: Control  # низ выбора героя: лента, кнопки, табличка оружия
 var selected_hero := "clerk"
 var victory_visible := false
-var _card_styles: Array = []  # [обычная, выбранная]
+var _strip: FilmStripScript
 var _glow_styles: Array = []  # стили главных кнопок: их свечение «дышит»
 var _shift_started := false  # после первой смены меню открывается сразу на выборе героя
 var _time := 0.0
@@ -194,6 +180,7 @@ func _refresh_shelf_button() -> void:
 			tape_color = cover["color"]
 			tape_cover = cover["cover"]
 	shelf_button.show_tape(tape_cover, tape_color)
+	campaign_button.show_film(tape_name.capitalize())
 	shelf_button.tooltip_text = "Полка кассет: %s" % tape_name
 
 
@@ -206,10 +193,8 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 	detail_plate.visible = false
 	start_button.visible = true
 	menu_button.visible = false
-	endless_button.reparent(select_bottom)
-	endless_button.position = Vector2(100, 1136)
-	endless_button.disabled = not endless_available
-	endless_button.text = "БЕСКОНЕЧНЫЙ РЕЖИМ" if endless_available else "БЕСКОНЕЧНЫЙ — ПОСЛЕ КАМПАНИИ"
+	continue_button.visible = false
+	endless_button.set_open(endless_available)
 	_select_hero(hero if Upgrades.HERO_INFO.has(hero) else "clerk", false)
 	_refresh_shelf_button()
 	if _shift_started:
@@ -232,10 +217,7 @@ func show_victory(kills: int, level: int) -> void:
 	detail_plate.visible = true
 	detail_label.text = "ФИНАЛЬНЫЙ КАДР, ЦЕНЗОР ПОВЕРЖЕН\nУБИЙСТВ: %d, УРОВЕНЬ: %d" % [kills, level]
 	start_button.visible = false
-	endless_button.reparent(title_bottom)
-	endless_button.position = Vector2(100, 1040)
-	endless_button.disabled = false
-	endless_button.text = "ПРОДОЛЖИТЬ В БЕСКОНЕЧНОМ"
+	continue_button.visible = true
 	menu_button.visible = true
 	if shelf != null and shelf.is_open():
 		shelf.close()
@@ -243,7 +225,7 @@ func show_victory(kills: int, level: int) -> void:
 
 func restore_menu_buttons() -> void:
 	victory_visible = false
-	endless_button.text = "БЕСКОНЕЧНЫЙ РЕЖИМ"
+	continue_button.visible = false
 
 
 func hide_panel() -> void:
@@ -287,6 +269,9 @@ func _build_title_page() -> void:
 	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 1136), Vector2(520, 76), Art.PINK)
 	menu_button.pressed.connect(func(): menu_requested.emit())
 	title_bottom.add_child(menu_button)
+	continue_button = _button("ПРОДОЛЖИТЬ В БЕСКОНЕЧНОМ", Vector2(100, 1040), Vector2(520, 72), LILAC)
+	continue_button.pressed.connect(func(): endless_continue_requested.emit())
+	title_bottom.add_child(continue_button)
 	settings_button = _button("", Vector2(608, 24), Vector2(88, 88), PANEL_BORDER)
 	settings_button.tooltip_text = "Настройки"
 	var gear := Control.new()
@@ -326,11 +311,14 @@ func _build_select_page() -> void:
 	_build_hero_info()
 	_build_strip()
 
-	campaign_button = _glow_button("КАМПАНИЯ", "", Vector2(100, 1028))
-	campaign_button.pressed.connect(func(): campaign_requested.emit(selected_hero))
+	campaign_button = ClapperScript.new()
+	campaign_button.position = Vector2(22, 1040)
+	campaign_button.clapped.connect(func(): campaign_requested.emit(selected_hero))
 	select_bottom.add_child(campaign_button)
-	endless_button = _button("БЕСКОНЕЧНЫЙ РЕЖИМ", Vector2(100, 1136), Vector2(520, 72), LILAC)
-	endless_button.pressed.connect(_on_endless_pressed)
+	endless_button = ReelScript.new()
+	endless_button.position = Vector2(492, 1040)
+	endless_button.pressed.connect(func(): endless_requested.emit(selected_hero))
+	endless_button.pressed.connect(Sound.play.bind("start"))
 	select_bottom.add_child(endless_button)
 
 
@@ -377,21 +365,13 @@ func _build_hero_info() -> void:
 
 
 func _build_strip() -> void:
-	_card_styles = [_style(Color("2a1550"), Color("0a0418"), 2), _style(Color("5a2aa0"), Art.YELLOW, 5)]
-	for style: StyleBoxFlat in _card_styles:
-		style.set_corner_radius_all(6)
-	var film := FilmStrip.new()
-	film.position = Vector2(0, STRIP_TOP - 17.0)
-	select_bottom.add_child(film)
-	var strip := Control.new()
-	var width := Upgrades.HEROES.size() * THUMB_SIZE.x + (Upgrades.HEROES.size() - 1) * THUMB_GAP
-	strip.position = Vector2((720.0 - width) / 2.0, STRIP_TOP)
-	select_bottom.add_child(strip)
-	for i in Upgrades.HEROES.size():
-		var card := _hero_card(Upgrades.HEROES[i])
-		card.position = Vector2(i * (THUMB_SIZE.x + THUMB_GAP), 0)
-		strip.add_child(card)
-		hero_cards.append(card)
+	var names := Upgrades.HEROES.map(func(hero: String): return Upgrades.HERO_INFO[hero]["name"])
+	_strip = FilmStripScript.new(Upgrades.HEROES, names)
+	_strip.position = Vector2(0, STRIP_TOP)
+	_strip.picked.connect(_select_hero)
+	_strip.picked.connect(func(_hero: String): Sound.play("switch"))
+	select_bottom.add_child(_strip)
+	hero_cards = _strip.cards
 
 
 ## Кнопка полки: коробка выбранной кассеты с ярлыком.
@@ -425,44 +405,13 @@ func _animate_title() -> void:
 
 func _select_hero(hero: String, animate: bool = true) -> void:
 	selected_hero = hero
-	for i in hero_cards.size():
-		var chosen: bool = Upgrades.HEROES[i] == hero
-		var style: StyleBoxFlat = _card_styles[1 if chosen else 0]
-		for state_name in ["normal", "hover", "pressed"]:
-			hero_cards[i].add_theme_stylebox_override(state_name, style)
-		# Выбранная карточка приподнята над лентой.
-		hero_cards[i].position.y = -8.0 if chosen else 0.0
+	_strip.choose(hero, animate)
 	room.show_room(hero, animate)
 	hero_stage.show_hero(hero, animate)
 	var info: Dictionary = Upgrades.HERO_INFO[hero]
+	campaign_button.show_role(info["name"])
 	badge.show_hero(hero, info, RoomScript.title_of(hero), animate)
 	weapon_label.text = Upgrades.CATALOG[info["start_weapon"]]["name"]
-
-
-func _hero_card(hero: String) -> Button:
-	var card := Button.new()
-	card.size = THUMB_SIZE
-	card.focus_mode = Control.FOCUS_NONE
-	card.tooltip_text = Upgrades.HERO_INFO[hero]["name"]
-	card.pressed.connect(_select_hero.bind(hero))
-	card.pressed.connect(Sound.play.bind("switch"))
-	# Режим растяжения — до размера: иначе размер упрётся в исходник спрайта и портрет вылезет из карточки.
-	var portrait := TextureRect.new()
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	portrait.position = Vector2(8, 8)
-	portrait.size = THUMB_SIZE - Vector2(16, 16)
-	portrait.texture = Art.hero_texture(hero)
-	card.add_child(portrait)
-	return card
-
-
-func _on_endless_pressed() -> void:
-	if victory_visible:
-		endless_continue_requested.emit()
-	else:
-		endless_requested.emit(selected_hero)
 
 
 ## Главная розовая кнопка со свечением, нарисованным ▶ и подписью под названием.

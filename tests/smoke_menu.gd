@@ -24,6 +24,7 @@ func run() -> void:
 			_check_live(id)
 	for hero in Shows.SHOWS:
 		await _check_show(hero)
+	await _check_clapper()
 
 
 func _check_live(id: String) -> void:
@@ -51,3 +52,20 @@ func _check_show(hero: String) -> void:
 		seen[menu.hero_stage.frame] = true
 	t._expect(seen.size() > 20, "сценка %s: показано кадров %d" % [hero, seen.size()])
 	menu.back_to_title()
+
+
+## Хлопушка: нажатие начинает забег не сразу, а после хлопка; бобина закрыта, пока бесконечный режим не открыт.
+func _check_clapper() -> void:
+	var menu = t.main.run_menu
+	menu.show_menu("clerk", false)
+	menu.open_select(false)
+	t._expect(menu.endless_button.disabled, "меню: закрытый бесконечный режим нажимается")
+	menu.show_menu("clerk", true)
+	t._expect(not menu.endless_button.disabled, "меню: открытый бесконечный режим не нажимается")
+	menu.campaign_button.pressed.emit()
+	t._expect(menu.root.visible, "меню: забег начался раньше хлопка")
+	var limit := Time.get_ticks_msec() + 10000
+	while menu.root.visible and Time.get_ticks_msec() < limit:
+		await t.get_tree().process_frame
+	t._expect(t.main.state == t.main.State.PLAY, "меню: после хлопка нет забега")
+	t.main._on_menu_requested()
