@@ -6,6 +6,8 @@ extends Node2D
 
 const Art := preload("res://core/art.gd")
 const AttackScript := preload("res://actors/enemy_attack.gd")
+const BoomScript := preload("res://fx/boom.gd")
+const FxKit := preload("res://fx/fx_kit.gd")
 const SPRITE_NAME := {
 	0: "maniac",
 	1: "phantom",
@@ -98,6 +100,9 @@ var around_t := 0.0  # до следующего уточнения направ
 var detour_t := 0.0  # до следующего взгляда на прямую дорогу
 var dead := false
 var freeze_t := 0.0  # пауза от пульта: враг стоит и получает больше урона
+var shove := Vector2.ZERO  # сколько ещё лететь после удара битой
+var mark_age := 0.0  # сколько ценник уже висит: сначала он шлёпается, потом качается
+var mark_x := 0.0  # откуда бирку несёт: отстаёт от врага и показывает, как её отклонить
 var mark_t := 0.0  # метка ценника: больше урона, взрыв при смерти (уровни 4+)
 var mark_mult := 1.0
 var mark_boom_r := 0.0
@@ -165,12 +170,18 @@ func _base_color() -> Color:
 
 func _physics_process(delta: float) -> void:
 	age += delta
+	if shove != Vector2.ZERO:
+		var slide := shove * minf(1.0, 16.0 * delta)
+		position += slide
+		shove = shove - slide if shove.length() > 1.0 else Vector2.ZERO
 	sync_flash = maxf(0.0, sync_flash - delta)
 	hit_flash = maxf(0.0, hit_flash - delta)
 	freeze_t = maxf(0.0, freeze_t - delta)
 	blind_t = maxf(0.0, blind_t - delta)
 	bump_cd -= delta
 	mark_t = maxf(0.0, mark_t - delta)
+	mark_age += delta
+	mark_x = lerpf(mark_x, position.x, minf(1.0, 7.0 * delta))
 	number_cd = maxf(0.0, number_cd - delta)
 	if number_cd <= 0.0 and acc_dmg > 0.0:
 		_flush_number()
@@ -372,6 +383,8 @@ func _spawn_zone(at: Vector2, r: float, fuse_s: float, boom_sound: String = "gre
 	atk.radius = r
 	atk.fuse = fuse_s
 	atk.color = _base_color()
+	atk.from = position
+	atk.is_scan = boom_sound == "scan_strike"
 	atk.boom_sound = boom_sound
 	main.add_child(atk)
 
@@ -419,6 +432,10 @@ func mark(dur: float, mult: float, boom_r: float, boom_dmg: float, source: Strin
 	if dead:
 		return
 	mark_t = maxf(mark_t, dur)
+	mark_age = 0.0
+	mark_x = position.x
+	if is_instance_valid(main) and main.hit_fx:
+		main.hit_fx.add_pow(_head_pos() + Vector2(14.0, 26.0), 24.0, source)
 	mark_mult = maxf(mark_mult, mult)
 	mark_boom_r = maxf(mark_boom_r, boom_r)
 	mark_boom_dmg = maxf(mark_boom_dmg, boom_dmg)
@@ -473,13 +490,15 @@ func hit(dmg: float, source: String) -> void:
 		main.kills += 1
 		main.spawn_shards(position, kind)
 		if mark_t > 0.0 and mark_boom_r > 0.0:
-			main.explode_at(position, mark_boom_r, mark_boom_dmg, mark_source, Color("ff2e88"))
+			main.explode_at(position, mark_boom_r, mark_boom_dmg, mark_source, BoomScript.Kind.TAGS)
 		if kind == 6:
 			for i in 6:
 				main.spawn_burst(position + Vector2(randf_range(-40, 40), randf_range(-70, 70)), _base_color())
 			main.boss_died(position)
 		else:
 			main.spawn_burst(position, _base_color())
+			if mark_t <= 0.0 or mark_boom_r <= 0.0:  # иначе вместо звезды лопается ценник
+				main.hit_fx.add_pow(position, 26.0 + hit_r * 0.5, source)
 		queue_free()
 
 
@@ -525,22 +544,35 @@ func _draw() -> void:
 func _draw_status(y: float) -> void:
 	_draw_mark(y)
 	if blind_t > 0.0:  # звёздочки над головой ослеплённого
+		var gone := minf(blind_t / 0.15, 1.0)  # перед концом сжимаются
 		for i in 3:
-			var a := age * 6.0 + i * TAU / 3.0
-			draw_circle(Vector2(cos(a) * 13.0, y - 16.0 + sin(a) * 4.0), 3.0, Color("fff44f"))
+			var a := age * 5.0 + i * TAU / 3.0
+			var size := (9.5 + 2.5 * sin(a)) * gone  # ближние крупнее дальних
+			draw_set_transform(Vector2(cos(a) * 21.0, y - 8.0 + sin(a) * 7.0), a * 0.6, Vector2.ONE)
+			draw_texture_rect(FxKit.star_texture(), Rect2(-size, -size, size * 2.0, size * 2.0), false, Color("fff44f"))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## Ценник над головой помеченного врага; перед исчезновением мигает.
+## Ценник висит на верёвочке у головы помеченного врага: качается, на ходу отстаёт; перед исчезновением мигает.
 func _draw_mark(y: float) -> void:
 	if mark_t <= 0.0:
 		return
 	if mark_t < 1.5 and fmod(mark_t, 0.3) < 0.15:
 		return
-	draw_colored_polygon(
-		PackedVector2Array(
-			[Vector2(-12, y - 8), Vector2(6, y - 8), Vector2(14, y), Vector2(6, y + 8), Vector2(-12, y + 8)]
-		),
-		Color("ff2e88")
-	)
-	draw_rect(Rect2(-8, y - 2.5, 12, 5), Color("fff44f"))
-	draw_circle(Vector2(7, y), 2.2, Color("1a0b2e"))
+	var slap := clampf(mark_age / 0.14, 0.0, 1.0)
+	var swing := clampf((mark_x - position.x) * 0.05, -0.9, 0.9)
+	swing += (0.16 + 0.7 * exp(-mark_age * 3.0)) * sin(mark_age * 8.0)
+	var knot := Vector2(15.0, y + 24.0)
+	var way := Vector2.from_angle(PI / 2.0 + swing)
+	draw_line(knot, knot + way * 11.0, Art.DARK, 4.0)
+	draw_line(knot, knot + way * 11.0, Color("fff0d2"), 1.8)
+	draw_set_transform(knot + way * 9.0, swing, Vector2.ONE * lerpf(1.9, 1.0, slap))
+	var tag := PackedVector2Array([Vector2(0, 0), Vector2(9, 8), Vector2(9, 28), Vector2(-9, 28), Vector2(-9, 8)])
+	draw_colored_polygon(tag, Color("ff2e88"))
+	tag.append(tag[0])
+	draw_polyline(tag, Art.DARK, 3.0)
+	draw_circle(Vector2(0, 7), 2.0, Art.DARK)
+	draw_line(Vector2(4, 12), Vector2(-4, 25), Color("fff44f"), 2.4)  # процент
+	for dot: Vector2 in [Vector2(-3.8, 14.5), Vector2(3.8, 22.5)]:
+		draw_circle(dot, 2.6, Color("fff44f"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

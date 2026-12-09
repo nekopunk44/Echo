@@ -92,6 +92,13 @@ var _scenery: Texture2D
 var _order := PackedInt64Array()
 
 
+## Место врага на листе в точках: для тени от вспышки и снимка на карточке.
+static func picture(kind: int) -> Rect2:
+	var cell: Rect2 = Cells.ENEMIES[kind]
+	var sheet_size := Sheet.get_size()
+	return Rect2(cell.position * sheet_size, cell.size * sheet_size)
+
+
 func _ready() -> void:
 	process_priority = 100  # после всех, кто двигается
 	process_mode = Node.PROCESS_MODE_ALWAYS  # убранные на паузе враги не должны остаться на экране
