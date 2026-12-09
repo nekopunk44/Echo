@@ -33,6 +33,11 @@ func _light_up() -> void:
 	_next_fail = _rng.randf_range(FAIL_EVERY.x, FAIL_EVERY.y)
 
 
+## От удара рядом трубки гаснут и загораются заново, буква за буквой.
+func flinch() -> void:
+	_time = 0.0
+
+
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return

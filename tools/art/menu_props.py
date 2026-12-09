@@ -407,6 +407,112 @@ def time_card():
     return image
 
 
+# ---------------------------------------------------------------- шестерёнка, выход, конец фильма
+
+
+def cog():
+    """Шестерёнка проектора вместо кнопки настроек: зубцы, обод, спицы и болт."""
+    n = 208
+    turn = np.linspace(0, 2 * np.pi, 9)[:-1]
+
+    def teeth(r0, r1, half0, half1):
+        return [[(n / 2 + np.cos(a + da) * r, n / 2 + np.sin(a + da) * r) for r, da in ((r0, -half0), (r1, -half1), (r1, half1), (r0, half0))] for a in turn]
+
+    def paint(d, s):
+        def ring(r, fill):
+            d.ellipse(s(n / 2 - r, n / 2 - r, n / 2 + r, n / 2 + r), fill=fill)
+
+        for tooth in teeth(56, 100, 0.34, 0.20):
+            d.polygon(s(*[v for p in tooth for v in p]), fill=INK)
+        ring(82, INK)
+        for tooth in teeth(56, 92, 0.24, 0.135):
+            d.polygon(s(*[v for p in tooth for v in p]), fill="#ffd23a")
+        ring(74, "#ffd23a")
+        ring(54, INK)
+        ring(47, "#7a4ae0")
+        for a in turn[::2] + np.pi / 8:  # спицы
+            d.line(s(n / 2, n / 2, n / 2 + np.cos(a) * 50, n / 2 + np.sin(a) * 50), fill=INK, width=30)
+            d.line(s(n / 2, n / 2, n / 2 + np.cos(a) * 56, n / 2 + np.sin(a) * 56), fill="#ffd23a", width=15)
+        ring(27, INK)
+        ring(20, "#fff1b8")
+        d.line(s(n / 2 - 13, n / 2 - 9, n / 2 + 13, n / 2 + 9), fill=INK, width=8)
+
+    image = raster(draw_big(n, n, paint), "#e8861a", lambda u, v: np.clip((u + v - 0.85) * 0.9, 0, 0.6) * (np.hypot(u - 0.5, v - 0.5) > 0.27), 9)
+    return worn(image, 21)
+
+
+def exit_sign():
+    """Световой короб, как «ВЫХОД» в кинозале: стрелка и надпись «В МЕНЮ»."""
+    w, h = 460, 190
+
+    def paint(d, s):
+        for x in (96, 364):
+            d.line(s(x, 0, x, 34), fill=INK, width=16)
+            d.line(s(x, 0, x, 34), fill="#5a4a8a", width=7)
+        d.rounded_rectangle(s(2, 24, w - 3, h - 3), 30, fill=INK)
+        d.rounded_rectangle(s(12, 34, w - 13, h - 13), 22, fill="#0b5a58")
+        d.rounded_rectangle(s(24, 46, w - 25, h - 25), 14, fill="#12d8b8")
+        d.rounded_rectangle(s(24, 46, w - 25, 92), 14, fill="#6affdc")
+        d.rectangle(s(24, 78, w - 25, 94), fill="#12d8b8")
+        d.polygon(s(44, 106, 92, 66, 92, 90, 128, 90, 128, 122, 92, 122, 92, 146), fill="#fffbe8")
+
+    image = raster(draw_big(w, h, paint), "#0a9a90", lambda u, v: np.clip((v - 0.5) * 1.3, 0, 0.55) * (u > 0.055) * (u < 0.945) * (v < 0.86), 10)
+    text = word("В МЕНЮ", 84, 900)
+    text = text.resize((274, round(text.height * 274 / text.width)), Image.LANCZOS)
+    image.paste(Image.new("RGBA", text.size, (255, 251, 232, 255)), (146, 106 - text.height // 2), text)
+    return worn(image, 22)
+
+
+def final_card():
+    """Карточка смены после победы: заголовок и три строки. Имя, цифры и печать «СНЯТО!» кладёт игра."""
+    w, h = 860, 560
+
+    def paper(d, s):
+        d.polygon(s(6, 4, 800, 4, 854, 58, 854, h - 4, 6, h - 4), fill=INK)
+        d.polygon(s(16, 14, 796, 14, 844, 62, 844, h - 14, 16, h - 14), fill="#fbefd8")
+        d.rectangle(s(16, 14, 786, 100), fill="#ff2e88")
+        for y in (196, 276, 356):
+            d.line(s(34, y, 826, y), fill="#d9bfa0", width=5)
+        for y in range(120, 470, 46):  # отверстия перфокарты по краю
+            d.rounded_rectangle(s(806, y, 822, y + 26), 5, fill="#d9bfa0")
+
+    image = worn(draw_big(w, h, paper), 23)
+
+    def write(text, size, x, y, colour):
+        mark = word(text, size, 800)
+        image.paste(Image.new("RGBA", mark.size, (*(int(v) for v in rgb(colour)), 255)), (x, y), mark)
+
+    write("СМЕНА ОКОНЧЕНА", 62, 44, 34, "#ffffff")
+    for row, text in enumerate(("снято дублей", "вырезано врагов", "уровень")):
+        write(text, 42, 44, 138 + row * 80, "#7a4a10")
+    return image
+
+
+def end_card():
+    """Последний кадр фильма на экране в зале: лучи, рамка и «КОНЕЦ»."""
+    w, h = 720, 480
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    x, y = (u - w / 2) / h, (v - h / 2) / h
+    turn, far = np.arctan2(y, x), np.hypot(x, y)
+    rays = (np.sin(turn * 14 + far * 1.6) > 0)[..., None]
+    a = np.where(rays, rgb("#ff4a7a"), rgb("#ffb03a")) * (1.05 - 0.55 * far[..., None])
+    image = Image.fromarray(np.dstack([np.uint8(np.clip(a, 0, 255)), np.full((h, w), 255, np.uint8)]), "RGBA")
+    image = raster(image, "#7a1a5a", lambda p, q: np.clip((np.hypot(p - 0.5, q - 0.5) - 0.25) * 1.2, 0, 0.6), 13)
+    d = ImageDraw.Draw(image)
+    for inset, colour, width in ((14, INK, 10), (30, "#fff1d0", 5)):
+        d.rounded_rectangle((inset, inset, w - inset, h - inset), 26, outline=colour, width=width)
+    text = word("КОНЕЦ", 170, 900, lean=0.10)
+    text = text.resize((540, round(text.height * 540 / text.width)), Image.LANCZOS)
+    page = Image.new("L", (w, h), 0)
+    page.paste(text, ((w - text.width) // 2, (h - text.height) // 2 - 26))
+    for dx, dy, grow, colour in ((9, 12, 13, "#5a0c48"), (0, 0, 13, INK), (0, 0, 0, "#fff6dc")):
+        mark = page.filter(ImageFilter.MaxFilter(grow * 2 + 1)) if grow else page
+        image.paste(Image.new("RGBA", (w, h), (*(int(c) for c in rgb(colour)), 255) if isinstance(colour, str) else (*colour, 255)), (dx, dy), mark)
+    small = word("снято без ведома Цензора", 34, 800)
+    image.paste(Image.new("RGBA", small.size, (*INK, 255)), ((w - small.width) // 2, 338), small)
+    return image.convert("RGB")
+
+
 def main():
     os.makedirs(PROPS, exist_ok=True)
     for name in TAPES:
@@ -426,6 +532,10 @@ def main():
     lights.save(os.path.join(PROPS, "neon_lights.webp"), quality=94, method=6)
     punch_clock().save(os.path.join(PROPS, "punch_clock.webp"), quality=94, method=6)
     time_card().save(os.path.join(PROPS, "time_card.webp"), quality=94, method=6)
+    cog().save(os.path.join(PROPS, "cog.webp"), quality=94, method=6)
+    exit_sign().save(os.path.join(PROPS, "exit.webp"), quality=94, method=6)
+    final_card().save(os.path.join(PROPS, "final_card.webp"), quality=94, method=6)
+    end_card().save(os.path.join(PROPS, "end_card.webp"), quality=94, method=6)
     price().save(os.path.join(PROPS, "price.webp"), quality=94, method=6)
 
 
