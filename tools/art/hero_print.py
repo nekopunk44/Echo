@@ -12,7 +12,7 @@ PINK = (255, 46, 136)
 CYAN = (0, 240, 255)
 INK = np.array([18.0, 10.0, 38.0])
 FLOW = 0.32  # метров в обороте карты течения, как в hero_kit.py
-PLAIN, SKIN, HAIR, SATIN, COTTON, RIB, DENIM, CANVAS, RUBBER = range(9)
+PLAIN, SKIN, HAIR, SATIN, COTTON, RIB, DENIM, CANVAS, RUBBER, TAILOR, STEEL = range(11)
 
 
 def smooth_noise(shape, size, rng):
@@ -118,6 +118,12 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False):
     lay(shade, on(SATIN) * soft(-np.abs(fold - 0.52), -0.03, 0.025) * 0.55)
     streak = cell_noise(u, v, 4, 9, 23)
     lay(bright, on(SATIN) * soft(streak + (light - 0.74) * 1.6, 0.80, 0.07) * 0.72)
+    # Костюмная шерсть: отглажена, без складок — только тонкая полоска вдоль и заломы у краёв формы.
+    lay(bright, on(TAILOR) * soft(-wave(v, 11), -0.055, 0.04) * 0.38)
+    lay(shade, on(TAILOR) * soft(-np.abs(cell_noise(u, v, 3, 2, 17) - 0.5), -0.012, 0.010) * soft(0.74 - light, 0.0, 0.2) * 0.7)
+    # Полированная сталь: длинные блики вдоль лезвия.
+    lay(shade, on(STEEL) * soft(-np.abs(light - 0.60), -0.045, 0.03) * 0.75)
+    lay(np.array([1.0, 1.0, 1.0]), on(STEEL) * soft(-np.abs(light - 0.80), -0.050, 0.02) * 0.95)
     # Волосы: пряди тёмными и светлыми штрихами вдоль локона.
     strand = cell_noise(u, v, 3, 34 // thin, 5) * 0.6 + cell_noise(u, v, 2, 13, 6) * 0.4
     lay(shade, on(HAIR) * soft(-strand, -0.36, 0.06) * 0.85)
@@ -141,8 +147,8 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False):
     lay(shade, screen(np.clip((edge - light) / 0.19, 0, 1), dot))  # точки растут к тени и сливаются в сплошную
     # Штрихи поперёк формы: длина тени видна по перу, а не по градиенту.
     strokes = wave(u + 0.02 * np.sin(v * 40), 20 // thin)
-    lay(deep, screen(np.clip((0.40 - light) / 0.26, 0, 0.62), strokes, 0.18) * (1 - on(SKIN, RUBBER)) * 0.9)
-    lay(bright, screen(np.clip((light - 0.90) / 0.12, 0, 0.7), dot) * (1 - on(RUBBER, SATIN, HAIR)) * 0.8)
+    lay(deep, screen(np.clip((0.40 - light) / 0.26, 0, 0.62), strokes, 0.18) * (1 - on(SKIN, RUBBER, STEEL)) * 0.9)
+    lay(bright, screen(np.clip((light - 0.90) / 0.12, 0, 0.7), dot) * (1 - on(RUBBER, SATIN, HAIR, STEEL)) * 0.8)
     if is_solid:
         lay(shade, screen(np.clip((0.70 - light) / 0.20, 0, 1), dot))
         lay(deep, screen(np.clip((0.47 - light) / 0.20, 0, 1), dot))

@@ -6,7 +6,9 @@
 
 import math
 
+import left_hand
 import mathutils
+import tween
 from hero_kit import V, bent, place
 
 COUNT = 46
@@ -318,6 +320,62 @@ HURT = (
         },
     },
 )
+# Замах подающего: рука с кассетой за ухом, другая целится, нога в воздухе. Игра показывает его перед самым броском.
+WIND = (
+    {
+        "hip": (-0.015, -0.010, -0.04), "chest": (-0.04, -0.06, -0.45), "head": (0.02, 0.0, 0.40), "face": STRAIN, "hair": 0.03, "foot": (0.20, 0.13, 0.06, -0.20),
+        "tape": ((-0.055, -0.400, 0.215), 0.5, 0.3, 1.3),
+        "hands": {
+            -1: ((-0.060, -0.330, 0.130), (-0.20, -0.45, 0.85), (-0.6, 0.6, 0.2), GRIP, 0.8),
+            1: ((0.30, 0.20, 0.13), (1.0, 0.0, 0.25), (0.0, 0.4, 1.0), FLAIL, 0.9),
+        },
+    },
+    {
+        "hip": (-0.055, 0.005, -0.14), "chest": (-0.20, -0.12, -0.75), "head": (0.10, 0.04, 0.68), "face": STRAIN, "hair": 0.07, "foot": (0.27, 0.12, 0.17, -0.45),
+        "tape": ((-0.190, -0.330, 0.330), 0.2, 0.7, 1.3),
+        "hands": {
+            -1: ((-0.150, -0.280, 0.225), (-0.45, -0.35, 0.80), (-0.3, 0.8, 0.3), GRIP, 0.8),
+            1: ((0.25, 0.30, 0.20), (0.8, 0.5, 0.35), (-0.2, 0.3, 1.0), FLAIL, 1.0),
+        },
+    },
+)
+# Поимка: тянется за кассетой, она дёргает руку назад, подбросил её на палец — и крутит, будто так и задумано.
+CAUGHT = ("grin", 0.10, 1.0, 0.034, -0.002, 0.0, (0.1, 0.4), 1.04)
+AIM_CATCH = ("oh", 0.0, 0.0, 0.034, 0.034, 0.2, (0.1, 0.5), 1.12)
+CATCH = (
+    {
+        "hip": (0.020, -0.030, 0.06), "chest": (0.06, 0.05, -0.18), "head": (-0.16, 0.0, 0.10), "face": AIM_CATCH, "hair": 0.02, "tape": None,
+        "hands": {
+            1: ((0.330, 0.150, 0.230), (0.55, 0.05, 0.90), (-0.9, 0.1, 0.4), FLAIL, 1.1),
+            -1: ((0.06, -0.32, -0.02), (0.3, -0.8, -0.3), (0.0, 0.0, 1.0), FLAIL, 1.0),
+        },
+    },
+    {
+        "hip": (0.055, 0.010, 0.10), "chest": (0.12, 0.08, -0.34), "head": (-0.22, 0.0, 0.24), "face": AIM_CATCH, "hair": 0.03, "tape": None,
+        "hands": {
+            1: ((0.395, 0.130, 0.250), (0.60, 0.0, 0.85), (-0.9, 0.0, 0.5), FLAIL, 1.1),
+            -1: ((-0.06, -0.36, 0.06), (-0.3, -0.9, 0.1), (0.0, 0.2, 1.0), FLAIL, 1.0),
+        },
+    },
+    {
+        "hip": (-0.085, -0.015, -0.18), "chest": (-0.20, -0.06, 0.62), "head": (0.06, 0.04, -0.45), "face": OUCH, "hair": -0.10, "foot": (0.26, 0.12, 0.15, -0.55),
+        "tape": ((0.030, 0.395, 0.290), 0.4, 0.5, 1.3),
+        "hands": {
+            1: ((-0.005, 0.330, 0.200), (0.10, 0.45, 0.85), (-0.6, -0.6, 0.3), GRIP, 0.8),
+            -1: ((0.24, -0.26, 0.06), (0.9, -0.4, 0.2), (0.0, -0.2, 1.0), FLAIL, 1.0),
+        },
+    },
+    {
+        "hip": (0.000, 0.012, -0.04), "chest": (-0.05, -0.05, 0.16), "head": (-0.18, 0.08, -0.05), "face": CAUGHT, "hair": 0.06,
+        "tape": ((0.205, 0.240, 0.530), 0.9, 1.2, 1.3),
+        "hands": {1: ((0.170, 0.235, 0.260), (0.10, 0.05, 1.0), (0.6, 0.8, 0.0), SPIN, 0.9)},
+    },
+    {
+        "hip": (0.0, 0.0, 0.0), "chest": (0.0, 0.0, 0.02), "head": (-0.02, 0.05, 0.0), "face": CAUGHT, "hair": 0.0,
+        "tape": ((0.245, 0.250, 0.375), 1.9, 0.2, 1.15),
+        "hands": {1: ((0.215, 0.220, 0.145), (0.12, 0.05, 1.0), (0.75, 0.75, 0), SPIN, 0.9)},
+    },
+)
 # На месте следующая кассета уже крутится на пальце левой руки — вторая в правой лишняя.
 STAND = TOSS[:3] + ({**TOSS[3], "tape": None},)
 # Со спины бросок закрывали голова и плечи: рука уходит правее, грудь доворачивает меньше.
@@ -326,15 +384,40 @@ AWAY = {
     1: {"chest": (0.24, 0.05, 0.28), "head": (-0.18, 0.05, -0.05), "hand": ((0.34, -0.25, 0.03), (0.90, -0.10, -0.45), (0.4, -0.3, 0.8))},
     2: {"chest": (0.18, 0.12, 0.45), "head": (-0.05, 0.08, -0.20), "hand": ((0.30, -0.12, -0.14), (0.80, 0.30, -0.50), (0.5, -0.5, 0.6))},
 }
-MOVES = {"toss": STAND, "dash": TOSS, "hurt": HURT}  # dash — тот же бросок поверх бега: на круг шагов приходится два
+MOVES = {  # dash и snatch — те же бросок и поимка поверх бега: на круг шагов приходится по два
+    "toss": WIND + STAND, "dash": (WIND[1], TOSS[0], TOSS[1], TOSS[3]), "hurt": HURT, "catch": CATCH, "snatch": CATCH[1:],
+    "aim": left_hand.STEPS, "aimdash": (left_hand.STEPS[1],), "gain": (0, 1), "throw": (0, 1, 2, 3), "winddash": (0,), "throwdash": (1,), "hit": (0, 1, 2, 3), "hitwind": (0,), "hitdash": (1,),
+}
+
+
+LAST = {}  # последняя поза с предметом в руках: heroes.py снимает предмет отдельно
+
+
+def keep(p):
+    LAST.clear()
+    LAST.update(p)
+    return p
 
 
 def moved(kind, frame, view, H, C, D, feet):
+    """То же в любой миг между ключевыми кадрами."""
+    pose = tween.at(lambda i: key_pose(kind, i, view, H, C, D, feet), frame, len(MOVES[kind]))
+    return keep(pose) if kind in left_hand.NAMES else pose
+
+
+def key_pose(kind, frame, view, H, C, D, feet):
     """Поза боя поверх готовой стойки или бега: таз, грудь, голова, стопы и то, что держат руки."""
     step = frame % len(MOVES[kind])
     move = MOVES[kind][step]
-    if view in ("v5", "v6", "v7", "v8") and kind != "hurt" and step in AWAY:
-        away = AWAY[step]
+    if kind == "gain":
+        return gained(step, H, C, D, feet)
+    if kind in left_hand.STROKES:
+        return flung(kind, step, H, C, D, feet)
+    if kind.startswith("aim"):
+        return shot(move, kind == "aimdash", H, C, D, feet)
+    thrown = {"toss": step - 2, "dash": (-1, 0, 1, -1)[step % 4]}.get(kind, -1)
+    if view in ("v5", "v6", "v7", "v8") and thrown in AWAY:
+        away = AWAY[thrown]
         _, _, _, fingers, thumb = move["hands"][-1]
         move = {**move, "chest": away["chest"], "head": away["head"], "hands": {**move["hands"], -1: (*away["hand"], fingers, thumb)}}
     x, z, pitch = move["hip"]
@@ -352,11 +435,68 @@ def moved(kind, frame, view, H, C, D, feet):
         hands[side] = {"arm": arm, "facing": T @ V(facing), "back": T @ V(back), "fingers": fingers, "thumb": thumb, "hidden": False}
     held = None
     if move["tape"]:
-        at, yaw, roll = move["tape"]
-        held = C @ place(at, yaw=yaw, roll=roll)
+        at, yaw, roll, *size = move["tape"]
+        held = C @ place(at, yaw=yaw, roll=roll) @ mathutils.Matrix.Scale(size[0] if size else 1.0, 4)
     return {
         "H": H, "C": C, "D": D, "feet": feet, "shrug": 0.0, "hands": hands, "tape": held, "ribbon": None, "face": move["face"],
         "alarm": move.get("alarm", False), "sweat": None, "hair": move["hair"],
+    }
+
+
+def shot(step, running, H, C, D, feet):
+    """Навёл: предмет держат обе руки."""
+    number = left_hand.STEPS.index(step)
+    down, turn = left_hand.bow(H, number, running)
+    H, C, D = down @ H, turn @ C, turn @ D @ place((0, 0, 0), pitch=step["nod"])
+    item = left_hand.where("clerk", number, C, D)
+    hands = {}
+    for side in (1, -1):
+        at, facing, back = left_hand.grip(item, side)
+        arm = bent(C @ V((-0.005, side * 0.150, 0.095 + step["shrug"])), at, 0.225, 0.205, C.to_3x3() @ V((-0.2, side * 0.9, -0.7)))
+        hands[side] = {"arm": arm, "facing": facing, "back": back, "fingers": left_hand.HOLD, "thumb": 0.5, "hidden": False}
+    return {
+        "H": H, "C": C, "D": D, "feet": feet, "shrug": step["shrug"], "hands": hands, "tape": None, "ribbon": None, "item": item,
+        "face": left_hand.squint(PLAIN_FACE if number != 2 else SHOUT, number), "alarm": False, "sweat": None, "hair": (0.0, 0.0, 0.08, 0.0)[number],
+    }
+
+
+def flung(kind, frame, H, C, D, feet):
+    """Бросок и удар левой рукой; правая в противовес."""
+    running, pose = kind not in ("throw", "hit"), left_hand.stroke(kind, frame)
+    step = left_hand.STROKES[kind][0].index(pose)
+    down, turn = left_hand.lash(H, pose, running)
+    H, C, D = down @ H, turn @ C, turn @ D @ place((0, 0, 0), pitch=pose["nod"], yaw=-pose["yaw"] * 0.8)
+    T = C.to_3x3()
+    root = C @ V((-0.005, 0.150, 0.095))
+    at, facing, back, palm, item = left_hand.flung("clerk", root, C, 0.430, pose)
+    other = ((0.27, -0.22, 0.06), (-0.10, -0.34, 0.02), (-0.16, -0.32, 0.10), (0.10, -0.28, -0.06))[step]
+    hands = {
+        1: {"arm": bent(root, at, 0.225, 0.205, T @ V((-0.3, 0.9, -0.4))), "facing": facing, "back": back, "fingers": pose["fingers"], "thumb": pose["thumb"], "hidden": False, "swap": "bar" in pose},
+        -1: {"arm": bent(C @ V((-0.005, -0.150, 0.095)), C @ V(other), 0.225, 0.205, T @ V((-0.45, -0.7, -0.6))), "facing": T @ V((0.6 if step in (0, 3) else -0.4, -0.6, 0.0)), "back": T @ V((0.0, -0.3, 1.0)), "fingers": FLAIL, "thumb": 0.9, "hidden": False},
+    }
+    if step == 0 and not running:
+        feet = [feet[0], (1, V((0.22, 0.13, 0.125 + 0.06)), -0.20, 0.35)]
+    return {
+        "H": H, "C": C, "D": D, "feet": feet, "shrug": 0.0, "hands": hands, "tape": None, "ribbon": None, "item": item, "palm": palm,
+        "face": (STRAIN, SHOUT, SHOUT, PLAIN_FACE)[step], "alarm": False, "sweat": None, "hair": (0.05, -0.06, -0.08, 0.02)[step],
+    }
+
+
+def gained(step, H, C, D, feet):
+    """Новое оружие: поднял его над головой, другая рука — кулаком."""
+    down = mathutils.Matrix.Translation((0, 0, (-0.050, 0.015)[step]))
+    H, C, D = down @ H, down @ C @ place((0, 0, 0), pitch=(0.05, -0.12)[step], roll=0.10), down @ D @ place((0, 0, 0), pitch=(0.0, -0.22)[step])
+    T = C.to_3x3()
+    root = C @ V((-0.005, 0.150, 0.095))
+    at, facing, back, item = left_hand.raised(root, C, 0.430, step)
+    fist = bent(C @ V((-0.005, -0.150, 0.095)), C @ V((0.150, -0.270, 0.020)), 0.225, 0.205, T @ V((-0.4, -0.9, -0.6)))
+    hands = {
+        1: {"arm": bent(root, at, 0.225, 0.205, T @ V((-0.1, 1.0, -0.2))), "facing": facing, "back": back, "fingers": left_hand.HOLD, "thumb": 0.7, "hidden": False},
+        -1: {"arm": fist, "facing": T @ V((0.3, 0.2, 1.0)), "back": T @ V((0.6, -0.8, 0.0)), "fingers": ((1.5, 1.5),) * 4, "thumb": 0.3, "hidden": False},
+    }
+    return {
+        "H": H, "C": C, "D": D, "feet": feet, "shrug": 0.0, "hands": hands, "tape": None, "ribbon": None, "item": item, "shown": True,
+        "face": ("grin", 0.0, 0.0, 0.034, 0.034, 0.2, (0.1, 0.6), 1.10), "alarm": False, "sweat": None, "hair": (0.05, -0.04)[step],
     }
 
 

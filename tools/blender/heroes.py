@@ -1,6 +1,6 @@
 """Герои ECHO: разные люди, у каждого своя поза и свой бег. Фигура строится заново на каждый кадр (hero_kit.py).
 
-    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|menu|movie|photo|test|rough|draft|sketch]
+    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|left|throw|leftdraft|throwdraft|camera|popcorn|tags|menu|menu2|movie|photo|test|rough|draft|sketch|jam|jamdraft|censor|censordraft|pull|pulldraft|hunt|meet|meetdraft|lamp]
 Здесь только основа рисунка: каждый кадр снимается трижды — плоские цвета с тушью (_ink), карта света (_lit:
 красный — освещённость, зелёный — край, синий — в какую сторону край) и карта течения (_flow: вдоль детали, поперёк и
 из чего она). Сам рисунок — комикс с фактурой тканей — кладёт tools/art/hero_print.py.
@@ -16,18 +16,44 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
 import kit  # noqa: E402
+import censor  # noqa: E402
+import courier  # noqa: E402
+import courier_act  # noqa: E402
+import courier_pull  # noqa: E402
+import guard  # noqa: E402
+import guard_act  # noqa: E402
+import guard_pull  # noqa: E402
+import jam_frames  # noqa: E402
+import left_hand  # noqa: E402
+import left_sets  # noqa: E402
 import leo_act  # noqa: E402
 import leo_booth  # noqa: E402
+import leo_jam  # noqa: E402
+import leo_pull  # noqa: E402
+import projectionist  # noqa: E402
+import projectionist_act  # noqa: E402
+import show_frames  # noqa: E402
 from hero_kit import CANVAS, COTTON, DENIM, HAIR, RIB, RUBBER, SATIN, SKIN  # noqa: E402
 from hero_kit import SHADOWS, Figure, V, bent, flat, place, running_foot, show  # noqa: E402
 from set_kit import outline_material  # noqa: E402
 
+GAME_UNITS = 51.6  # единиц игры в метре: SCALE в actors/hero_sprite.gd
 WALK = 8
 IDLE = 6
-GAME = (("walk", WALK), ("idle", IDLE), ("toss", 4), ("dash", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
+ASIDE = {"jam": 0.26, "pull": -0.32}  # на сколько метров вправо сдвинут кадр: Лео уходит от кресла к проектору
+GAME = (("walk", WALK), ("idle", IDLE), ("toss", 6), ("dash", WALK), ("catch", 5), ("snatch", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
 VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
     "menu": (-1.12, 0.06, 800, 2.0, -0.16, 2.10),
     "booth": (math.radians(-135), 0.622, 800, 2.0, -0.70, 1.50),
+    "jam": (math.radians(-135), 0.622, 800, 2.7, -0.70, 1.60),
+    "pull": (-1.12, 0.06, 800, 2.5, -0.42, 2.36),
+    "tall": (-1.12, 0.06, 800, 1.9, -0.16, 2.88),
+    "side": (0.0, 0.06, 800, 1.9, -0.16, 2.88),
+    "back": (1.95, 0.06, 800, 1.9, -0.16, 2.88),
+    "face": (-1.12, 0.06, 1400, 1.05, 1.58, 2.82),
+    "near": (-1.12, 0.06, 1400, 1.0, 0.80, 1.74),
+    "roll": (-1.12, 0.06, 800, 2.4, -0.16, 2.20),
+    "photo_low": (-1.12, 0.05, 1500, 0.90, 0.75, 1.65),
     "photo": (-1.12, 0.05, 1500, 0.90, 0.90, 1.80),
 }
 # Бой: девять ракурсов через 22,5 градуса, от лица (v0) через правый бок (v4) до спины (v8). Левую половину круга игра
@@ -198,7 +224,9 @@ def clerk(f, run, phase, blink, act=None, move=None):
             f.hand(wrist + way * 0.010, facing, back, skin, curl=(1.15, 1.25), size=1.05, left=side > 0, thumb=0.25)
 
     if act and "stage" in act:
+        act["props"] = set(f.root.children)
         act["stage"](f)
+        act["props"] = set(f.root.children) - act["props"]  # остаётся на месте, когда герой ходит по сцене
     if act:
         if act["tape"]:
             tape(f, act["tape"], shell, dark, white, plastic)
@@ -335,6 +363,40 @@ HEROES = {"clerk": clerk, "tape": flying_tape}
 
 
 ACTS = {"clerk": leo_act}
+MEET = {"courier": courier, "guard": guard, "projectionist": projectionist}
+OWN = {"courier": (courier, courier_act), "guard": (guard, guard_act), "projectionist": (projectionist, projectionist_act)}
+PULLS = {"courier": courier_pull, "guard": guard_pull}
+SHOW_VIEWS = {"projectionist": ((-1.12, 0.06, 800, 3.0, -0.18, 2.44), 0.36)}  # Кронид выше остальных и валится набок
+PULL_VIEWS = {"guard": ((-1.12, 0.06, 800, 2.75, -0.42, 3.04), 0.42)}  # свой кадр: Потапа утрамбовывают сверху, а Цензор приходит справа
+TALLER = {"guard": 0.27, "projectionist": 0.46}
+WIDER = {"courier": (2.5, 0.08), "guard": (2.4, 0.10), "projectionist": (2.7, 0.30)}  # в бою не помещаются бита, флажок, камера на плече: ширина кадра и запас сверху и снизу
+
+
+def moving(hero, figure, act):
+    """Герой, который ходит по сцене: сам он едет вместе с системой mover, а предметы из stage остаются на месте."""
+    hero(figure, False, 0.0, False, act)
+    mover = bpy.data.objects.new("Mover", None)
+    figure.scene.collection.objects.link(mover)
+    for part in [obj for obj in figure.root.children if obj not in act.get("props", ())]:
+        part.parent = mover
+    mover.parent = figure.root
+    mover.matrix_basis = act["mover"]
+
+
+def hold(f, p, item, build_hero):
+    """Герой и предмет в его левой руке. item: пусто — предмета не видно, имя — виден только он, True — черновик, видно всё."""
+    build_hero()
+    if p.get("torch"):
+        left_hand.mark(f, "glass", p["torch"] @ V((0.085 * p["torch_size"], 0, 0)))
+    if p.get("palm"):
+        left_hand.mark(f, "hand", p["palm"])
+    body = set(f.scene.objects)
+    if item and p["item"]:
+        what = os.environ.get("ITEM", "camera") if item is True else item
+        left_hand.ITEMS[what](f, p["item"], *([True] if what in left_hand.LONG and p.get("shown") else []))
+    if item and item is not True:
+        for part in body:
+            part.is_holdout = True
 
 
 def shoot(name, action, view, frame, count, folder, ink, rough=False):
@@ -343,9 +405,41 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         if obj.users == 0:
             bpy.data.objects.remove(obj)
     figure = Figure(scene, ink)
-    phase = 2 * math.pi * frame / count
-    if action == "movie":
+    phase = 2 * math.pi * frame / max(count, 1)
+    action, _, item = action.partition("-")  # aim-camera — проход предмета: герой в нём только вырезает
+    if name in OWN and action in left_hand.NAMES:
+        body, acts = OWN[name]
+        p = left_hand.pose(body, acts, name, action, frame, count)
+        moving(lambda f, *_: hold(f, p, item or rough, lambda: body.build(f, p)), figure, p)
+    elif name in OWN and action in ("show", "walk", "idle", "toss", "dash", "hurt"):  # фигура и движения в своих файлах
+        body, acts = OWN[name]
+        moving(lambda f, *_: body.build(f, _[-1]), figure, acts.act(action, frame, count))
+    elif action == "movie":
         HEROES[name](figure, False, 0.0, False, leo_booth.pose(float(frame)))
+    elif action == "jam" and frame == leo_jam.COUNT:
+        leo_jam.empty(figure)
+    elif action == "jam":
+        moving(HEROES[name], figure, leo_jam.pose(float(frame)))
+    elif action == "pull" and name in OWN:
+        body, acts = OWN[name][0], PULLS[name]
+        moving(lambda f, *_: body.build(f, _[-1]), figure, acts.hero(float(frame)))
+        censor.build(figure, acts.cen(float(frame)))
+    elif action in ("pull", "hunt"):  # hunt — тот же Цензор без Лео: для остальных героев
+        if action == "pull":
+            moving(HEROES[name], figure, leo_pull.leo(float(frame)))
+        censor.build(figure, leo_pull.cen(float(frame)))
+    elif action == "photo" and name in OWN:
+        OWN[name][0].build(figure, OWN[name][0].badge())
+    elif action == "meet":  # знакомство с героем: три стороны и лица
+        look = MEET[name].portrait()
+        if view == "near":
+            look.update(MEET[name].FACES[frame])
+        MEET[name].build(figure, look)
+    elif action == "censor":
+        look = censor.portrait()
+        if view == "face":
+            look["head"] = censor.FACES[frame]
+        censor.build(figure, look)
     elif action == "photo":
         HEROES[name](figure, False, 0.0, False, ACTS[name].portrait())
     elif action == "show":
@@ -353,22 +447,49 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         act["ribbon"] = ACTS[name].ribbon(frame)
         HEROES[name](figure, False, 0.0, False, act)
     else:
-        run = action in ("walk", "dash")
+        run = action in ("walk", "dash", "snatch", "aimdash", "winddash", "throwdash", "hitwind", "hitdash")
         move = (action, frame, view) if name in ACTS and action in ACTS[name].MOVES else None
-        HEROES[name](figure, run, phase if run or not move else 0.0, action == "idle" and frame == count - 2, None, move)
+        blink = action == "idle" and frame == count - 2
+        if action in left_hand.NAMES:
+            hold(figure, leo_act.LAST, item or rough, lambda: HEROES[name](figure, run, phase if run else 0.0, blink, None, move))
+        else:
+            HEROES[name](figure, run, phase if run or not move else 0.0, blink, None, move)
     turn, height, density, wide, low, high = VIEWS[view]
+    aside = ASIDE.get(view, 0.0)
+    if view == "pull" and name in PULL_VIEWS:
+        (turn, height, density, wide, low, high), aside = PULL_VIEWS[name]
+    if view == "roll" and name in SHOW_VIEWS:
+        (turn, height, density, wide, low, high), aside = SHOW_VIEWS[name]
+    if view in ("near", "photo_low"):  # лица снимают у головы, а рост у героев разный
+        low, high = low + TALLER.get(name, 0.0), high + TALLER.get(name, 0.0)
+    if view == "menu" and name == "projectionist":  # бобина за спиной выше головы
+        high += 0.24
     density = 200 if rough else density
+    if name in WIDER and view in TURNS:
+        wide, spare = WIDER[name]
+        low, high = low - spare, high + spare
+    if action in left_hand.NAMES:
+        high += left_sets.BAT_ROOM if action.startswith("hit") else left_sets.HEADROOM
+        wide += left_sets.ELBOW_ROOM if action.startswith("hit") else 0.0
     figure.root.rotation_euler = (0, 0, turn)
     heading = V((0, -1, height)).normalized()
     turned = (-heading).to_track_quat("-Z", "Y")
     right, up = turned @ V((1, 0, 0)), turned @ V((0, 1, 0))
+    marks = [obj for obj in scene.objects if obj.name.startswith("Mark_")]
+    label = action + ("-" + item if item else "")
+    if marks:
+        scene.view_layers[0].update()
+        with open(os.path.join(folder, "%s_%s_%s_%02d_marks.txt" % (name, label, view, frame)), "w", encoding="utf-8") as note:
+            for obj in marks:
+                spot = obj.matrix_world.translation
+                note.write("%s %.1f %.1f\n" % (obj.name.split("_")[1].split(".")[0], spot.dot(right) * GAME_UNITS, -spot.dot(up) * GAME_UNITS))
     data = bpy.data.cameras.new("Cam")
     data.type = "ORTHO"
     data.sensor_fit = "HORIZONTAL"
     data.ortho_scale = wide
     cam = bpy.data.objects.new("Cam", data)
     scene.collection.objects.link(cam)
-    cam.location = up * ((low + high) / 2) + heading * 20 + right * 0
+    cam.location = up * ((low + high) / 2) + heading * 20 + right * aside
     cam.rotation_euler = turned.to_euler()
     scene.camera = cam
     render = scene.render
@@ -394,19 +515,98 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         scene.cycles.filter_width = 1.2 if which != "Flow" else 0.01  # карту течения нельзя смазывать на границах
         render.image_settings.color_depth = "16" if which == "Flow" else "8"
         scene.view_settings.view_transform = "Standard" if which == "Paint" else "Raw"
-        render.filepath = os.path.join(folder, "%s_%s_%s_%02d_%s.png" % (name, action, view, frame, ending))
+        render.filepath = os.path.join(folder, "%s_%s_%s_%02d_%s.png" % (name, label, view, frame, ending))
         bpy.ops.render.render(write_still=True, scene=scene.name)
+
+
+def lamps(name):
+    """Куда в каждом кадре сценки светит фонарь героя: ui/hero_lamps.gd. Сам луч рисует игра — он прозрачный."""
+    act = OWN[name][1]
+    turn, height = VIEWS["roll"][:2]
+    heading = V((0, -1, height)).normalized()
+    turned = (-heading).to_track_quat("-Z", "Y")
+    right, up = turned @ V((1, 0, 0)), turned @ V((0, 1, 0))
+    spin = mathutils.Matrix.Rotation(turn, 4, "Z")
+
+    def row_of(scene, moment):
+        frame, light = scene.lamp(moment)
+        mover = act.show(moment)["mover"] if scene is act else scene.body_of(moment)[0]
+        frame = spin @ mover @ frame
+        glass, way = frame @ V((0.182, 0, 0)), frame.to_3x3() @ V((1, 0, 0))
+        return "\t\t[%s]" % ", ".join(str(round(v, 3)) for v in (glass.dot(right), -glass.dot(up), way.dot(right), -way.dot(up), way.dot(heading), light))
+
+    scenes = {name: [row_of(act, t) for t in act.FRAMES], name + "_pull": [row_of(PULLS[name], float(t)) for t in range(PULLS[name].COUNT)]}
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ui", "hero_lamps.gd")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "extends RefCounted\n## Фонари героев по кадрам сценок: выбор (hero_shows.gd) и портал (pull_cells.gd). Руками не правится, пишет\n## tools/blender/heroes.py -- ui guard lamp\n"
+            "## Кадр: стекло от точки между ступнями (x, y в метрах, вниз — плюс), куда светит (x, y), насколько на зрителя, яркость.\n\n"
+        )
+        f.write("const LAMPS := {\n%s\n}\n" % ",\n".join('\t"%s":\n\t[\n%s\n\t]' % (key, ",\n".join(rows)) for key, rows in scenes.items()))
+
+
+def glasses(name):
+    """Где в бою стекло фонаря, по видам и кадрам: actors/hero_glass.gd. Луч игра начинает оттуда."""
+    act = OWN[name][1]
+    rows = []
+    for action, count in act.GAME:
+        if action not in ("toss", "dash", "hurt"):
+            continue
+        for view in TURNS:
+            turn, height = VIEWS[view][:2]
+            turned = V((0, 1, -height)).to_track_quat("-Z", "Y")
+            right, up = turned @ V((1, 0, 0)), turned @ V((0, 1, 0))
+            spots = []
+            for i in range(count):
+                p = act.act(action, i, count)
+                glass = mathutils.Matrix.Rotation(turn, 4, "Z") @ p["mover"] @ p["torch"] @ V((0.085 * p["torch_size"], 0, 0))
+                spots.append("[%.1f, %.1f]" % (glass.dot(right) * GAME_UNITS, -glass.dot(up) * GAME_UNITS))
+            rows.append('\t\t"%s_%s": [%s]' % (action, view, ", ".join(spots)))
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "actors", "hero_glass.gd")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "extends RefCounted\n## Где у героя с фонарём стекло в каждом кадре боя: оттуда идёт луч (weapons/beam.gd). Руками не правится, пишет\n"
+            "## tools/blender/heroes.py -- actors guard lamp. Место — от точки между ступнями, в единицах игры, вниз — плюс.\n\n"
+        )
+        f.write('const GLASS := {\n\t"%s":\n\t{\n%s\n\t}\n}\n' % (name, ",\n".join(rows)))
+
+
+LEFT = {**left_sets.SHEETS, **left_sets.ITEMS, "leftdraft": left_sets.SHEETS["left"], "throwdraft": left_sets.SHEETS["throw"], "hitdraft": left_sets.SHEETS["hit"]}
 
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :]
     folder = os.path.abspath(args[0])
     os.makedirs(folder, exist_ok=True)
-    names = [args[1]] if len(args) > 1 and args[1] in HEROES else list(ACTS)
-    part = args[-1] if args[-1] in ("game", "menu", "movie", "photo", "test", "rough", "draft", "sketch") else "all"
+    if args[-1] == "lamp":
+        lamps(args[1])
+        glasses(args[1])
+        return
+    names = [args[1]] if len(args) > 1 and args[1] in {**HEROES, **MEET} else list(ACTS)
+    part = args[-1] if args[-1] in ("game", *LEFT, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
+        if args[-1] in ("meet", "meetdraft"):
+            jobs = [("meet", view, 0, 0) for view in ("menu", "side", "back")] + [("meet", "near", i, 0) for i in range(len(MEET[name].FACES))]
+            for action, view, frame, count in jobs[share[0] :: share[1]]:
+                shoot(name, action, view, frame, count, folder, ink, args[-1] == "meetdraft")
+            continue
+        if part in LEFT:  # левая рука: сам герой или предмет в ней
+            tail = "-" + part if part in left_sets.ITEMS else ""
+            jobs = [(action + tail, view, i, count) for action, count in LEFT[part] for view in TURNS for i in range(count)]
+            for action, view, frame, count in jobs[share[0] :: share[1]]:
+                shoot(name, action, view, frame, count, folder, ink, part.endswith("draft"))
+            continue
+        if name in OWN:
+            jobs = [(action, view, i, count) for action, count in OWN[name][1].GAME for view in TURNS for i in range(count)] if part in ("game", "draft") else []
+            jobs += [("photo", "photo_low", 0, 0)] if part == "photo" else []
+            jobs += [("show", "roll", i, 0) for i in OWN[name][1].FRAMES] if part in ("menu", "rough") else []
+            jobs += [("show", "roll", i, 0) for i in show_frames.REST[name]] if part == "menu2" else []
+            jobs += [("pull", "pull", i, 0) for i in range(PULLS[name].COUNT)] if part in ("pull", "pulldraft") else []
+            for action, view, frame, count in jobs[share[0] :: share[1]]:
+                shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft", "pulldraft"))
+            continue
         if name not in ACTS:  # предмет: один кадр
             shoot(name, "idle", "menu", 0, 1, folder, ink)
             continue
@@ -420,12 +620,19 @@ def main():
             jobs = [("show", "menu", i, ACTS[name].COUNT) for i in range(ACTS[name].COUNT)]
         if part in ("movie", "sketch"):  # стартовый экран: Лео в кресле; sketch — черновик
             jobs = [("movie", "booth", i, leo_booth.COUNT) for i in range(leo_booth.COUNT)][share[0] :: share[1]]
+        if part in ("jam", "jamdraft"):  # заело плёнку; последний кадр — пустое кресло
+            jobs = [("jam", "jam", i, leo_jam.COUNT) for i in (*jam_frames.FRAMES, leo_jam.COUNT)][share[0] :: share[1]]
+        if part in ("pull", "pulldraft", "hunt"):  # Цензор утаскивает героя в портал
+            jobs = [("hunt" if part == "hunt" else "pull", "pull", i, leo_pull.COUNT) for i in range(leo_pull.COUNT)][share[0] :: share[1]]
+        if part in ("censor", "censordraft"):  # знакомство с Цензором: три стороны и лица
+            jobs = [("censor", view, 0, 0) for view in ("tall", "side", "back")] + [("censor", "face", i, 0) for i in range(len(censor.FACES))]
+            jobs = jobs[share[0] :: share[1]]
         if part == "photo":
             jobs = [("photo", "photo", 0, 1)]
         if part == "test":
             jobs = [("show", "menu", 0, ACTS[name].COUNT), ("walk", "v2", 1, WALK), ("walk", "v2", 5, WALK), ("walk", "v6", 1, WALK)]
         for action, view, frame, count in jobs:
-            shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft", "sketch"))
+            shoot(name, action, view, frame, count, folder, ink, part in ("rough", "draft", "sketch", "jamdraft", "censordraft", "pulldraft"))
 
 
 if __name__ == "__main__":  # covers.py берёт отсюда съёмку

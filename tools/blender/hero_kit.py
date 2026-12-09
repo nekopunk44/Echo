@@ -16,7 +16,7 @@ LIGHT = V((-0.45, -0.62, 0.64)).normalized()
 
 
 # Из чего сделана поверхность: рисунок ткани кладёт tools/art/hero_print.py, номера там те же.
-PLAIN, SKIN, HAIR, SATIN, COTTON, RIB, DENIM, CANVAS, RUBBER = range(9)
+PLAIN, SKIN, HAIR, SATIN, COTTON, RIB, DENIM, CANVAS, RUBBER, TAILOR, STEEL = range(11)
 FLOW = 0.32  # метров в одном обороте карты течения
 SHADOWS = {"far": 0.0}  # на сколько метров детали затеняют друг друга; 0 — свет зависит только от наклона (герои)
 
@@ -343,8 +343,8 @@ class Figure:
 
     # ---------------------------------------------------------------- части тела
 
-    def hand(self, wrist, forward, back, material, curl=(0.4, 0.5), spread=0.16, thumb=0.6, size=1.0, left=True, fingers=None, fans=None):
-        """Кисть: forward — куда смотрят пальцы, back — куда тыльная сторона. curl — сгиб двух суставов,
+    def hand(self, wrist, forward, back, material, curl=(0.4, 0.5), spread=0.16, thumb=0.6, size=1.0, left=True, fingers=None, fans=None, reach=1.0):
+        """Кисть: reach — длина пальцев; forward — куда смотрят пальцы, back — куда тыльная сторона. curl — сгиб двух суставов,
         fingers — свой сгиб для каждого из четырёх пальцев, если жест особый; fans — куда каждый отклонён вбок (рад, плюс —
         к большому пальцу). Большой палец при left=True ложится по z × x: для жеста крупным планом сторону надо проверить."""
         x = V(forward).normalized()
@@ -364,7 +364,7 @@ class Figure:
             root = V((0.070 * k, side, 0.002))
             a = V((math.cos(c[0]) * math.cos(fan), math.sin(fan), -math.sin(c[0])))
             b = V((math.cos(c[0] + c[1]) * math.cos(fan), math.sin(fan), -math.sin(c[0] + c[1])))
-            long = (0.036, 0.040, 0.037, 0.030)[i] * k
+            long = (0.036, 0.040, 0.037, 0.030)[i] * k * reach
             mid = root + a * long
             tip = mid + b * long * 0.95
             self.tube([frame @ root, frame @ mid, frame @ tip], (0.0155 * k, 0.0150 * k, 0.0125 * k), material, line=0.010, sides=12, per=4)
