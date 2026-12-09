@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://1rtwkddhj40c"
-path="res://.godot/imported/hero_projectionist_silhouette.png-94331ebce23cca48f8b71347ffccb82b.ctex"
+uid="uid://bonjbfw66nbn2"
+path="res://.godot/imported/projectionist_fight.webp-f0b97d0f1371d3bfca9723decb2bfe2f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/hero_projectionist_silhouette.png"
-dest_files=["res://.godot/imported/hero_projectionist_silhouette.png-94331ebce23cca48f8b71347ffccb82b.ctex"]
+source_file="res://assets/heroes/projectionist_fight.webp"
+dest_files=["res://.godot/imported/projectionist_fight.webp-f0b97d0f1371d3bfca9723decb2bfe2f.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.92
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
