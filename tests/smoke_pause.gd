@@ -203,6 +203,9 @@ func _exit_to_menu() -> void:
 	t._expect(not t.main.run_menu.shelf.is_open(), "назад: не закрыла полку кассет")
 	t._expect(t.main.run_menu.select_page.visible, "назад: после полки ушла с выбора героя")
 	pause.go_back()  # с выбора героя — на стартовую сцену, а не из игры
+	var limit := Time.get_ticks_msec() + 5000
+	while t.main.run_menu.select_page.visible and Time.get_ticks_msec() < limit:  # страницы сменяются не сразу
+		await t.get_tree().process_frame
 	t._expect(
 		t.main.run_menu.title_page.visible and not t.main.run_menu.select_page.visible,
 		"назад: не вернула на стартовую сцену"

@@ -86,7 +86,7 @@ func _run() -> void:
 	await EnemyChecks.new(self).run()
 	await BiomeChecks.new(self).run()
 	await MenuChecks.new(self).run()
-	HeroChecks.new(self).run()
+	await HeroChecks.new(self).run()
 	SoundChecks.new(self).run()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_PATH))
 	if failed:
