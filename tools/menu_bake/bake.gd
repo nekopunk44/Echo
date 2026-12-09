@@ -20,6 +20,7 @@ const HALF := Vector2i(540, 1240)  # глубина и просевший нео
 const QUALITY := 0.92
 const DILATE := 1  # глубина переднего плана шире на столько пикселей: тянется фон у края, а не сам предмет
 const LIVE_NODES := ["SpinY", "SpinZ", "Sway", "WeaponSpot", "FeedReel", "TakeReel", "Indicator"]
+const MERGED := ["FeedReel", "TakeReel"]
 const LIVE_MATERIALS := ["Screen", "Blink"]
 # По этим узлам код комнат находит места ламп, луча и надписей: они остаются, даже если сама сетка не нужна.
 const ANCHORS := ["LampBulb", "LampHouse", "HallLight", "PosterLight", "Lens", "PortWindow", "ClockFace", "PosterText"]
@@ -223,12 +224,46 @@ func _live_scene(model_path: String, model: Node3D, live: Array, view: View) -> 
 		if not keep.has(mesh):
 			mesh.mesh = null
 	Surfaces.dress(keep.keys(), true)
+	for reel_name in MERGED:
+		var reel := fresh.find_child(reel_name, true, false) as Node3D
+		if reel != null:
+			_merge(reel, keep)
+	for moving in (
+		fresh.find_children("Spin*", "Node3D", true, false) + fresh.find_children("WeaponSpot*", "", true, false)
+	):
+		if moving.find_children("*", "MeshInstance3D", true, false).size() > 3:
+			_merge(moving, keep)
 	_prune(fresh, keep)
 	eraser.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fresh.add_child(eraser)
 	_own(fresh, fresh)
 	remove_child(fresh)
 	return fresh
+
+
+## Детали бобины движутся вместе: одна сетка с поверхностью на материал вместо десятка сеток.
+func _merge(node: Node3D, keep: Dictionary) -> void:
+	var builders := {}
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		var place := node.global_transform.affine_inverse() * mesh.global_transform
+		for i in mesh.mesh.get_surface_count():
+			var material := mesh.get_active_material(i)
+			if not builders.has(material):
+				builders[material] = SurfaceTool.new()
+				builders[material].begin(Mesh.PRIMITIVE_TRIANGLES)
+			builders[material].append_from(mesh.mesh, i, place)
+		keep.erase(mesh)
+		mesh.mesh = null
+	var whole := MeshInstance3D.new()
+	whole.name = node.name + "Whole"
+	whole.mesh = ArrayMesh.new()
+	whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for material: Material in builders:
+		builders[material].index()
+		builders[material].set_material(material)
+		builders[material].commit(whole.mesh)
+	node.add_child(whole)
+	keep[whole] = true
 
 
 func _save(id: String, fresh: Node3D) -> void:
@@ -289,7 +324,7 @@ func _eraser_mesh(root: Node3D, keep: Dictionary, zones: Array, view: View) -> A
 		var place := _zone(mesh, view)
 		for zone in zones:
 			if zone["rect"].intersects(place["rect"]) and place["near"] >= zone["far"]:
-				for i in mesh.mesh.get_surface_count():
+				for i in _cover_surfaces(mesh.mesh):
 					builder.append_from(_positions_only(mesh.mesh, i), 0, mesh.global_transform)
 				break
 	builder.index()
@@ -298,6 +333,15 @@ func _eraser_mesh(root: Node3D, keep: Dictionary, zones: Array, view: View) -> A
 	material.render_priority = -100  # до лучей и пыли: они проверяют глубину уже по ластику
 	builder.set_material(material)
 	return builder.commit()
+
+
+## У предмета с тушью оболочка закрывает его целиком: сам он «ластику» не нужен, и сетка вдвое легче.
+func _cover_surfaces(mesh: Mesh) -> Array:
+	var all := range(mesh.get_surface_count())
+	for i: int in all:
+		if mesh.surface_get_material(i) != null and mesh.surface_get_material(i).resource_name == "InkHull":
+			return [i]
+	return all
 
 
 func _positions_only(mesh: Mesh, surface: int) -> ArrayMesh:

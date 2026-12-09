@@ -21,8 +21,10 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import kit  # noqa: E402
 import mathutils  # noqa: E402
+import projector  # noqa: E402
 
 importlib.reload(kit)  # в живом Blender модуль остаётся в памяти между запусками
+importlib.reload(projector)
 material = kit.material
 
 SCENE_NAME = "ECHO_Booth"
@@ -51,7 +53,7 @@ def build():
         "reel": material("Reel", "#b6aed6", 0.28, 0.85),
         "film": material("Film", "#1a1222", 0.3),
         "lens_glass": material("LensGlass", "#fff0cc", 0.1, 0.0, "#fff0cc", 6.0),
-        "vent": material("Vent", "#ff9a3c", 0.5, 0.0, "#ff9a3c", 4.0),
+        "vent": material("Vent", "#ff8a2a", 0.5, 0.0, "#ff7a1c", 2.6),
         "indicator": material("IndicatorRed", "#ff3b3b", 0.4, 0.0, "#ff3b3b", 6.0),
         "wood": material("Wood", "#6b4636", 0.7),
         "wood_dark": material("WoodDark", "#3e2620", 0.8),
@@ -77,19 +79,7 @@ def build():
         "bulb_pink": material("BulbPink", "#8a1f52", 0.3, 0.0, "#ff2e88", 0.10),
         "bulb_yellow": material("BulbYellow", "#8a7426", 0.3, 0.0, "#ffd84a", 0.10),
         "bulb_cyan": material("BulbCyan", "#0f6d76", 0.3, 0.0, "#00d8e8", 0.10),
-        "red": material("CupRed", "#c81e48", 0.6),
-        "cream": material("CupCream", "#f2e6d0", 0.6),
-        "teal": material("ThermosTeal", "#0e8f9c", 0.45),
-        "corn": material("Popcorn", "#ffe08a", 0.9),
-        "corn_pale": material("PopcornPale", "#fff3cf", 0.9),
-        "card": material("CardboardBox", "#b98350", 0.9),
-        "card_in": material("CardboardIn", "#d8a56c", 0.9),
-        "crust": material("PizzaCrust", "#c9772e", 0.9),
-        "cheese": material("PizzaCheese", "#ffc63f", 0.7),
-        "salami": material("PizzaSalami", "#b8202f", 0.7),
-        "leaf": material("CactusGreen", "#2f9c5a", 0.8),
-        "tape": material("TapeShell", "#17101f", 0.5),
-        "kraft": material("TapeKraft", "#e9d9a4", 0.9),
+        "gate": material("GateLight", "#ffe0a0", 0.2, 0.0, "#ffd890", 7.0),
     }
 
     # --- Пол и стены уходят за края кадра: сцена занимает весь экран телефона ---
@@ -147,61 +137,14 @@ def build():
     b.empty("PortWindow", (-3.05, WINDOW_Y + 0.35, WINDOW_Z + 0.05))
     b.empty("HallLight", (-2.2, WINDOW_Y, WINDOW_Z))
 
-    # --- Проектор ---
-    proj = b.empty("Projector", (-0.10, 1.20, 0.0))
-    b.box("ProjBase", (1.8, 1.25, 0.14), (0, 0, 0.07), mats["metal_dark"], proj, bevel=0.03)
-    b.box("ProjColumn", (0.7, 0.7, 1.35), (0.05, 0.05, 0.8), mats["metal"], proj, bevel=0.05)
-    b.box("ProjBody", (1.5, 0.92, 1.0), (0.0, 0.0, 1.95), mats["metal"], proj, bevel=0.08)
-    b.box("ProjDoor", (1.2, 0.05, 0.74), (-0.05, -0.47, 1.95), mats["metal_dark"], proj, bevel=0.02)
-    for i, (x, z) in enumerate(((-0.42, 2.14), (0.3, 2.14), (-0.06, 1.74))):
-        b.cylinder("Sprocket%d" % i, 0.13, 0.08, (x, -0.52, z), mats["metal_light"], proj, axis="Y", bevel=0.01)
-        b.cylinder("SprocketHub%d" % i, 0.05, 0.1, (x, -0.53, z), mats["metal_dark"], proj, axis="Y")
-    b.cylinder("LensBarrel", 0.17, 0.62, (-1.05, 0.0, 2.02), mats["metal_dark"], proj, axis="X", bevel=0.01)
-    b.cylinder("LensRing", 0.21, 0.1, (-1.38, 0.0, 2.02), mats["metal_light"], proj, axis="X", bevel=0.01)
-    b.cylinder("LensGlass", 0.15, 0.02, (-1.44, 0.0, 2.02), mats["lens_glass"], proj, axis="X")
-    b.empty("Lens", (-1.46, 0.0, 2.02), proj)
-    house = b.box("LampHouse", (0.72, 0.82, 1.12), (1.08, 0.0, 1.98), mats["metal_dark"], proj, bevel=0.06)
-    house.name = "LampHouseBody"
-    b.empty("LampHouse", (1.08, -0.6, 1.98), proj)
-    for i in range(5):
-        b.box("Vent%d" % i, (0.5, 0.03, 0.05), (1.08, -0.415, 1.66 + i * 0.15), mats["vent"], proj, bevel=0.0)
-    b.cylinder("Chimney", 0.13, 0.7, (1.08, 0.0, 2.9), mats["metal_dark"], proj, bevel=0.01)
-    b.sphere("ChimneyElbow", 0.15, (1.08, 0.0, 3.25), mats["metal_dark"], proj)
-    b.cylinder("ChimneyPipe", 0.13, 1.9, (1.08, 0.95, 3.25), mats["metal_dark"], proj, axis="Y", bevel=0.01)
-    b.cylinder("ChimneyCollar", 0.2, 0.1, (1.08, 0.0, 2.62), mats["metal_light"], proj, bevel=0.01)
-    b.cylinder("Knob", 0.07, 0.12, (1.48, -0.25, 2.2), mats["metal_light"], proj, axis="X", bevel=0.01)
-    b.sphere("Indicator", 0.045, (0.58, -0.48, 2.34), mats["indicator"], proj)
-    # Кронштейн подающей бобины и сама бобина.
-    b.box("ReelArm", (0.12, 0.12, 0.85), (-0.12, 0.05, 2.85), mats["metal_dark"], proj, bevel=0.02)
-    kit.build_reel(b, "FeedReel", (-0.12, -0.05, 3.42), 0.82, proj, mats)
-    # Приёмная бобина внизу, на кронштейне колонны.
-    b.box("TakeArm", (0.1, 0.5, 0.1), (-0.5, -0.4, 0.78), mats["metal_dark"], proj, bevel=0.02)
-    kit.build_reel(b, "TakeReel", (-0.62, -0.62, 0.78), 0.58, proj, mats)
-    # Плёнка: из верхней бобины в тракт и из тракта в нижнюю.
-    for name, size, loc, rot in (
-        ("FilmA", (0.012, 0.07, 0.6), (-0.82, -0.08, 2.72), 0.25),
-        ("FilmB", (0.012, 0.07, 0.62), (-0.86, -0.55, 1.3), -0.2),
-    ):
-        strip = b.box(name, size, loc, mats["film"], proj, bevel=0.0)
-        strip.rotation_euler = (0, rot, 0)
-
-    # --- Столик у левой стены: коробки с плёнкой и лампа ---
-    b.box("TableTop", (1.1, 0.95, 0.08), (-2.42, -1.35, 0.98), mats["wood"], bevel=0.02)
-    for dx, dy in ((-0.65, -0.38), (0.65, -0.38), (-0.65, 0.38), (0.65, 0.38)):
-        b.box("TableLeg", (0.08, 0.08, 0.94), (-2.42 + dx * 0.7, -1.35 + dy, 0.47), mats["wood_dark"], bevel=0.01)
-    labels = ("pink", "cyan", "yellow")
-    for i in range(3):
-        z = 1.07 + i * 0.105
-        b.cylinder("TableCan%d" % i, 0.34, 0.09, (-2.60 + i * 0.03, -1.45, z), mats["can"], bevel=0.01)
-        b.cylinder("TableCanBand%d" % i, 0.345, 0.03, (-2.60 + i * 0.03, -1.45, z), mats[labels[i]])
-    b.cylinder("LampBase", 0.15, 0.05, (-2.12, -1.18, 1.05), mats["metal_dark"], bevel=0.01)
-    arm = b.cylinder("LampArm", 0.025, 0.55, (-2.17, -1.18, 1.3), mats["metal_dark"])
-    arm.rotation_euler = (0, -0.35, 0)
-    shade = b.cylinder("LampShade", 0.24, 0.26, (-2.29, -1.18, 1.56), mats["shade"], top=0.07)
-    shade.rotation_euler = (0, 0.5, 0)
-    b.sphere("Bulb", 0.07, (-2.32, -1.18, 1.5), mats["bulb"])
-    b.empty("LampBulb", (-2.35, -1.18, 1.42))
+    # --- Проектор и стол: крупные предметы с тушью собирает projector.py ---
+    prints = projector.paints()
+    glow = {"lens": mats["lens_glass"], "vent": mats["vent"], "indicator": mats["indicator"], "gate": mats["gate"], "bulb": mats["bulb"]}
+    projector.build(b, prints, glow)
+    projector.desk(b, prints, glow)
+    projector.cart(b, prints)
     # --- Задняя стена: афиша, часы, полка с коробками ---
+    labels = ("pink", "cyan", "yellow")
     b.box("PosterFrame", (1.16, 0.06, 1.90), (-1.35, 2.95, 2.95), mats["frame"], bevel=0.01)
     b.empty("PosterLight", (-1.35, 2.4, 2.95))
     b.empty("PosterText", (-1.35, 2.90, 2.95))
@@ -217,36 +160,34 @@ def build():
         b.cylinder("ShelfCanBand%d" % i, 0.275, 0.025, (1.55 + i * 0.12, 2.78, 2.45), mats[labels[i % 3]], axis="Y")
     for i in range(3):
         b.box("ShelfBox%d" % i, (0.34, 0.3, 0.28 - i * 0.04), (1.6 + i * 0.4, 2.8, 3.12 - i * 0.02), mats["paper"], bevel=0.01)
-    # Стопка коробок с плёнкой в углу на полу.
-    for i in range(5):
-        b.cylinder("FloorCan%d" % i, 0.36, 0.1, (-2.35 + (i % 2) * 0.04, 2.35, 0.11 + i * 0.105), mats["can"], bevel=0.01)
-        b.cylinder("FloorCanBand%d" % i, 0.365, 0.03, (-2.35 + (i % 2) * 0.04, 2.35, 0.11 + i * 0.105), mats[labels[i % 3]])
+    before = set(b.coll.objects)
+    for i, label in enumerate(("", "", "", "", "УЖАСЫ")):  # стопка коробок с плёнкой в углу на полу
+        band = ("pink", "teal", "mustard")[i % 3]
+        projector.film_can(b, "FloorCan%d" % i, 0.35, (-2.33 + (i % 2) * 0.04, 2.33, 0.06 + i * 0.104), prints, band, label=label, turn=0.05 * i)
+    projector.ink([obj for obj in b.coll.objects if obj not in before], prints["ink"], 0.013)
     b.cylinder("Bin", 0.24, 0.55, (2.45, 1.9, 0.33), mats["metal_dark"], top=0.27, bevel=0.01)
 
-    # Тележка с бобинами справа от проектора: следующая часть фильма ждёт своей очереди.
-    cart = b.empty("Cart", (1.75, 0.10, 0.0))
-    b.box("CartTop", (1.1, 0.7, 0.06), (0, 0, 0.95), mats["metal"], cart, bevel=0.015)
-    b.box("CartShelf", (1.1, 0.7, 0.05), (0, 0, 0.35), mats["metal"], cart, bevel=0.015)
-    for dx, dy in ((-0.5, -0.3), (0.5, -0.3), (-0.5, 0.3), (0.5, 0.3)):
-        b.box("CartPost", (0.05, 0.05, 0.9), (dx, dy, 0.6), mats["metal_dark"], cart, bevel=0.0)
-        b.sphere("CartWheel", 0.07, (dx, dy, 0.08), mats["metal_dark"], cart)
-    for i in range(2):
-        r = b.empty("CartReel%d" % i, (-0.25 + i * 0.5, 0.0, 1.38), cart)
-        b.cylinder("CartReelFilm%d" % i, 0.32, 0.12, (0, 0, 0), mats["film"], r, axis="Y")
-        b.cylinder("CartReelFlange%d" % i, 0.4, 0.02, (0, -0.07, 0), mats["reel"], r, axis="Y", bevel=0.005)
-        b.cylinder("CartReelHub%d" % i, 0.07, 0.2, (0, 0, 0), mats["metal_dark"], r, axis="Y")
-    for i in range(3):
-        b.cylinder("CartCan%d" % i, 0.3, 0.08, (0.0, 0.0, 0.43 + i * 0.09), mats["can"], cart, bevel=0.008)
-        b.cylinder("CartCanBand%d" % i, 0.305, 0.025, (0.0, 0.0, 0.43 + i * 0.09), mats[labels[i % 3]], cart)
     # Электрощиток на задней стене: тумблеры и огоньки.
     b.box("Panel", (0.7, 0.12, 0.9), (2.35, 2.92, 2.0), mats["metal_dark"], bevel=0.02)
     for i in range(3):
         b.box("PanelSwitch%d" % i, (0.08, 0.06, 0.18), (2.15 + i * 0.2, 2.84, 2.1), mats["metal_light"], bevel=0.01)
         b.sphere("PanelLamp%d" % i, 0.035, (2.15 + i * 0.2, 2.85, 1.78), mats[("indicator", "cyan", "yellow")[i]])
 
-    lived_in(b, mats)
+    before = set(b.coll.objects)
+    lived_in(b, {**mats, **thing_mats(prints)})
+    projector.ink([obj for obj in b.coll.objects if obj not in before], prints["ink"], 0.010)
+    projector.pizza(b, prints, (0.50, -0.10, 0.06), 0.35)
     b.finish()
     return scene
+
+
+def thing_mats(prints):
+    """Мелочи рисуются теми же красками, что проектор."""
+    names = {
+        "red": "red", "cream": "cream", "teal": "teal", "cyan": "teal", "pink": "pink", "yellow": "mustard", "can": "tin", "metal_light": "chrome", "film": "film",
+        "leaf": "green", "tape": "rubber", "kraft": "ivory", "corn": "corn", "corn_pale": "corn_pale", "wood_dark": "wood_low", "shade": "red", "wood": "wood", "reel": "steel", "wind": "film_line",
+    }
+    return {key: prints[value] for key, value in names.items()}
 
 
 def lived_in(b, mats):
@@ -315,16 +256,6 @@ def lived_in(b, mats):
     b.sphere("CactusFlower", 0.03, (x + 0.01, -0.12, top + 0.345), mats["pink"])
 
     # --- Пол у проектора: коробка с пиццей, банка, стаканчики ---
-    pizza = b.empty("PizzaBox", (0.50, -0.10, 0.06))
-    pizza.rotation_euler = (0, 0, 0.35)
-    b.box("PizzaBase", (0.66, 0.66, 0.05), (0, 0, 0.03), mats["card"], pizza, bevel=0.006)
-    b.box("PizzaInside", (0.60, 0.60, 0.012), (0, 0, 0.055), mats["card_in"], pizza, bevel=0.0)
-    lid = b.box("PizzaLid", (0.66, 0.02, 0.62), (0, 0.42, 0.32), mats["card"], pizza, bevel=0.004)
-    lid.rotation_euler = (-0.36, 0, 0)
-    for i, turn in enumerate((0.3, 1.1, 2.9)):  # три последних куска
-        piece = b.empty("Slice%d" % i, (0.03, 0.0, 0.068), pizza)
-        piece.rotation_euler = (0, 0, turn)
-        slice_of(b, piece, mats)
     can = b.empty("SodaCan", (0.02, -0.52, 0.125))
     can.rotation_euler = (0, math.pi / 2, 0.75)
     b.cylinder("SodaCanBody", 0.062, 0.2, (0, 0, 0), mats["red"], can, bevel=0.014, segments=20)
@@ -344,12 +275,14 @@ def lived_in(b, mats):
 
     # --- Плёнка сползла с приёмной бобины и лежит кольцами; ниже — открытая банка и кассеты (видны на высоких экранах).
     loose_film(b, mats)
-    b.cylinder("OpenCan", 0.36, 0.09, (0.50, -1.45, 0.12), mats["can"], bevel=0.01)
-    b.cylinder("OpenCanBand", 0.365, 0.03, (0.50, -1.45, 0.12), mats["yellow"])
-    b.cylinder("OpenCanFilm", 0.29, 0.03, (0.50, -1.45, 0.17), mats["film"])
-    b.cylinder("OpenCanHub", 0.08, 0.05, (0.50, -1.45, 0.18), mats["metal_light"])
-    lid = b.cylinder("CanLid", 0.37, 0.03, (0.90, -1.14, 0.22), mats["can"], bevel=0.008)
-    lid.rotation_euler = (0.5, 0.25, 0)
+    projector.lathe(b, "OpenCan", [(0.35, 0.0), (0.36, 0.01), (0.36, 0.085), (0.335, 0.085), (0.33, 0.03), (0.05, 0.03)], (0.50, -1.45, 0.06), mats["can"], sides=48)
+    projector.lathe(b, "OpenCanBand", [(0.364, 0.02), (0.364, 0.055)], (0.50, -1.45, 0.06), mats["yellow"], sides=48)
+    b.cylinder("OpenCanFilm", 0.27, 0.05, (0.50, -1.45, 0.115), mats["film"])
+    for k in range(3):
+        b.torus("OpenCanWindNoInk", 0.24 - 0.05 * k, 0.005, (0.50, -1.45, 0.141), mats["wind"], segments=36, sides=5)
+    b.cylinder("OpenCanHub", 0.075, 0.03, (0.50, -1.45, 0.145), mats["metal_light"])
+    lid = projector.lathe(b, "CanLid", [(0.37, 0.0), (0.37, 0.03), (0.33, 0.04), (0.32, 0.034), (0.16, 0.034), (0.15, 0.042), (0.02, 0.042)], (0.83, -1.24, 0.125), mats["can"], sides=48)
+    lid.rotation_euler = (0.13, 0.20, 0)
     for i, (px, py, turn, label) in enumerate(((-0.25, -1.75, 0.5, "cyan"), (0.05, -1.95, -0.4, "pink"), (-0.1, -1.8, 1.2, "yellow"))):
         tape = b.empty("FloorTape%d" % i, (px, py, 0.095 + (0.058 if i == 2 else 0)))
         tape.rotation_euler = (0, 0, turn)
@@ -382,18 +315,6 @@ def loose_film(b, mats):
         way = (smooth[i + 1] - smooth[i - 1]).normalized()
         windows.append(((0.07, 0.062, 0.004), smooth[i] + mathutils.Vector((0, 0, 0.007)), (i // 4) % 3, math.atan2(way.y, way.x)))
     b.merged("LooseFrames", windows, (mats["shade"], mats["wood"], mats["reel"]))
-
-
-def slice_of(b, parent, mats):
-    """Кусок пиццы: корочка, сыр, три кружка колбасы."""
-    for name, mat, z, inset in (("Dough", "crust", 0.0, 0.0), ("Cheese", "cheese", 0.014, 0.03)):
-        points = [(0.02 + inset * 0.6, 0.0)]
-        for i in range(6):
-            a = -0.36 + 0.72 * i / 5
-            points.append(((0.27 - inset) * math.cos(a), (0.27 - inset) * math.sin(a)))
-        b.prism("Pizza" + name, points, 0.02, (0, 0, z), mats[mat], parent)
-    for px, py in ((0.12, 0.01), (0.19, -0.035), (0.195, 0.045)):
-        b.cylinder("Salami", 0.022, 0.01, (px, py, 0.028), mats["salami"], parent, segments=12)
 
 
 kit.export(build(), os.path.join("assets", "menu", "booth.glb"))

@@ -14,6 +14,9 @@ const TRAILER := "res://assets/covers/trailer_%s.webp"
 const POSTER := "res://assets/covers/%s.webp"
 const GLOW := "booth_glow.webp"
 
+const END_CARD := preload("res://assets/menu/props/end_card.webp")
+const END_LIGHT := Color(0.98, 0.56, 0.36)
+const POSTER_WINDOW := 0.385  # какая доля афиши помещается на экран
 const GUEST := preload("res://assets/menu/props/guest.webp")
 # Цензор в зале: первый раз приходит скоро, потом изредка. Секунды от выхода из-за занавеса.
 const GUEST_FIRST := 8.0
@@ -23,6 +26,11 @@ const GUEST_LEAVE := 5.6
 const GUEST_GONE := 8.0
 const GUEST_SNIPS := [3.7, 4.25]  # когда щёлкают ножницы
 const GUEST_SHADE := 0.45  # какую долю света экрана он загораживает
+# Плёнку заело, секунды от второго щелчка ножниц: кадр дёргается, потом плавится. Чинит Лео (ui/booth_leo.gd).
+const JAM_SLIPS := 0.7
+const JAM_MELT := Vector2(0.55, 2.7)
+const BARE_LAMP := Color(1.0, 0.92, 0.76)
+const MEND_BLINKS := 0.6  # фильм пошёл: лампа ещё моргает
 
 const REEL_SPEED := 0.9
 const FILM_FPS := 12.0
@@ -50,9 +58,18 @@ var film_lamps: Array = []  # лампы за окном: нужны тольк�
 var _film := 0
 var _film_time := 0.0
 var _is_film_ready := false
+var _is_end := false  # победа: на экране последний кадр «КОНЕЦ», Цензор больше не приходит
 var _film_look: ShaderMaterial
 var _guest_time := -GUEST_FIRST  # меньше нуля — ещё не пришёл
 var _guest_cover := 0.0
+var _guest_waits := false  # пора бы прийти, но ждёт знака от Лео: щелчок должен попасть в страшное место фильма
+var _visits := 0
+var _will_jam := false  # в этот приход плёнку заест: в первый, потом через раз
+var _jam_time := -1.0
+var _mend_time := 100.0
+var _fault := 0  # до чего довели выключатели (fault в hall_film.gdshader); 0 — кадр просто плавится
+var _is_stuttering := false  # проектор чихает за спиной у Лео
+var _reel_turn := 0.0
 var _model: Node3D
 var _reels: Array = []  # [узел, скорость]
 var _beam_materials: Array = []
@@ -92,8 +109,10 @@ func _build() -> void:
 func _tick(delta: float) -> void:
 	_run_guest(delta)
 	_run_film(delta)
+	_reel_turn += delta * _reel_drive()
+	var tug := 0.025 * sin(time * 47.0) if is_jammed() or _is_stuttering else 0.0  # мотор тянет, а лента не идёт
 	for reel in _reels:
-		reel[0].rotation.z = -time * REEL_SPEED * reel[1]
+		reel[0].rotation.z = -_reel_turn * REEL_SPEED * reel[1] + tug
 	_frame_clock += delta
 	if _frame_clock >= 1.0 / FRAME_RATE:
 		_frame_clock = 0.0
@@ -104,7 +123,8 @@ func _tick(delta: float) -> void:
 	if _bulb != null:
 		_bulb.light_energy = 2.4 + 0.15 * sin(time * 7.0) * sin(time * 2.3)
 	if _indicator != null:
-		_indicator.emission_energy_multiplier = 6.0 if fposmod(time, 1.6) < 0.8 else 0.4
+		var beat := 0.4 if is_jammed() or _is_stuttering else 1.6
+		_indicator.emission_energy_multiplier = 6.0 if fposmod(time, beat) < beat * 0.5 else 0.4
 	if _clock != null:
 		_clock.text = "23:58" if fposmod(time, 1.0) < 0.5 else "23 58"
 
@@ -177,6 +197,32 @@ func show_films(ids: Array) -> void:
 		_start_film()
 
 
+## Победа: фильм досмотрен, на экране «КОНЕЦ».
+func show_end(is_end: bool) -> void:
+	if is_end == _is_end or _film_look == null or from_models:
+		return
+	_is_end = is_end
+	mend()
+	_will_jam = false
+	_guest_waits = false
+	_guest_time = -GUEST_FIRST
+	_film_look.set_shader_parameter("window", 1.0 if is_end else POSTER_WINDOW)
+	if is_end:
+		_film_time = 0.0
+		_film_look.set_shader_parameter("poster", END_CARD)
+	else:
+		_start_film()
+
+
+## Палец по экрану в зале: механик меняет фильм.
+func next_film() -> bool:
+	if _is_end or is_jammed() or _guest_time >= 0.0 or not _is_film_ready:
+		return false
+	_film = (_film + 1) % films.size()
+	_start_film()
+	return true
+
+
 func _start_film() -> void:
 	_is_film_ready = false
 	_film_time = 0.0
@@ -196,7 +242,10 @@ func _run_film(delta: float) -> void:
 			_film_look.set_shader_parameter("film", ResourceLoader.load_threaded_get(path))
 			_is_film_ready = true
 			_film_time = 0.0
-	_film_time += delta
+	_film_time += 0.0 if is_jammed() else delta
+	if _is_end:
+		_light_end(delta)
+		return
 	var action := FILM_LOOPS * FILM_FRAMES / FILM_FPS
 	var is_poster := not _is_film_ready or _film_time >= action
 	if _is_film_ready and _film_time >= action + POSTER_TIME:
@@ -207,24 +256,141 @@ func _run_film(delta: float) -> void:
 			_film_time = 0.0
 		is_poster = films.size() > 1
 	var edge := minf(absf(_film_time - action), minf(_film_time, absf(action + POSTER_TIME - _film_time)))
-	var lamp := smoothstep(0.0, FADE, edge) * (0.93 + 0.07 * _flicker)
-	var frame := posmod(floori(_film_time * FILM_FPS), FILM_FRAMES)
+	var lamp := 1.0 if is_jammed() else smoothstep(0.0, FADE, edge) * (0.93 + 0.07 * _flicker)
+	if _mend_time < MEND_BLINKS:
+		lamp *= 0.05 if fposmod(_mend_time * 9.0, 1.0) < 0.45 else 1.1
+	if _is_stuttering:
+		lamp *= 0.62 + 0.30 * sin(time * 13.0)
+	var shown := _film_time * FILM_FPS if _fault == 0 else -_jam_time * FILM_FPS * 2.5  # испорченный идёт задом наперёд
+	var frame := posmod(floori(shown), FILM_FRAMES)
 	_film_look.set_shader_parameter("frame", frame)
 	_film_look.set_shader_parameter("still", 1.0 if is_poster else 0.0)
 	_film_look.set_shader_parameter("pan", 0.12 + 0.4 * clampf((_film_time - action) / POSTER_TIME, 0.0, 1.0))
 	_film_look.set_shader_parameter("shown", lamp)
 	var light: Color = FilmLight.POSTERS[id] if is_poster else FilmLight.TRAILERS[id][frame]
+	light = _fault_light(light, _run_jam(delta))
 	lamp *= 1.0 - GUEST_SHADE * _guest_cover
-	film_colour = film_colour.lerp(light * lamp, 0.45)  # глаз и пыль в луче чуть смягчают скачки
+	_light_room(light * lamp)
+
+
+func _light_end(delta: float) -> void:
+	var lamp := smoothstep(0.0, 0.9, _film_time) * (0.95 + 0.05 * _flicker)
+	_run_jam(delta)
+	_film_look.set_shader_parameter("still", 1.0)
+	_film_look.set_shader_parameter("shown", lamp)
+	_light_room(END_LIGHT * lamp)
+
+
+func _light_room(light: Color) -> void:
+	film_colour = film_colour.lerp(light, 0.45)  # глаз и пыль в луче чуть смягчают скачки
 	var power := film_colour * GLOW_POWER
 	(_picture.material as ShaderMaterial).set_shader_parameter("glow", Vector3(power.r, power.g, power.b))
+
+
+func is_jammed() -> bool:
+	return _jam_time >= 0.0
+
+
+## Фильм снова пошёл.
+func mend() -> void:
+	_is_stuttering = false
+	if is_jammed():
+		_jam_time = -1.0
+		_mend_time = 0.0
+	_fault = 0
+
+
+## Лео щёлкнул выключателем: каждый раз ломается по-новому.
+func worsen(fault: int) -> void:
+	if is_jammed():
+		_fault = fault
+
+
+## Проектор снова начинает барахлить — и тут же работает ровно, стоит Лео обернуться.
+func stutter(is_on: bool) -> void:
+	_is_stuttering = is_on and not is_jammed()
+
+
+## Сколько дыма валит из проектора, от 0 до 1.
+func smoke() -> float:
+	if is_jammed():
+		return 0.25 + 0.15 * _fault if _jam_time > JAM_MELT.x else 0.0
+	return 0.35 if _is_stuttering else 0.0
+
+
+## Скорость бобин: заело — стоят, после выключателей крутятся как попало.
+func _reel_drive() -> float:
+	if is_jammed():
+		return [0.0, -5.0, 11.0, -14.0, 7.0, 0.0][_fault]
+	return 0.35 + 0.9 * maxf(sin(time * 9.0), 0.0) if _is_stuttering else 1.0
+
+
+## Свет экрана при поломке; пока выключатели не трогали, это цвет голой лампы по мере прогара.
+func _fault_light(light: Color, melt: float) -> Color:
+	match _fault:
+		1:
+			return Color(1.0 - light.r, 0.75 - light.g * 0.6, 1.0 - light.b * 0.8)
+		2:
+			return Color(light.g * 1.2, light.r * 0.4, light.b * 1.2)
+		3:
+			return light
+		4:
+			return Color(0.75, 0.75, 0.75)
+		5:
+			return Color(0.10, 0.08, 0.16)
+	return light.lerp(BARE_LAMP * (0.9 + 0.1 * _flicker), melt)
+
+
+## Заевшая плёнка: возвращает, насколько прогорел кадр.
+func _run_jam(delta: float) -> float:
+	_mend_time += delta
+	var melt := 0.0
+	var slip := 0.0
+	if is_jammed():
+		_jam_time += delta
+		melt = smoothstep(JAM_MELT.x, JAM_MELT.y, _jam_time)
+		slip = _rng.randf_range(-0.3, 0.3) if _jam_time < JAM_SLIPS else _rng.randf_range(0.10, 0.12)
+		if _fault > 0:
+			melt = 0.0
+			slip = fposmod(_jam_time * 1.7, 1.0) if _fault == 2 else 0.0
+	elif _is_stuttering:
+		slip = _rng.randf_range(-0.10, 0.10)
+	elif _mend_time < MEND_BLINKS:
+		slip = 0.4 * (1.0 - _mend_time / MEND_BLINKS)
+	_film_look.set_shader_parameter("melt", melt)
+	_film_look.set_shader_parameter("fault", _fault)
+	_film_look.set_shader_parameter("slip", slip)
+	return melt
+
+
+func guest_waits() -> bool:
+	return _guest_waits
+
+
+## Знак от Лео: Цензору пора. Через сколько секунд после этого щёлкнут ножницы — GUEST_SNIPS.
+func let_guest_in() -> void:
+	_guest_waits = false
+	_guest_time = 0.0
+	_will_jam = _visits % 2 == 0
+	_visits += 1
+
+
+func will_jam() -> bool:
+	return _will_jam
 
 
 ## Цензор проходит перед экраном, останавливается, смотрит прямо на нас, щёлкает ножницами и уходит.
 func _run_guest(delta: float) -> void:
 	if _film_look == null or from_models:
 		return
-	_guest_time += delta
+	_guest_time += 0.0 if _is_end else delta
+	if _guest_time >= 0.0 and _guest_time - delta < 0.0:
+		_guest_waits = true
+	if _guest_waits:
+		_guest_time = -0.001
+	if _will_jam and _guest_time >= GUEST_SNIPS[-1]:
+		_will_jam = false
+		_jam_time = 0.0
 	if _guest_time >= GUEST_GONE:
 		_guest_time = -_rng.randf_range(GUEST_PAUSE.x, GUEST_PAUSE.y)
 	var place := -0.3

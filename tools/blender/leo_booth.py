@@ -97,8 +97,11 @@ def ribbon(_frame):
     return None
 
 
-def furniture(f, t, D):
-    """Кинокресло, ящик под ногами, ведро с попкорном и зёрнышко в полёте."""
+CRATE = place((0.735, 0.02, 0.195), yaw=0.10)  # ящик, на котором лежат ноги
+
+
+def furniture(f, t, D, tub=LAP, box=CRATE):
+    """Кинокресло, ящик под ногами, ведро с попкорном и зёрнышко в полёте (t — кадр сценки, None — без зёрнышка)."""
     red, deep = flat("ChRed", "#d81e4e", SATIN), flat("ChDeep", "#8a1038", SATIN)
     wood, wood_low, iron = flat("ChWood", "#b8683a", COTTON), flat("ChWoodLow", "#7a3c28", COTTON), flat("ChIron", "#4a3c78", RUBBER)
     gold, white, pink = flat("GuGold", "#ffc81e", RUBBER), flat("White", "#ffffff", RUBBER), flat("LeoRibTub", "#ff2e88", RUBBER)
@@ -117,7 +120,7 @@ def furniture(f, t, D):
         f.tube([V((-0.300, side * 0.322, 0.600)), V((0.00, side * 0.322, 0.605)), V((0.255, side * 0.322, 0.585)), V((0.290, side * 0.322, 0.545))], (0.042, 0.046, 0.044, 0.032), wood, squash=0.55, line=0.012)
         f.disc(place((-0.02, side * 0.345, 0.30), yaw=side * math.pi / 2), (0, 0, 0), 0.085, 0.012, gold, line=0.006)
         f.box(place((-0.02, side * 0.318, 0.030)), (0, 0, 0), (0.56, 0.085, 0.045), iron, line=0.010, bevel=0.01)
-    crate = scaled(place((0.735, 0.02, 0.195), yaw=0.10), 0.82)
+    crate = scaled(box, 0.82)
     f.box(crate, (0, 0, 0), (0.40, 0.56, 0.39), wood, line=0.013, bevel=0.012)
     for z in (-0.135, 0.0, 0.135):
         for x, w in ((0.203, 0.52), (-0.203, 0.52)):
@@ -126,19 +129,21 @@ def furniture(f, t, D):
     for x, y in ((0.19, -0.27), (-0.19, -0.27), (0.19, 0.27)):
         f.box(crate, (x, y, 0), (0.045, 0.045, 0.40), iron, line=0.006, bevel=0.006)
     # Ведро в полоску и горка попкорна.
-    f.loft([(LAP, 0, 0, -0.105, 0.068, 0.068), (LAP, 0, 0, 0.085, 0.098, 0.098)], white, line=0.012, sides=48)
+    f.loft([(tub, 0, 0, -0.105, 0.068, 0.068), (tub, 0, 0, 0.085, 0.098, 0.098)], white, line=0.012, sides=48)
     for k in range(9):
         a = k * 2 * math.pi / 9
         c, s = math.cos(a), math.sin(a)
-        f.tube([LAP @ V((c * 0.0665, s * 0.0665, -0.103)), LAP @ V((c * 0.0965, s * 0.0965, 0.083))], (0.0155, 0.0215), pink, line=0, squash=0.22, up=LAP.to_3x3() @ V((c, s, 0)), sides=10)
-    f.tube([LAP @ V((math.cos(a) * 0.098, math.sin(a) * 0.098, 0.086)) for a in [2 * math.pi * k / 32 for k in range(33)]], (0.008, 0.008), white, line=0.005, sides=8, per=2, caps=False)
+        f.tube([tub @ V((c * 0.0665, s * 0.0665, -0.103)), tub @ V((c * 0.0965, s * 0.0965, 0.083))], (0.0155, 0.0215), pink, line=0, squash=0.22, up=tub.to_3x3() @ V((c, s, 0)), sides=10)
+    f.tube([tub @ V((math.cos(a) * 0.098, math.sin(a) * 0.098, 0.086)) for a in [2 * math.pi * k / 32 for k in range(33)]], (0.008, 0.008), white, line=0.005, sides=8, per=2, caps=False)
     for k in range(34):
         a, r = k * 2.4, 0.085 * math.sqrt((k + 0.5) / 34)
         spot = V((math.cos(a) * r, math.sin(a) * r, 0.096 + 0.040 * (1 - (r / 0.09) ** 2)))
-        f.ball(LAP, spot, (0.0185, 0.0170, 0.0165), corn if k % 3 else corn_low, line=0.0045, detail=12, turn=(k, k * 2, 0))
-        f.ball(LAP, spot + V((0.010 * math.cos(k), 0.010 * math.sin(k), 0.007)), (0.0115, 0.0110, 0.0110), corn, line=0.003, detail=10)
+        f.ball(tub, spot, (0.0185, 0.0170, 0.0165), corn if k % 3 else corn_low, line=0.0045, detail=12, turn=(k, k * 2, 0))
+        f.ball(tub, spot + V((0.010 * math.cos(k), 0.010 * math.sin(k), 0.007)), (0.0115, 0.0110, 0.0110), corn, line=0.003, detail=10)
     for x, y in ((0.34, -0.16), (0.42, 0.20), (0.15, -0.52), (0.52, -0.44), (-0.10, -0.60)):  # просыпал на пол
         f.ball(place((x, y, 0.016)), (0, 0, 0), (0.019, 0.017, 0.015), corn, line=0.0045, detail=10)
+    if t is None:
+        return
     nose = D @ V((0.185, 0, -0.045))
     if KERNEL[0] <= t < KERNEL[1] + 4:
         if t < KERNEL[1]:
