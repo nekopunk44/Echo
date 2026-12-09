@@ -1,6 +1,8 @@
 extends Node
 ## Активная способность «Фокус»: замедляет мир на короткое время и ждёт перезарядки.
 
+const FocusFx := preload("res://fx/focus_fx.gd")
+
 const SCALE := 0.4
 const DURATION := 2.0
 const COOLDOWN := 8.0
@@ -9,6 +11,7 @@ var main
 var active_timer: Timer
 var cooldown_timer: Timer
 var active := false
+var _look: Node2D  # диафрагма и рамка видоискателя вокруг героя
 
 
 func _ready() -> void:
@@ -27,6 +30,11 @@ func activate() -> bool:
 	active = true
 	Sound.play("focus_on")
 	main.cam.focus_scale = SCALE
+	_look = FocusFx.new()
+	_look.position = main.player.position
+	_look.follow = main.player
+	_look.life = DURATION / _look.hold
+	main.add_child(_look)
 	active_timer.start(DURATION)
 	cooldown_timer.start(COOLDOWN)
 	main.hud.show_focus(true, true, remaining(), cooldown_remaining())
@@ -37,6 +45,8 @@ func activate() -> bool:
 func cancel() -> void:
 	if active:
 		active = false
+		if is_instance_valid(_look):
+			_look.put_out()
 		Sound.play("focus_off")
 		active_timer.stop()
 		main.cam.focus_scale = 1.0

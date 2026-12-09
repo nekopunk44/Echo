@@ -1,5 +1,5 @@
 extends Node2D
-## Эффекты попаданий: цифры нанесённого урона и искры от пуль на всей арене.
+## Эффекты попаданий: цифры нанесённого урона, искры от пуль и рисованные звёзды сильных ударов на всей арене.
 ## Один узел на главную сцену с кольцевыми буферами фиксированного размера,
 ## чтобы избежать постоянных аллокаций памяти при сотнях попаданий в секунду.
 
@@ -20,11 +20,16 @@ const SPARK_LIFE := 0.12  # время жизни искры: ультракор
 const SPARK_MIN_LEN := 6.0  # начальная длина лучей искры в пикселях
 const SPARK_MAX_LEN := 18.0  # конечная длина лучей искры в пикселях перед затуханием
 const SPARK_WIDTH := 3.0  # толщина лучей искр в пикселях
+const MAX_POWS := 20  # звёзды удара: бита, смерть врага
+const POW_LIFE := 0.17
+const POW_POINTS := 9
 
 var _numbers: Array = []
 var _sparks: Array = []
 var _num_head := 0
 var _spark_head := 0
+var _pows: Array = []
+var _pow_head := 0
 var _was_active := false
 
 
@@ -45,6 +50,10 @@ func _init() -> void:
 					"time": 0.0,
 				}
 			)
+		)
+	for i in MAX_POWS:
+		_pows.append(
+			{"active": false, "pos": Vector2.ZERO, "size": 30.0, "turn": 0.0, "color": Color.WHITE, "time": 0.0}
 		)
 	for i in MAX_SPARKS:
 		(
@@ -83,12 +92,37 @@ func _process(delta: float) -> void:
 		else:
 			any_active = true
 
+	for p: Dictionary in _pows:
+		if p["active"]:
+			p["time"] += delta
+			p["active"] = p["time"] < POW_LIFE
+			any_active = true
+
 	if any_active or _was_active:
 		queue_redraw()
 	_was_active = any_active
 
 
+## Звёзды рисуются первыми: цифры урона поверх них.
+func _draw_pows() -> void:
+	for p: Dictionary in _pows:
+		if not p["active"] or p["time"] < 0.0:
+			continue
+		var k := floorf(p["time"] / POW_LIFE * 4.0) / 4.0  # четыре рисованных кадра
+		var size: float = p["size"] * (0.75 + 0.35 * minf(k * 2.0, 1.0)) * (1.0 - 0.45 * maxf(k - 0.5, 0.0))
+		for layer in 3:
+			var star := PackedVector2Array()
+			var grown: float = [1.0, 0.82, 0.48][layer] * size
+			for i in POW_POINTS * 2:
+				var far := grown if i % 2 == 0 else grown * (0.52 if layer == 0 else 0.44)
+				if i % 4 == 0:
+					far *= 1.25
+				star.append(p["pos"] + Vector2.from_angle(p["turn"] + i * PI / POW_POINTS) * far)
+			draw_colored_polygon(star, [Art.DARK, p["color"], Color.WHITE][layer])
+
+
 func _draw() -> void:
+	_draw_pows()
 	for i in MAX_NUMBERS:
 		var n: Dictionary = _numbers[i]
 		if not n["active"]:
@@ -189,7 +223,22 @@ func add_spark(pos: Vector2, synced: bool) -> void:
 	item["time"] = 0.0
 
 
+## Рисованная звезда сильного удара. size — от середины до остриёв, в единицах игры.
+## wait — через сколько секунд вспыхнет: бита долетает не сразу.
+func add_pow(pos: Vector2, size: float, source: String = "player", wait: float = 0.0) -> void:
+	var item: Dictionary = _pows[_pow_head]
+	_pow_head = (_pow_head + 1) % MAX_POWS
+	item["active"] = true
+	item["pos"] = pos
+	item["size"] = size
+	item["turn"] = randf() * TAU
+	item["color"] = Art.CYAN if source == "ghost" else Art.YELLOW
+	item["time"] = -wait
+
+
 func clear() -> void:
+	for p: Dictionary in _pows:
+		p["active"] = false
 	for i in MAX_NUMBERS:
 		_numbers[i]["active"] = false
 	for i in MAX_SPARKS:

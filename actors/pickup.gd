@@ -71,6 +71,7 @@ func _draw() -> void:
 		return
 	# Пульсирующее кольцо: жетон не спутать с осколком.
 	var pulse := 0.5 + 0.5 * sin(age * 5.0)
+	draw_set_transform(Vector2(0, size_px * 0.45), 0.0, Vector2(1.0, 0.6))  # кольцо лежит на земле
 	draw_arc(Vector2.ZERO, size_px * 0.7 + 4.0 * pulse, 0.0, TAU, 32, Color(Art.CYAN, 0.35 + 0.5 * pulse), 3.0)
 	draw_set_transform(Vector2(0, sin(age * 4.0) * 2.0), sin(age * 3.0) * 0.2, Vector2.ONE)
 	var w := size_px * TokenTexture.get_width() / TokenTexture.get_height()

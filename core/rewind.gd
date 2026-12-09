@@ -4,7 +4,8 @@ extends RefCounted
 ## Состояние забега (rewind_tokens, rewinds_used, State.LAST_CHANCE) лежит в main.gd, здесь только правила.
 ## Откат — одна функция apply(): она не списывает жетон, поэтому её же сможет вызвать награда за рекламу.
 
-const PulseScript := preload("res://weapons/pulse_fx.gd")
+const GroundWave := preload("res://fx/ground_wave.gd")
+const Ground := preload("res://fx/ground.gd")
 const PickupScript := preload("res://actors/pickup.gd")
 const Art := preload("res://core/art.gd")
 
@@ -207,7 +208,7 @@ func _ground_tokens() -> Array:
 func _push_enemies(center: Vector2) -> void:
 	for e in main.get_tree().get_nodes_in_group("enemies"):
 		var d: Vector2 = e.position - center
-		if d.length() >= REWIND_PUSH_RADIUS:
+		if Ground.far(d) >= REWIND_PUSH_RADIUS:
 			continue
 		# Враг ровно в точке героя: normalized() даёт нуль и его не сдвинет, поэтому направление случайное.
 		var dir := Vector2.from_angle(randf() * TAU) if d.is_zero_approx() else d.normalized()
@@ -218,11 +219,13 @@ func _effects(pos: Vector2) -> void:
 	main.vhs.flash_rewind(VHS_FLASH_SECONDS)
 	main.vhs.pulse(0.6)
 	main.cam.shake(0.4)  # хитстопа нет: игроку надо сразу двигаться
-	var ring := PulseScript.new()
+	var ring := GroundWave.new()
+	ring.mode = GroundWave.Mode.REWIND
+	ring.life = 0.95
+	ring.grow = 0.35
 	ring.position = pos
 	ring.radius = REWIND_PUSH_RADIUS
 	ring.color = Art.CYAN
-	ring.bars = false
 	main.add_child(ring)
 	main.spawn_burst(pos, Art.CYAN)
 	main.hud.show_rewind_flash(FLASH_SECONDS)
