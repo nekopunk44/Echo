@@ -74,7 +74,7 @@ func _physics_process(delta: float) -> void:
 		var aim: Vector2 = main.tick_weapons(self, "ghost", lo, cds, delta)
 		if aim != Vector2.ZERO:
 			facing_target = aim.angle()
-			aim_hold = 0.3
+			aim_hold = maxf(0.3, sprite.toss_time())
 	if aim_hold <= 0.0 and step.length() > 0.5:
 		facing_target = step.angle()
 	facing = lerp_angle(facing, facing_target, minf(1.0, 15.0 * delta))
@@ -90,8 +90,29 @@ func _physics_process(delta: float) -> void:
 func weapon_fired(id: String, dir: Vector2) -> void:
 	if sprite.throws(id):
 		sprite.toss()
-	else:
+	elif not sprite.fire_left(id):
 		weapon_props.trigger(id, dir)
+
+
+## Вот-вот выстрелит оружие левой руки: поднимает его и поворачивается к цели.
+func raise_left(id: String, way: Vector2) -> void:
+	facing_target = way.angle()
+	aim_hold = 0.1
+	sprite.raise(id)
+
+
+## Копия ловит вернувшуюся кассету так же, как герой.
+func catch_tape(way: Vector2) -> void:
+	if sprite.catch_tape():
+		facing_target = way.angle()
+		aim_hold = 0.3
+
+
+## Пока луч фонаря горит, копия держит фонарь и смотрит туда, куда он светит.
+func hold_lamp(dir: Vector2, _is_search: bool) -> void:
+	if sprite.shine():
+		facing_target = dir.angle()
+		aim_hold = 0.1
 
 
 func _draw() -> void:

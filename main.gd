@@ -8,7 +8,8 @@ const PlayerScript := preload("res://actors/player.gd")
 const GhostScript := preload("res://actors/ghost.gd")
 const EnemyScript := preload("res://actors/enemy.gd")
 const CrowdScript := preload("res://actors/crowd.gd")
-const PulseScript := preload("res://weapons/pulse_fx.gd")
+const BoomScript := preload("res://fx/boom.gd")
+const Ground := preload("res://fx/ground.gd")
 const WeaponsScript := preload("res://weapons/weapons.gd")
 const BurstScript := preload("res://fx/glitch_burst.gd")
 const CassettesScript := preload("res://core/cassettes.gd")
@@ -492,7 +493,12 @@ func player_died() -> void:
 		Sound.play("armor")
 		invuln = 1.5
 		_shockwave(player.position, 240.0)
-		spawn_burst(player.position, Color("00f0ff"))
+		var burst := BoomScript.new()
+		burst.kind = BoomScript.Kind.ARMOR
+		burst.position = player.position
+		burst.radius = 105.0
+		burst.reach = 240.0
+		add_child(burst)
 		vhs.pulse(0.7)
 		cam.shake(0.5)
 		cam.hitstop(0.06)
@@ -522,7 +528,7 @@ func player_died() -> void:
 func _shockwave(center: Vector2, radius: float) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var d: Vector2 = e.position - center
-		if d.length() < radius:
+		if Ground.far(d) < radius:
 			var k := 0.4 if e.kind == 6 else 1.0
 			e.position += d.normalized() * 180.0 * k
 
@@ -634,6 +640,8 @@ func _apply_pick(id: String) -> void:
 	Recorder.record_event(id)  # копии повторят этот выбор в тот же момент
 	if UpgradesScript.CATALOG[id]["kind"] == "weapon":
 		picks_no_weapon = 0
+		if loadout.level(id) == 1:
+			weapon_fire.show_gain(player, id)
 	else:
 		picks_no_weapon += 1
 	if id == "armor":
@@ -706,9 +714,11 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 		if source == "player" and not actor.firing and _manual_weapon(id):
 			cds[id] = maxf(cds[id], 0.0)  # первый выстрел — сразу, как только палец лёг на кнопку
 			continue
+		var prm: Dictionary = WeaponsScript.params(id, lo.level(id))
+		if weapon_fire.left_waits(actor, id, prm, lo.mult("size"), cds[id]):
+			continue
 		if cds[id] > 0.0:
 			continue
-		var prm: Dictionary = WeaponsScript.params(id, lo.level(id))
 		var dmg: float = float(prm["dmg"]) * lo.mult("damage") * dmg_scale
 		var size: float = lo.mult("size")
 		var dir := Vector2.ZERO
@@ -758,19 +768,19 @@ func _manual_weapon(id: String) -> bool:
 
 
 ## Взрыв по области: урон всем живым врагам в радиусе + круг-эффект.
-func explode_at(pos: Vector2, radius: float, dmg: float, source: String, col: Color) -> void:
+func explode_at(pos: Vector2, radius: float, dmg: float, source: String, kind: int = BoomScript.Kind.FIRE) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
-		if pos.distance_to(e.position) <= radius + e.hit_r * 0.5:
+		if Ground.far(e.position - pos) <= radius + e.hit_r * 0.5:
 			e.hit(dmg, source)
 	Sound.play("explosion", 1.25 if radius < 90.0 else 1.0, -5.0 if radius < 90.0 else 0.0)
-	var fx := PulseScript.new()
+	var fx := BoomScript.new()
+	fx.kind = kind
 	fx.position = pos
 	fx.radius = radius
-	fx.color = col
-	fx.bars = false
-	fx.life = 0.35
+	if source == "ghost":
+		fx.color = Art.CYAN
 	add_child(fx)
 
 

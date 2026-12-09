@@ -6,14 +6,36 @@ extends RefCounted
 
 const Art := preload("res://core/art.gd")
 const Cells := preload("res://actors/hero_cells.gd")
+const LeftHand := preload("res://actors/left_hand.gd")
+const Lamps := preload("res://actors/hero_glass.gd")
 
 const SCALE := 51.6 / Cells.PX_PER_METER  # точка листа в единицах игры
 const FEET := 36.0  # ступни ниже середины героя на столько
 const SPRITE_H := 80.0  # рост героя из одного спрайта
 const WALK_FPS := 17.0  # на полном ходу
+const PACE := {"guard": 14.5, "projectionist": 15.0}  # у кого шаг свой: Потап переваливается, Кронид шаркает
 const IDLE_FPS := 7.0
-const MOVE_FPS := {"toss": 15.0, "hurt": 9.0}
-const THROWN := {"clerk": ["cassette", "rewind"]}  # это оружие герой бросает рукой: иконка поверх него не нужна
+const MOVE_FPS := {
+	"toss": 15.0, "hurt": 9.0, "wind": 12.0, "shine": 13.0, "catch": 14.0, "raise": 0.0, "aim": 9.0, "gain": 7.0
+}
+const TOSS_FPS := {"projectionist": 9.0}  # на паузу Кронид жмёт с расстановкой, а не швыряет
+# Кто бьёт, а не бросает: сколько первых кадров удара — замах. Его держат, пока зажат огонь и бить некого.
+const WINDUP := {"courier": 2}
+# Кто бросает: сколько первых кадров броска — замах. Его показывают перед самым выстрелом.
+const DRAW := {"clerk": 2}
+# Сколько долей держится каждый кадр удара после замаха: на самом ударе глаз останавливается.
+const BLOWS := {"courier": [0.3, 0.8, 1.6, 1.8, 1.2, 1.0]}
+const WIND_TIME := 0.12  # с: замах и фонарь отпускают, если их столько не подтверждали
+# Кто не бросает, а светит: первые кадры ряда toss — вскинул фонарь, остальные идут по кругу, пока луч горит;
+# dash — то же на ходу. Где у фонаря стекло — в hero_glass.gd.
+const RAISE := 2
+# Этим оружием герой орудует сам, рукой: иконка поверх него не нужна.
+const THROWN := {
+	"clerk": ["cassette", "rewind"],
+	"courier": ["bat", "homerun"],
+	"guard": ["flashlight", "stopframe"],
+	"projectionist": ["remote", "stopframe"]
+}
 const TURNS := 16  # направлений на круг
 const TURN := TAU / TURNS
 const TURN_SPEED := 16.0  # рад/с: на другую сторону герой разворачивается через промежуточные ракурсы
@@ -24,13 +46,21 @@ const SLIT_EVERY := 12.0
 const SLIT_SPEED := 24.0
 
 var flip := false
+var left: LeftHand  # что в левой руке
 var _cells: Dictionary = {}
 var _thrown: Array = []
 var _sheet: Texture2D
 var _mask: Texture2D
 var _clock := 0.0
-var _move := ""  # разовое движение поверх бега и стойки: toss, hurt
+var _move := ""  # движение поверх бега и стойки: toss, hurt, замах wind и свет фонаря shine
 var _move_clock := 0.0
+var _windup := 0
+var _draw := 0
+var _blows: Array = []
+var _glass: Dictionary = {}  # места стекла фонаря по кадрам
+var _pace := WALK_FPS
+var _toss_fps: float = MOVE_FPS["toss"]
+var _wind_left := 0.0
 var _stride := 0  # с какой ноги начат бросок на бегу: кадр бега, 0 или 4
 var _heading := 0.0  # куда повёрнут на земле: 0 — вправо, PI / 2 — к зрителю
 var _view := 4  # ракурс: 0 — лицом, 4 — боком, 8 — спиной
@@ -42,9 +72,16 @@ var _breath := 0.0
 
 
 func _init(hero: String) -> void:
+	left = LeftHand.new(hero)
 	if Cells.CELLS.has(hero):
 		_cells = Cells.CELLS[hero]
 		_thrown = THROWN.get(hero, [])
+		_windup = WINDUP.get(hero, 0)
+		_draw = DRAW.get(hero, 0)
+		_blows = BLOWS.get(hero, [])
+		_glass = Lamps.GLASS.get(hero, {})
+		_pace = PACE.get(hero, WALK_FPS)
+		_toss_fps = TOSS_FPS.get(hero, MOVE_FPS["toss"])
 		_sheet = load("res://assets/heroes/%s_fight.webp" % hero)
 		_mask = load("res://assets/heroes/%s_mask.png" % hero)
 	else:
@@ -65,15 +102,30 @@ func tick(speed_ratio: float, look: Vector2, way: Vector2, delta: float) -> void
 		_is_walking = walking
 		_clock = 0.0
 	if _move != "":
-		_move_clock += delta * MOVE_FPS[_move]
-		if _move_clock >= _cells[_move + "_v0"].size():
-			if _move == "toss" and walking:
+		if _move == "aim" and left.item == "torch" and _move_clock >= 2.0:
+			_move_clock = maxf(_move_clock, 3.0)  # у фонаря нет отдачи: погас — и опустил
+		_move_clock += delta * (_toss_fps if _move == "toss" else MOVE_FPS[_move])
+		if _move in ["wind", "shine", "raise"]:
+			_wind_left -= delta
+			if _wind_left <= 0.0:
+				_move = ""
+		elif _move_clock >= _length():
+			if _move in ["toss", "catch"] and walking and _windup == 0:
 				_clock = _stride + 4.0  # бег продолжается с той же ноги
-			_move = ""
-		return
+			_after_move()
+		if not walking or (_move != "shine" and _move not in LeftHand.MOVES):
+			return  # со светящим фонарём и с оружием в левой руке ноги идут как шли
 	# Идёт спиной вперёд, отстреливаясь, — шаг проигрывается назад.
 	var backwards := walking and way.dot(look) < -0.3
-	_clock += delta * (speed_ratio * WALK_FPS * (-1.0 if backwards else 1.0) if walking else IDLE_FPS)
+	_clock += delta * (speed_ratio * _pace * (-1.0 if backwards else 1.0) if walking else IDLE_FPS)
+
+
+## Движение кончилось. Потап опускает левую руку, а фонарь в правой, если луч ещё горит, держит как держал.
+func _after_move() -> void:
+	var was_left := _move in LeftHand.MOVES
+	_move = "shine" if was_left and has_lamp() else ""
+	_move_clock = RAISE
+	_wind_left = 0.04
 
 
 ## Довернуть героя к направлению и выбрать ракурс.
@@ -97,13 +149,190 @@ func throws(id: String) -> bool:
 	return id in _thrown
 
 
-func toss() -> void:
-	if _cells.is_empty() or _move == "hurt" or (_move == "toss" and _move_clock < 2.0):
-		return  # при частой стрельбе бросок успевает хотя бы выбросить руку
-	var step := _stride + 4 if _move == "toss" else posmod(floori(_clock), 8)
-	_stride = 4 if step % 8 >= 2 and step % 8 < 6 else 0
-	_move = "toss"
+## Замахивается и держит биту наготове; повторять каждый кадр, пока бить некого.
+func wind_up() -> void:
+	if (_windup == 0 and _draw == 0) or _move in ["hurt", "toss", "raise"]:
+		return
+	if _move == "":
+		_pick_stride()
+		_move = "wind"
+		_move_clock = 0.0
+	_wind_left = WIND_TIME
+
+
+## Замахивается перед броском, а не держит оружие наготове.
+func draws() -> bool:
+	return _draw > 0
+
+
+## Тянется за вернувшейся кассетой и ловит её. Рука занята броском — не ловит.
+func catch_tape() -> bool:
+	if (
+		not _cells.has("catch_v0")
+		or _move in ["hurt", "wind"]
+		or _is_left()
+		or (_move == "toss" and _move_clock < _draw + 2.0)
+	):
+		return false
+	_pick_stride()
+	_move = "catch"
 	_move_clock = 0.0
+	return true
+
+
+## С какой ноги начнётся движение на бегу.
+func _pick_stride() -> void:
+	var step := _stride + 4 if _move in ["toss", "catch"] else posmod(floori(_clock), 8)
+	_stride = 4 if step % 8 >= 2 and step % 8 < 6 else 0
+
+
+## Светит фонарём: своим в правой руке или чужим в левой; повторять каждый кадр, пока луч горит.
+## Ложь — руки заняты другим.
+func shine() -> bool:
+	if _glass.is_empty():
+		return _hold_left("flashlight")
+	if _move == "hurt" or _move in LeftHand.MOVES:
+		return true
+	if _move != "shine":
+		_move = "shine"
+		_move_clock = 0.0
+	_wind_left = WIND_TIME
+	return true
+
+
+## Свободна ли левая рука: в броске и ударе занято всё тело, но только пока он не сделан.
+func can_aim() -> bool:
+	match _move:
+		"hurt", "wind", "gain", "aim":
+			return false
+		"toss":
+			var key: float = _blows[0] + _blows[1] + _blows[2] if _windup > 0 else _draw + 2.0
+			return _move_clock >= key
+		"catch":
+			return _move_clock >= 3.0
+	return left.knows()
+
+
+## Держит фонарь в левой руке, пока горит луч; повторять каждый кадр. Рука опустилась для удара правой — поднимет снова.
+func _hold_left(id: String) -> bool:
+	if not left.owns(id):
+		return false
+	if _move != "aim" or left.item != LeftHand.ITEMS[id]:
+		if not can_aim() or _move == "raise":
+			return false
+		left.take(id)
+		_move = "aim"
+	_move_clock = 1.0
+	return true
+
+
+## Поднимает оружие id левой рукой; повторять каждый кадр до самого выстрела.
+func raise(id: String) -> void:
+	if not left.owns(id) or not can_aim():
+		return
+	if _move != "raise":
+		left.take(id)
+		_move = "raise"
+		_move_clock = 0.0
+	_wind_left = WIND_TIME
+
+
+## Стреляет левой рукой. Рука занята — оружие сработает само, рядом с героем.
+func fire_left(id: String) -> bool:
+	if not left.owns(id) or throws(id) or not can_aim():
+		return false
+	left.take(id)
+	_move = "aim"
+	_move_clock = 1.0
+	return true
+
+
+## Показывает новое оружие над головой. На бегу руки заняты бегом.
+func gain(id: String) -> void:
+	if not left.knows():
+		return
+	left.take(id)  # лист грузится сейчас, на экране выбора, а не посреди боя
+	if _move != "hurt":
+		_move = "gain"
+		_move_clock = 0.0
+
+
+## Точка оружия в левой руке от середины героя: при выстреле — откуда он бьёт, у поднятой обновки — её середина.
+## Ноль — рука ничего не показывает или в ней не тот предмет, что назван.
+func left_spot(what: String = "") -> Vector2:
+	if what != "" and what != left.item:
+		return Vector2.ZERO
+	if _move == "aim":
+		return _on_body(left.shot_spot(_left_frame(), _view))
+	if _move != "gain" or _is_walking:
+		return Vector2.ZERO
+	var place: Array = left.item_cell(_left_frame(), _view, left.item if left.item != "" else "camera")
+	return _on_body(Vector2(place[4] + place[2] / 2.0, place[5] + place[3] / 2.0) * SCALE)
+
+
+func _on_body(spot: Vector2) -> Vector2:
+	return Vector2(-spot.x if flip else spot.x, spot.y + FEET)
+
+
+func _is_left() -> bool:
+	return _move in LeftHand.MOVES and not (_move == "gain" and _is_walking)
+
+
+func _left_frame() -> Array:
+	return left.frame(_move, _move_clock, posmod(floori(_clock), 8) if _is_walking else -1)
+
+
+func has_lamp() -> bool:
+	return not _glass.is_empty()
+
+
+## Где сейчас стекло фонаря относительно середины героя; фонаря в руках нет — ноль.
+func lamp() -> Vector2:
+	if _glass.is_empty():
+		return Vector2.ZERO
+	if _is_left():
+		return _on_body(left.spot("glass", _left_frame(), _view))
+	var is_scared := _move == "hurt"  # луч ещё горит, а рука с фонарём взлетела
+	var row: Array = _glass[("hurt" if is_scared else "dash" if _is_walking else "toss") + "_v%d" % _view]
+	var i := posmod(floori(_clock), row.size()) if _is_walking else _shine_frame(row.size())
+	var spot: Array = row[mini(int(_move_clock), row.size() - 1) if is_scared else i]
+	return _on_body(Vector2(spot[0], spot[1]))
+
+
+## Кадр света стоя: вскинул фонарь — и дальше по кругу.
+func _shine_frame(count: int) -> int:
+	var i := int(_move_clock) if _move == "shine" else RAISE
+	return i if i < RAISE else RAISE + (i - RAISE) % (count - RAISE)
+
+
+## Герой бьёт с размаха, а не бросает.
+func is_batter() -> bool:
+	return _windup > 0
+
+
+## Сколько секунд длится бросок или удар: столько герой смотрит на цель.
+func toss_time() -> float:
+	return (_length("toss") - _draw) / _toss_fps if not _cells.is_empty() and _glass.is_empty() else 0.0
+
+
+## Длина движения в долях.
+func _length(move: String = _move) -> float:
+	if move == "toss" and _windup > 0:
+		return _blows.reduce(func(sum: float, beat: float): return sum + beat, 0.0)
+	if _is_walking and move in ["toss", "catch"] and _draw > 0:
+		return _draw + 3.0 if move == "toss" else 4.0
+	if move in LeftHand.MOVES:
+		return 4.0 if move == "aim" else 5.0
+	return _cells[move + "_v0"].size()
+
+
+func toss() -> void:
+	if _cells.is_empty() or not _glass.is_empty() or _move == "hurt" or (_move == "toss" and _move_clock < _draw + 2.0):
+		return  # при частой стрельбе бросок успевает хотя бы выбросить руку
+	if _move != "wind":
+		_pick_stride()
+	_move = "toss"
+	_move_clock = _draw
 
 
 func hurt() -> void:
@@ -124,21 +353,53 @@ func _sway(speed_ratio: float, way: Vector2, delta: float) -> void:
 
 ## Нынешний кадр: место в листе и сдвиг от ступней.
 func _cell() -> Array:
+	return left.cell(_left_frame(), _view) if _is_left() else _body_cell()
+
+
+func _body_cell() -> Array:
 	var side := "_v%d" % _view
-	if _move == "toss" and _is_walking:
-		return _cells["dash" + side][_stride + mini(int(_move_clock), 3)]
-	if _move != "":
+	if _is_walking and _windup == 0 and _move in ["toss", "catch", "wind"]:
+		return _running_cell(side)
+	if _move == "wind":
+		return _cells["toss" + side][mini(int(_move_clock), maxi(_windup, _draw) - 1)]
+	if _move == "toss" and _windup > 0:  # на роликах бьёт на ходу так же, как стоя
+		var rest := _move_clock
+		var blow := 0
+		while blow < _blows.size() - 1 and rest >= _blows[blow]:
+			rest -= _blows[blow]
+			blow += 1
+		return _cells["toss" + side][_windup + blow]
+	if _move == "shine":
+		var lit: Array = _cells[("dash" if _is_walking else "toss") + side]
+		return lit[posmod(floori(_clock), lit.size()) if _is_walking else _shine_frame(lit.size())]
+	if _move != "" and _move != "gain":
 		var row: Array = _cells[_move + side]
 		return row[mini(int(_move_clock), row.size() - 1)]
 	var cycle: Array = _cells[("walk" if _is_walking else "idle") + side]
 	return cycle[posmod(floori(_clock), cycle.size())]
 
 
+## То же поверх бега: на каждую ногу своя четвёрка кадров — замах (если он есть), бросок и остальное или поимка.
+func _running_cell(side: String) -> Array:
+	var step := int(_move_clock)
+	if _move == "wind":
+		step = 0
+	elif _move == "toss":
+		step += mini(_draw, 1) - _draw
+	return _cells[("snatch" if _move == "catch" else "dash") + side][_stride + mini(step, 3)]
+
+
 func draw(ci: CanvasItem, ofs: Vector2, tint: Color) -> void:
 	if _cells.is_empty():
 		Art.sprite(ci, _sheet, SPRITE_H, flip, _bob, tint, ofs, _lean, _breath)
 		return
-	_put(ci, _sheet, 1.0, ofs, tint, 0.0, _cell()[3])
+	var cell := _cell()
+	_put(ci, left.sheet(left.body(_left_frame())) if _is_left() else _sheet, 1.0, ofs, tint, 0.0, cell[3], cell)
+	if _is_left() and left.item != "":
+		cell = left.item_cell(_left_frame(), _view)
+		if cell.is_empty():
+			return
+		_put(ci, left.sheet(left.item), 1.0, ofs, tint, 0.0, cell[3], cell)
 
 
 ## Копия прошлого дубля: красный и голубой силуэты врозь и бледный рисунок. По ней бегут прорези, как строки на плохой
@@ -153,7 +414,23 @@ func draw_copy(ci: CanvasItem, ofs: Vector2, strength: float, time: float) -> vo
 		Art.sprite(ci, _mask, SPRITE_H, flip, _bob, cyan, ofs + apart, _lean, _breath)
 		Art.sprite(ci, _sheet, SPRITE_H, flip, _bob, pale, ofs, _lean, _breath)
 		return
-	var tall: float = _cell()[3]
+	if not _is_left():
+		_slit(ci, _sheet, _mask, _cell(), ofs, [red, cyan, pale], time)
+		return
+	var body := left.body(_left_frame())
+	_slit(ci, left.sheet(body), left.sheet(body, true), _cell(), ofs, [red, cyan, pale], time)
+	if left.item != "":
+		var held := left.item_cell(_left_frame(), _view)
+		if not held.is_empty():
+			_slit(ci, left.sheet(left.item), left.sheet(left.item, true), held, ofs, [red, cyan, pale], time)
+
+
+## Кадр копии в прорезях: слой красный, слой голубой, бледный рисунок.
+func _slit(
+	ci: CanvasItem, sheet: Texture2D, mask: Texture2D, cell: Array, ofs: Vector2, tints: Array, time: float
+) -> void:
+	var apart := Vector2(3.0, 0.0)
+	var tall: float = cell[3]
 	var step := SLIT_EVERY / SCALE
 	var top := fposmod(time * SLIT_SPEED / SCALE, step) - step
 	var bands := ceili(tall / step) + 1
@@ -164,14 +441,15 @@ func draw_copy(ci: CanvasItem, ofs: Vector2, strength: float, time: float) -> vo
 			if to <= from:
 				continue
 			if layer == 2:
-				_put(ci, _sheet, 1.0, ofs, pale, from, to)
+				_put(ci, sheet, 1.0, ofs, tints[2], from, to, cell)
 			else:
-				_put(ci, _mask, 0.5, ofs + apart * (layer * 2.0 - 1.0), red if layer == 0 else cyan, from, to)
+				_put(ci, mask, 0.5, ofs + apart * (layer * 2.0 - 1.0), tints[layer], from, to, cell)
 
 
 ## Полоса кадра от from до to (в точках листа сверху вниз); detail — во сколько раз мельче лист маски.
-func _put(ci: CanvasItem, texture: Texture2D, detail: float, ofs: Vector2, tint: Color, from: float, to: float) -> void:
-	var cell := _cell()
+func _put(
+	ci: CanvasItem, texture: Texture2D, detail: float, ofs: Vector2, tint: Color, from: float, to: float, cell: Array
+) -> void:
 	var place := Rect2(cell[4], cell[5] + from, cell[2], to - from)
 	var region := Rect2(cell[0] * detail, (cell[1] + from) * detail, cell[2] * detail, (to - from) * detail)
 	ci.draw_set_transform(ofs + Vector2(0.0, FEET), 0.0, Vector2(-SCALE if flip else SCALE, SCALE))

@@ -6,11 +6,15 @@ extends CharacterBody2D
 const Art := preload("res://core/art.gd")
 const HeroSprite := preload("res://actors/hero_sprite.gd")
 const WeaponPropsScript := preload("res://weapons/weapon_props.gd")
+const WeaponsScript := preload("res://weapons/weapons.gd")
 const SPEED := 340.0
 const SPRITE_H := 80.0  # высота спрайта в игре, px
 const BODY := 12.0  # полуширина ступней: ближе к стене не подойти
 const RECOIL_TIME := 0.06  # длительность визуальной отдачи при выстреле, с
 const RECOIL_DIST := 3.0  # сдвиг спрайта назад от цели, px
+const WIND_REACH := 230.0  # враг ближе этого — герой с битой замахивается
+const DRAW_TIME := 0.16  # с: за столько до броска Лео замахивается; на бегу — короче, чтобы нога не застыла
+const DRAW_TIME_RUN := 0.07
 const HAND := Vector2(20.0, -4.0)  # откуда вспыхивает выстрел
 # Мигание неуязвимости (откат, броня): белый — голубой. Яркость сверх 1 добавляет свечения; героя видно всегда,
 # а полупрозрачный терялся на фоне перемотки VHS.
@@ -24,6 +28,7 @@ var touch_index := -1
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var cds := {}  # перезарядки оружия
+var was_firing := false
 var firing := false  # зажат огонь: стартовое оружие стреляет
 var main
 var weapon_props := WeaponPropsScript.new()
@@ -36,6 +41,7 @@ var facing := 0.0
 var facing_target := 0.0
 var aim_hold := 0.0
 var flash_t := 0.0
+var _search: Node2D  # луч, которым ищут врага
 
 
 func _ready() -> void:
@@ -94,7 +100,16 @@ func _physics_process(delta: float) -> void:
 	var aim: Vector2 = main.tick_weapons(self, "player", lo, cds, delta)
 	if aim != Vector2.ZERO:
 		facing_target = aim.angle()
-		aim_hold = 0.3
+		aim_hold = maxf(0.3, sprite.toss_time())
+	elif sprite.is_batter():
+		_wave_bat(lo)
+	elif sprite.has_lamp():
+		_search_around(lo)
+	elif sprite.draws():
+		_draw_back(lo)
+	elif firing and not was_firing:
+		_click_remote(lo)
+	was_firing = firing
 
 	if aim_hold <= 0.0 and velocity.length() > 10.0:
 		facing_target = velocity.angle()
@@ -127,7 +142,9 @@ func reset_input() -> void:
 func weapon_fired(id: String, dir: Vector2) -> void:
 	if sprite.throws(id):
 		sprite.toss()
-	else:
+		if is_instance_valid(_search):
+			_search.queue_free()
+	elif not sprite.fire_left(id):
 		weapon_props.trigger(id, dir)
 		flash_t = 0.08
 	if dir != Vector2.ZERO:
@@ -137,6 +154,74 @@ func weapon_fired(id: String, dir: Vector2) -> void:
 		if main._manual_weapon(id):
 			manual_aim_dir = d
 			manual_aim_t = 0.45
+
+
+## Бить пока некого, а огонь зажат: враг подходит — бита наготове. По самому нажатию герой машет ею впустую:
+## видно, что кнопка сработала.
+func _wave_bat(lo) -> void:
+	var id := _manual_weapon_id(lo) if firing else ""
+	if not sprite.throws(id) or aim_hold > 0.0:
+		return
+	if not was_firing and cds.get(id, 0.0) <= 0.1:  # 0,1 с — пауза между поисками цели в main.gd
+		sprite.toss()
+		main.weapon_fire.wave_bat(self, facing_target)
+		aim_hold = sprite.toss_time()
+	elif cds.get(id, 0.0) < 0.25 and not main.weapon_fire.nearest_enemies(position, WIND_REACH, 1).is_empty():
+		sprite.wind_up()
+
+
+## Вот-вот выстрелит оружие левой руки: поднимает его и поворачивается к цели.
+func raise_left(id: String, way: Vector2) -> void:
+	facing_target = way.angle()
+	aim_hold = 0.1
+	sprite.raise(id)
+
+
+## Бросок вот-вот: Лео замахивается и смотрит на того, в кого бросит.
+func _draw_back(lo) -> void:
+	var id := _manual_weapon_id(lo) if firing else ""
+	var left: float = cds.get(id, 0.0)
+	if not sprite.throws(id) or left <= 0.0 or left > (DRAW_TIME_RUN if velocity.length() > 17.0 else DRAW_TIME):
+		return
+	var near: Array = main.weapon_fire.nearest_enemies(position, 600.0, 1)
+	if near.is_empty():
+		return
+	facing_target = (near[0][1].position - position).angle()
+	aim_hold = 0.1
+	sprite.wind_up()
+
+
+## Кассета вернулась: Лео поворачивается к ней и ловит.
+func catch_tape(way: Vector2) -> void:
+	if active and sprite.catch_tape():
+		facing_target = way.angle()
+		aim_hold = 0.3
+
+
+## Кронид жмёт на пульт и тогда, когда останавливать некого.
+func _click_remote(lo) -> void:
+	var id := _manual_weapon_id(lo)
+	if id == "remote" and sprite.throws(id) and aim_hold <= 0.0 and cds.get(id, 0.0) <= 0.1:
+		sprite.toss()
+		main.weapon_fire.click_remote(self)
+		aim_hold = sprite.toss_time()
+
+
+## Светить не в кого, а огонь зажат: Потап ищет лучом. Между вспышками не ищет, а хлопает фонарём по ладони.
+func _search_around(lo) -> void:
+	var id := _manual_weapon_id(lo) if firing else ""
+	if not sprite.throws(id) or cds.get(id, 0.0) > 0.1 or is_instance_valid(_search):  # 0,1 с — пауза поиска цели
+		return
+	var prm: Dictionary = WeaponsScript.params(id, lo.level(id))
+	_search = main.weapon_fire.search_lamp(self, prm, lo.mult("size"))
+
+
+## Пока луч фонаря горит, герой держит фонарь и смотрит туда, куда он светит.
+## При поиске, наоборот, луч идёт за взглядом.
+func hold_lamp(dir: Vector2, is_search: bool) -> void:
+	if sprite.shine() and not is_search:
+		facing_target = dir.angle()
+		aim_hold = 0.1
 
 
 func _manual_weapon_id(lo) -> String:
