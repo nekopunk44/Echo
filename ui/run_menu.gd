@@ -13,6 +13,7 @@ const Upgrades := preload("res://weapons/upgrades.gd")
 const Art := preload("res://core/art.gd")
 const ShelfScript := preload("res://ui/shelf_ui.gd")
 const BoothScript := preload("res://menu3d/booth_3d.gd")
+const SmokeScript := preload("res://ui/projector_smoke.gd")
 const BoothLeoScript := preload("res://ui/booth_leo.gd")
 const RoomScript := preload("res://menu3d/room_3d.gd")
 const HeroStageScript := preload("res://ui/menu_hero.gd")
@@ -21,19 +22,22 @@ const BadgeScript := preload("res://ui/staff_badge.gd")
 const RentalButtonScript := preload("res://ui/rental_button.gd")
 const NeonScript := preload("res://ui/neon_sign.gd")
 const PunchScript := preload("res://ui/punch_button.gd")
+const PortalScript := preload("res://ui/portal_drag.gd")
 const ClapperScript := preload("res://ui/clapper_button.gd")
 const ReelScript := preload("res://ui/reel_button.gd")
 const FilmStripScript := preload("res://ui/film_strip.gd")
+const PropButton := preload("res://ui/prop_button.gd")
+const FilmGapScript := preload("res://ui/film_gap.gd")
+const COG := preload("res://assets/menu/props/cog.webp")
+const EXIT_SIGN := preload("res://assets/menu/props/exit.webp")
 const PRICE := preload("res://assets/menu/props/price.webp")
 
 const STRIP_TOP := 884.0
 const HERO_FEET := Vector2(214, 856)
 const HERO_HEIGHT := 420.0
-const TITLE_TOP := 92.0
-const TITLE_SPLIT := 6.0  # обычный разъезд цветных копий логотипа
-const GLITCH_EVERY := 3.2  # раз в столько секунд логотип «рвёт»
-const GLITCH_LENGTH := 0.16
-const PAGE_FADE := 0.22
+const PAGE_TURN := 0.46  # страницы сменяются, как кадры на плёнке: старый уезжает, новый въезжает
+const TAKES := 12
+const CONFETTI: Array[Color] = [Color("ff2e88"), Color("ffd23a"), Color("00d8e8"), Color("fff4e0"), Color("8a5ae0")]
 const LILAC := Color("b69cff")
 const PANEL := Color("1f0f3a")
 const PANEL_BORDER := Color("6b4fa8")
@@ -74,12 +78,10 @@ var shelf_name: Label  # «КАССЕТЫ» на кнопке полки, цве
 var root: Control
 var title_page: Control
 var booth: BoothScript  # стартовая сцена: проекционная с окном в зал
+var booth_leo: BoothLeoScript
 var select_page: Control
-var title_labels: Array = []  # голубой и розовый сдвиг под основным текстом
-var detail_label: Label
-var detail_plate: Panel  # тёмная плашка под итогами на экране победы
-var neon: NeonScript  # вывеска ECHO; на экране победы вместо неё титры
-var start_button: PunchScript
+var neon: NeonScript  # вывеска ECHO
+var start_button: PunchScript  # табельные часы: начать смену, а после победы — итоги и «Продолжить»
 var room: Control
 var hero_stage: Control
 var badge: BadgeScript  # имя, должность и черта героя
@@ -88,15 +90,20 @@ var hero_cards: Array = []
 var counter_label: Label
 var campaign_button: ClapperScript
 var endless_button: ReelScript
-var continue_button: Button  # экран победы: дальше в бесконечном режиме
-var menu_button: Button
+var menu_button: Button  # экран победы: световой короб «В меню»
 var settings_button: Button  # шестерёнка на стартовой сцене
 var title_bottom: Control  # низ стартовой сцены прижат к низу экрана на любом телефоне
 var select_bottom: Control  # низ выбора героя: лента, кнопки, табличка оружия
 var selected_hero := "clerk"
 var victory_visible := false
+var portal: PortalScript  # под героем: начало любого забега
 var _strip: FilmStripScript
+var _run_signal: Signal  # какой забег начать, когда портал проглотит экран
 var _shift_started := false  # после первой смены меню открывается сразу на выборе героя
+var _corner: Label  # PLAY в углу
+var _confetti: CPUParticles2D
+var _gap: FilmGapScript
+var _turning: Tween
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -119,17 +126,23 @@ func _ready() -> void:
 	add_child(shelf)
 	shelf.closed.connect(_refresh_shelf_button)
 	_refresh_shelf_button()
+	_gap = FilmGapScript.new()
+	root.add_child(_gap)
 	root.add_child(ScanlinesScript.new())
+
+	portal = PortalScript.new()
+	add_child(portal)
+	portal.swallowed.connect(_on_swallowed)
+	portal.started.connect(func(): hero_stage.visible = false)
 
 	show_menu("clerk")
 
 
 func _process(delta: float) -> void:
-	Sound.ambience(root.visible and title_page.visible)  # проектор гудит, пока видна проекционная
+	Sound.ambience(root.visible and title_page.visible and not booth.is_jammed())  # проектор гудит
 	if not root.visible:
 		return
 	_time += delta
-	_animate_title()
 	var seconds := int(_time)
 	counter_label.text = "SP %d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
 	# Камера комнаты покачивается: спрайт героя стоит там, где на экране его точка на полу.
@@ -146,13 +159,54 @@ func open_shelf() -> void:
 ## Перейти со стартовой сцены к выбору героя.
 func open_select(animate: bool = true) -> void:
 	_shift_started = true
-	title_page.visible = false
-	select_page.visible = true
-	if animate:
-		select_page.modulate.a = 0.0
-		create_tween().tween_property(select_page, "modulate:a", 1.0, PAGE_FADE)
-	else:
-		select_page.modulate.a = 1.0
+	_turn_page(title_page, select_page, 1.0, animate)
+
+
+## Смена страниц: лента протягивается на кадр, между кадрами проезжает чёрный промежуток с перфорацией.
+func _turn_page(from: Control, to: Control, way: float, animate: bool) -> void:
+	if _turning != null:
+		_turning.kill()
+	from.position = Vector2.ZERO
+	to.position = Vector2.ZERO
+	to.visible = true
+	_gap.visible = false
+	if not animate or not root.is_visible_in_tree():
+		from.visible = false
+		return
+	Sound.play("card", 0.7)
+	_gap.visible = true
+	_place_pages(0.0, from, to, way)
+	_turning = create_tween()
+	_turning.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
+	_turning.tween_method(_place_pages.bind(from, to, way), 0.0, 1.0, PAGE_TURN)
+	_turning.tween_callback(_turn_page.bind(from, to, way, false))
+
+
+func _place_pages(k: float, from: Control, to: Control, way: float) -> void:
+	var step := root.size.y + _gap.HEIGHT
+	from.position.y = -way * step * k
+	to.position.y = way * step * (1.0 - k)
+	_gap.position.y = (from if way > 0.0 else to).position.y + root.size.y
+
+
+## Забег начинается с портала: Цензор утаскивает героя в выбранный фильм.
+func _dive(run_signal: Signal) -> void:
+	if portal.is_playing:
+		return
+	_run_signal = run_signal
+	portal.play(selected_hero, _films_ahead(), room.hero_feet(), HERO_HEIGHT)
+
+
+func _on_swallowed() -> void:
+	_run_signal.emit(selected_hero)
+	portal.release()
+
+
+## Во что утащит: выбранный фильм или, если кассета случайная, все сразу.
+func _films_ahead() -> Array:
+	if cassettes != null and cassettes.selected != cassettes.RANDOM:
+		return [cassettes.COVERS[cassettes.selected]["cover"]]
+	return portal.FILMS.keys()
 
 
 ## Афиши жанров, которые игрок уже видел: их и крутят в зале. Новичку — первый фильм полки.
@@ -185,16 +239,12 @@ func _refresh_shelf_button() -> void:
 
 
 func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
+	portal.cancel()
+	hero_stage.visible = true
 	Sound.music("menu")
 	root.visible = true
 	victory_visible = false
-	neon.visible = true
-	_set_title("", 72)
-	detail_label.visible = false
-	detail_plate.visible = false
-	start_button.visible = true
-	menu_button.visible = false
-	continue_button.visible = false
+	_show_shift()
 	endless_button.set_open(endless_available)
 	_select_hero(hero if Upgrades.HERO_INFO.has(hero) else "clerk", false)
 	_refresh_shelf_button()
@@ -202,33 +252,48 @@ func show_menu(hero: String = "clerk", endless_available: bool = false) -> void:
 		open_select(false)
 	else:
 		booth.show_films(_seen_films())
-		title_page.visible = true
-		select_page.visible = false
+		_turn_page(select_page, title_page, -1.0, false)
 
 
 func show_victory(kills: int, level: int) -> void:
 	Sound.music("menu")
 	root.visible = true
 	victory_visible = true
-	# Фильм закончился: снова проекционная, а на стене вместо логотипа — титры.
-	title_page.visible = true
-	title_page.modulate.a = 1.0
-	select_page.visible = false
-	neon.visible = false
-	_set_title("THE END", 72)
-	detail_label.visible = true
-	detail_plate.visible = true
-	detail_label.text = "ФИНАЛЬНЫЙ КАДР, ЦЕНЗОР ПОВЕРЖЕН\nУБИЙСТВ: %d, УРОВЕНЬ: %d" % [kills, level]
-	start_button.visible = false
-	continue_button.visible = true
+	# Фильм закончился: снова проекционная, на экране в зале «КОНЕЦ», а часы выдают карточку с итогами.
+	_turn_page(select_page, title_page, -1.0, false)
+	booth.show_end(true)
+	booth_leo.cheer()
+	start_button.show_results(TAKES, kills, level)
 	menu_button.visible = true
+	_corner.visible = false
+	counter_label.visible = false
+	_confetti.restart()
+	get_tree().create_timer(2.6).timeout.connect(func(): _confetti.emitting = false)
 	if shelf != null and shelf.is_open():
 		shelf.close()
 
 
 func restore_menu_buttons() -> void:
 	victory_visible = false
-	continue_button.visible = false
+	_show_shift()
+
+
+## Стартовый экран как до победы.
+func _show_shift() -> void:
+	booth.show_end(false)
+	start_button.show_shift()
+	menu_button.visible = false
+	_corner.visible = true
+	counter_label.visible = true
+	_confetti.emitting = false
+
+
+## Кнопка на часах: начать смену или, после победы, продолжить без конца.
+func _on_punched() -> void:
+	if victory_visible:
+		endless_continue_requested.emit()
+	else:
+		open_select()
 
 
 func hide_panel() -> void:
@@ -246,53 +311,38 @@ func _build_title_page() -> void:
 	booth = BoothScript.new()
 	booth.films = _seen_films()
 	title_page.add_child(booth)
-	var leo := BoothLeoScript.new()
-	leo.booth = booth
-	title_page.add_child(leo)
-	title_page.add_child(_osd_corner("PLAY ▶", Vector2(40, 30), 24, Art.WHITE))
+	var smoke := SmokeScript.new()
+	smoke.booth = booth
+	title_page.add_child(smoke)
+	booth_leo = BoothLeoScript.new()
+	booth_leo.booth = booth
+	booth_leo.bumped.connect(_shake_title)
+	title_page.add_child(booth_leo)
+	_corner = _osd_corner("PLAY ▶", Vector2(40, 30), 24, Art.WHITE)
+	title_page.add_child(_corner)
 	counter_label = _osd_corner("SP 0:00:00", Vector2(40, 66), 16, Color(Art.WHITE, 0.55))
 	title_page.add_child(counter_label)
 	neon = NeonScript.new()
 	neon.position = Vector2(135, 84)
 	neon.scale = Vector2.ONE * 0.9
 	title_page.add_child(neon)
-	for layer_def in [
-		[Vector2(-TITLE_SPLIT, 0), Art.CYAN], [Vector2(TITLE_SPLIT, 0), Art.PINK], [Vector2.ZERO, Art.WHITE]
-	]:
-		var l := _label("", Vector2(0, TITLE_TOP) + layer_def[0], Vector2(720, 130), 112, layer_def[1])
-		l.add_theme_font_override("font", Art.OSD_FONT)
-		title_page.add_child(l)
-		title_labels.append(l)
-	# Итоги победы ложатся поверх афиши и бобины, поэтому под ними плашка.
-	detail_plate = Panel.new()
-	detail_plate.position = Vector2(40, 226)
-	detail_plate.size = Vector2(640, 96)
-	detail_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	detail_plate.add_theme_stylebox_override("panel", _style(Color(NIGHT, 0.85), Color(Art.YELLOW, 0.6), 2))
-	title_page.add_child(detail_plate)
-	detail_label = _label("", Vector2(40, 229), Vector2(640, 90), 26, Art.WHITE)
-	detail_label.add_theme_font_override("font", Art.BOLD_FONT)
-	title_page.add_child(detail_label)
+	_confetti = _build_confetti()
+	title_page.add_child(_confetti)
 
 	title_bottom = Art.frame(title_page, 1.0)
 	start_button = PunchScript.new()
 	start_button.position = Vector2(50, 1014)
-	start_button.punched.connect(open_select)
+	start_button.punched.connect(_on_punched)
 	title_bottom.add_child(start_button)
-	menu_button = _button("В ГЛАВНОЕ МЕНЮ", Vector2(100, 1136), Vector2(520, 76), Art.PINK)
+	menu_button = PropButton.new(EXIT_SIGN, Vector2(230, 95), Vector2(230, 95))
+	menu_button.position = Vector2(14, 0)
+	menu_button.flicker = 0.35
 	menu_button.pressed.connect(func(): menu_requested.emit())
-	title_bottom.add_child(menu_button)
-	continue_button = _button("ПРОДОЛЖИТЬ В БЕСКОНЕЧНОМ", Vector2(100, 1040), Vector2(520, 72), LILAC)
-	continue_button.pressed.connect(func(): endless_continue_requested.emit())
-	title_bottom.add_child(continue_button)
-	settings_button = _button("", Vector2(608, 24), Vector2(88, 88), PANEL_BORDER)
+	title_page.add_child(menu_button)
+	settings_button = PropButton.new(COG, Vector2(92, 92), Vector2(98, 98))
+	settings_button.position = Vector2(612, 14)
+	settings_button.spin = 0.22
 	settings_button.tooltip_text = "Настройки"
-	var gear := Control.new()
-	gear.position = Vector2(16, 16)
-	gear.size = Vector2(56, 56)
-	gear.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gear.draw.connect(_draw_gear.bind(gear))
-	settings_button.add_child(gear)
 	settings_button.pressed.connect(func(): settings_requested.emit())
 	title_page.add_child(settings_button)
 
@@ -326,36 +376,63 @@ func _build_select_page() -> void:
 
 	campaign_button = ClapperScript.new()
 	campaign_button.position = Vector2(22, 1040)
-	campaign_button.clapped.connect(func(): campaign_requested.emit(selected_hero))
+	campaign_button.pressed.connect(func(): portal.prepare(selected_hero))
+	campaign_button.clapped.connect(_dive.bind(campaign_requested))
 	select_bottom.add_child(campaign_button)
 	endless_button = ReelScript.new()
 	endless_button.position = Vector2(492, 1040)
-	endless_button.pressed.connect(func(): endless_requested.emit(selected_hero))
+	endless_button.pressed.connect(_dive.bind(endless_requested))
 	endless_button.pressed.connect(Sound.play.bind("start"))
 	select_bottom.add_child(endless_button)
 
 
-## Шестерёнка: зубцы по кругу и отверстие; в шрифтах игры такого значка нет.
-func _draw_gear(gear: Control) -> void:
-	var c := gear.size / 2.0
-	for i in 8:
-		gear.draw_set_transform(c, i * TAU / 8.0, Vector2.ONE)
-		gear.draw_rect(Rect2(-5, -25, 10, 12), Art.WHITE)
-	gear.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	gear.draw_circle(c, 16.0, Art.WHITE)
-	gear.draw_circle(c, 7.0, PANEL)
+## Конфетти победы: обрезки цветной бумаги сыплются сверху.
+func _build_confetti() -> CPUParticles2D:
+	var rain := CPUParticles2D.new()
+	rain.emitting = false
+	rain.amount = 110
+	rain.lifetime = 4.2
+	rain.position = Vector2(360, -30)
+	rain.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	rain.emission_rect_extents = Vector2(380, 10)
+	rain.direction = Vector2.DOWN
+	rain.spread = 30.0
+	rain.gravity = Vector2(0, 90)
+	rain.initial_velocity_min = 90.0
+	rain.initial_velocity_max = 240.0
+	rain.angular_velocity_min = -260.0
+	rain.angular_velocity_max = 260.0
+	rain.scale_amount_min = 7.0
+	rain.scale_amount_max = 15.0
+	var colours := Gradient.new()
+	colours.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	colours.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8])
+	colours.colors = PackedColorArray(CONFETTI)
+	rain.color_initial_ramp = colours
+	return rain
+
+
+## Лео стукнул по проектору: проекционная вздрагивает, от последнего удара гаснет и загорается вывеска.
+func _shake_title(power: float) -> void:
+	if _turning != null and _turning.is_running():
+		return
+	var tween := create_tween()
+	for i in 6:
+		var kick := Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-10, 10)) * power * (1.0 - i / 6.0)
+		tween.tween_property(title_page, "position", kick, 0.035)
+	tween.tween_property(title_page, "position", Vector2.ZERO, 0.03)
+	if power >= 1.0:
+		neon.flinch()
 
 
 ## Со страницы выбора героя на стартовую сцену («Назад» на телефоне и стрелка в углу).
 func back_to_title() -> void:
-	_back_to_title()
+	if not portal.is_playing:
+		_back_to_title()
 
 
 func _back_to_title() -> void:
-	select_page.visible = false
-	title_page.visible = true
-	title_page.modulate.a = 0.0
-	create_tween().tween_property(title_page, "modulate:a", 1.0, PAGE_FADE)
+	_turn_page(select_page, title_page, -1.0, true)
 
 
 ## О герое рассказывает его бейдж, об оружии — ценник у прилавка.
@@ -396,25 +473,6 @@ func _build_shelf_button() -> void:
 	shelf_button.pressed.connect(Sound.play.bind("click"))
 	shelf_name = shelf_button.tag
 	select_page.add_child(shelf_button)
-
-
-func _set_title(text: String, font_size: int) -> void:
-	for l in title_labels:
-		l.text = text
-		l.add_theme_font_size_override("font_size", font_size)
-
-
-## Логотип подрагивает цветными копиями, а раз в несколько секунд коротко «рвётся», как плёнка на паузе.
-func _animate_title() -> void:
-	var glitching := fposmod(_time, GLITCH_EVERY) < GLITCH_LENGTH
-	var spread := TITLE_SPLIT + 1.5 * sin(_time * 3.0)
-	var jitter := Vector2.ZERO
-	if glitching:
-		spread = _rng.randf_range(10.0, 18.0)
-		jitter = Vector2(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-3.0, 3.0))
-	title_labels[0].position = Vector2(-spread, TITLE_TOP) + jitter
-	title_labels[1].position = Vector2(spread, TITLE_TOP) - jitter
-	title_labels[2].position = Vector2(0, TITLE_TOP) + jitter * 0.4
 
 
 func _select_hero(hero: String, animate: bool = true) -> void:
