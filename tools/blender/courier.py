@@ -11,6 +11,7 @@ import math
 
 import bmesh
 import mathutils
+import montage
 from hero_kit import CANVAS, RIB, RUBBER, SATIN, SKIN, TAILOR, V, bent, flat, place
 
 THIGH, SHIN, UPPER, FORE = 0.300, 0.300, 0.205, 0.190
@@ -122,6 +123,8 @@ def tape_sticker(f, m, frame, k):
 
 def club(f, m, grip, tip, k=1.0):
     """Бита: белая, в бирюзовых кольцах, рукоять обмотана розовой лентой. k — во сколько раз толще: в бою фигурка мелкая."""
+    if montage.worn:
+        return montage.swap(f, montage.homerun, grip, tip, k)
     grip, tip = V(grip), V(tip)
     at = lambda s: grip.lerp(tip, s)  # noqa: E731
     f.tube([at(0.0), at(0.30), at(0.55), at(0.80), at(1.0)], [r * k for r in (0.017, 0.019, 0.032, 0.043, 0.041)], m["wood"], line=0.013, per=8)
@@ -134,6 +137,8 @@ def club(f, m, grip, tip, k=1.0):
 def swoosh(f, m, bats, wide=0.46):
     """След от биты: серп, который она смахнула. bats — где она побывала (рукоять, конец), от старого к новому; к началу серп
     сходит на нет. Белый, по внешнему краю бирюзовый — теми же красками, что и бита."""
+    if montage.worn and m["helmet"].name != "MonGold":
+        return montage.swap(f, swoosh, {**m, "helmet": montage.paints()["gold"]}, bats, wide)
     for near, far, mat, lift in ((0.0, 0.74, "white", 0.0), (0.74, 1.0, "helmet", 0.0)):
         bm = bmesh.new()
         rows = []

@@ -13,6 +13,7 @@ import math
 
 import bmesh
 import mathutils
+import montage
 from censor import bricks, film
 from guard import loop, on, rays, seat, shape, table
 from hero_kit import COTTON, HAIR, RIB, RUBBER, SATIN, SKIN, TAILOR, V, bent, flat, place
@@ -480,6 +481,8 @@ def head(f, m, D, p):
 
 def remote(f, m, L, k=1.0):
     """Пульт, который останавливает время: красная кнопка, табло с паузой, корпус перемотан изолентой."""
+    if montage.worn:
+        return montage.swap(f, montage.stopframe_remote, L, k)
     f.box(L, (0, 0, 0.015 * k), (0.046 * k, 0.104 * k, 0.330 * k), m["body"], line=0.014, bevel=0.016)
     f.box(L, (0.022 * k, 0, 0.020 * k), (0.010 * k, 0.086 * k, 0.296 * k), m["dark"], line=0, bevel=0.004)
     f.box(L, (0.0, 0, 0.186 * k), (0.032 * k, 0.066 * k, 0.026 * k), m["red"], line=0.010, bevel=0.006)

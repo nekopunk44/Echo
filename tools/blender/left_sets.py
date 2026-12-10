@@ -19,7 +19,14 @@ ITEMS = {
     "tags": (("throw", (0, 1, 7)), ("winddash", 16), GAIN),
     "tape": (("throw", (0, 1, 7)), ("winddash", 16), GAIN),
     "bat": (*SHEETS["hit"], GAIN),
+    "rewind": (("throw", (0, 1, 7)), ("winddash", 16), GAIN),
+    "clearance": (("throw", (0, 1, 7)), ("winddash", 16), GAIN),
+    "homerun": (*SHEETS["hit"], GAIN),
+    "stopframe": SHEETS["left"],
 }
+BATS = ("bat", "homerun")
+# Своё оружие после монтажа (montage.py) ложится поверх правой руки: для каждого листа героя — свой лист оружия.
+WORN = ("own_fight", "own_between", *("own_" + name for name in SHEETS))
 # Удар: занёс (3 — рука опущена, 0 — бита за плечом), на пятом кадре попал (1), пронёс (2), опустил (3).
 HIT_TIMES = (3.3, 3.65, 0.0, 0.15, 0.5, 1.0, 1.45, 1.9, 2.35, 2.7, 3.0)
 STANDING = ("aim", "gain", "throw", "hit")

@@ -12,6 +12,7 @@ import math
 import bmesh
 import bpy
 import mathutils
+import montage
 import tween
 from hero_kit import CANVAS, COTTON, RUBBER, V, flat, place
 from left_sets import SHEETS
@@ -149,8 +150,29 @@ def bat(f, frame, shown=False):
     courier.club(f, courier.paints(), L @ V((0, 0, low)), L @ V((0, 0, high)), 1.35)
 
 
-LONG = ("remote", "torch", "bat")  # длинные: над головой их держат наискосок, иначе спереди виден один торец
-ITEMS = {"camera": camera, "popcorn": popcorn, "tags": tags, "remote": remote, "torch": torch, "tape": tape, "bat": bat}
+def rewind(f, frame):
+    montage.rewind(f, frame @ place((-0.040, 0.0, -0.040), yaw=-0.62) @ mathutils.Matrix.Scale(1.55, 4))
+
+
+def homerun(f, frame, shown=False):
+    L = frame @ place((-0.060, 0.0, -0.130), roll=-1.15) if shown else frame
+    low, high = (-0.30, 0.50) if shown else (-0.12, 0.70)
+    montage.homerun(f, L @ V((0, 0, low)), L @ V((0, 0, high)), 1.35)
+
+
+def stopframe(f, frame, shown=False):
+    k = 1.5
+    L = frame @ place((0.030, 0.0, -0.060), roll=-1.22) if shown else frame @ place((0.070, 0.050, 0.0)) @ mathutils.Matrix(((0, 0, 1, 0), (0, -1, 0, 0), (1, 0, 0, 0), (0, 0, 0, 1)))
+    montage.stopframe_remote(f, L, k)
+    mark(f, "muzzle", L @ V((0, 0, 0.24 * k)))
+
+
+def clearance(f, frame):
+    montage.clearance(f, frame, tags, corn)
+
+
+LONG = ("remote", "torch", "bat", "homerun", "stopframe")  # длинные: над головой их держат наискосок, иначе спереди виден один торец
+ITEMS = {"camera": camera, "popcorn": popcorn, "tags": tags, "remote": remote, "torch": torch, "tape": tape, "bat": bat, "rewind": rewind, "homerun": homerun, "stopframe": stopframe, "clearance": clearance}
 
 
 def where(hero, step, C, D):

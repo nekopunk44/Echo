@@ -55,12 +55,13 @@ def blur(field, radius):
     return np.asarray(Image.fromarray(np.uint8(np.clip(field, 0, 1) * 255)).filter(ImageFilter.GaussianBlur(radius)), float) / 255.0
 
 
-def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False):
+def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box=None):
     """Готовый кадр. px — точек в метре у карт (итог вдвое мельче); is_big — крупный рисунок меню: фактуры мельче и подробнее.
-    is_solid — предмет, а не человек: объём важнее ткани, поэтому тени в три ступени и твёрдый блик."""
-    flat = np.asarray(Image.open(ink_path).convert("RGBA"), float)
-    lit = np.asarray(Image.open(lit_path).convert("RGBA"), float) / 255.0
-    raw = np.asarray(Image.open(flow_path).convert("RGBA"), float) / 255.0
+    is_solid — предмет, а не человек: объём важнее ткани, поэтому тени в три ступени и твёрдый блик.
+    box — рисовать только это место карт: предмет занимает в кадре немного."""
+    flat = np.asarray(Image.open(ink_path).crop(box).convert("RGBA"), float)
+    lit = np.asarray(Image.open(lit_path).crop(box).convert("RGBA"), float) / 255.0
+    raw = np.asarray(Image.open(flow_path).crop(box).convert("RGBA"), float) / 255.0
     rng = np.random.default_rng(seed)
     h, w = flat.shape[:2]
     alpha = flat[..., 3] / 255.0

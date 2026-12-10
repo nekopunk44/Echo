@@ -31,6 +31,7 @@ import leo_act  # noqa: E402
 import leo_booth  # noqa: E402
 import leo_jam  # noqa: E402
 import leo_pull  # noqa: E402
+import montage  # noqa: E402
 import projectionist  # noqa: E402
 import projectionist_act  # noqa: E402
 import show_frames  # noqa: E402
@@ -241,6 +242,8 @@ def clerk(f, run, phase, blink, act=None, move=None):
 
 def tape(f, frame, shell, dark, white, accent):
     """Кассета: корпус, наклейка, окошко с двумя катушками."""
+    if montage.worn:
+        return montage.swap(f, montage.rewind, frame)
     f.box(frame, (0, 0, 0), (0.036, 0.205, 0.130), shell, line=0.013, bevel=0.012)
     for side in (1, -1):
         f.box(frame, (side * 0.019, 0, 0.018), (0.006, 0.170, 0.070), white, line=0, bevel=0)
@@ -408,10 +411,13 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
     figure = Figure(scene, ink)
     phase = 2 * math.pi * frame / max(count, 1)
     action, _, item = action.partition("-")  # aim-camera — проход предмета: герой в нём только вырезает
+    is_own = item == "own"  # проход своего оружия после монтажа: оно в правой руке, левой в нём нет
+    montage.worn = is_own
+    montage.drawn.clear()
     if name in OWN and action in left_hand.NAMES:
         body, acts = OWN[name]
         p = left_hand.pose(body, acts, name, action, left_sets.moment(action, frame), count)
-        moving(lambda f, *_: hold(f, p, item or rough, lambda: body.build(f, p)), figure, p)
+        moving(lambda f, *_: hold(f, p, not is_own and (item or rough), lambda: body.build(f, p)), figure, p)
     elif name in OWN and action in ("show", "walk", "idle", "toss", "dash", "hurt"):  # фигура и движения в своих файлах
         body, acts = OWN[name]
         moving(lambda f, *_: body.build(f, _[-1]), figure, between_frames.pose(acts, name, action, frame, count))
@@ -453,7 +459,7 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         move = (action, moment, view) if name in ACTS and action in ACTS[name].MOVES else None
         blink = action == "idle" and int(frame) == count - 2
         if action in left_hand.NAMES:
-            hold(figure, leo_act.LAST, item or rough, lambda: HEROES[name](figure, run, phase if run else 0.0, blink, None, move))
+            hold(figure, leo_act.LAST, not is_own and (item or rough), lambda: HEROES[name](figure, run, phase if run else 0.0, blink, None, move))
         else:
             HEROES[name](figure, run, phase if run or not move else 0.0, blink, None, move)
     turn, height, density, wide, low, high = VIEWS[view]
@@ -471,13 +477,18 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         wide, spare = WIDER[name]
         low, high = low - spare, high + spare
     if action in left_hand.NAMES:
-        high += left_sets.BAT_ROOM if action.startswith("hit") or item == "bat" else left_sets.HEADROOM
+        high += left_sets.BAT_ROOM if action.startswith("hit") or item in left_sets.BATS else left_sets.HEADROOM
         wide += left_sets.ELBOW_ROOM if action.startswith("hit") else 0.0
     figure.root.rotation_euler = (0, 0, turn)
     heading = V((0, -1, height)).normalized()
     turned = (-heading).to_track_quat("-Z", "Y")
     right, up = turned @ V((1, 0, 0)), turned @ V((0, 1, 0))
-    marks = [obj for obj in scene.objects if obj.name.startswith("Mark_")]
+    if is_own:
+        if not montage.drawn:  # оружия в руке нет: брошено или скрылось
+            return
+        for obj in scene.objects:
+            obj.is_holdout = obj not in montage.drawn
+    marks = [obj for obj in scene.objects if obj.name.startswith("Mark_") and not is_own]
     label = action + ("-" + item if item else "")
     if marks:
         scene.view_layers[0].update()
@@ -507,6 +518,14 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
     render.resolution_y = round((high - low) * density)
     render.image_settings.file_format = "PNG"
     render.image_settings.color_mode = "RGBA"
+    if is_own:  # считается только место вокруг оружия: остальное всё равно пусто
+        scene.view_layers[0].update()
+        spots = [obj.matrix_world @ V(corner) - cam.location for obj in montage.drawn for corner in obj.bound_box]
+        render.use_border = True
+        for axis, size, side in ((right, wide, "x"), (up, high - low, "y")):
+            reach = [spot.dot(axis) / size + 0.5 for spot in spots]
+            setattr(render, "border_min_" + side, max(0.0, min(reach) - 0.06 / size))
+            setattr(render, "border_max_" + side, min(1.0, max(reach) + 0.06 / size))
     for which, ending, samples in (("Paint", "ink", 8), ("Light", "lit", 4), ("Flow", "flow", 1))[: 1 if rough else 3]:
         show(which)
         if SHADOWS["far"] > 0:  # свет считается без обводки: её оболочка загораживала бы предмету всё небо
@@ -518,6 +537,13 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         render.image_settings.color_depth = "16" if which == "Flow" else "8"
         scene.view_settings.view_transform = "Standard" if which == "Paint" else "Raw"
         render.filepath = os.path.join(folder, "%s_%s_%s_%02d_%s.png" % (name, label, view, frame, ending))
+        bpy.ops.render.render(write_still=True, scene=scene.name)
+    if is_own and not rough:  # силуэт вместе с героем: цветная кайма оружия на самого героя не ложится
+        show("Paint")
+        for obj in scene.objects:
+            obj.is_holdout = False
+        scene.cycles.samples, render.image_settings.color_depth = 2, "8"
+        render.filepath = os.path.join(folder, "%s_%s_%s_%02d_body.png" % (name, label, view, frame))
         bpy.ops.render.render(write_still=True, scene=scene.name)
 
 
@@ -585,7 +611,7 @@ def main():
         glasses(args[1])
         return
     names = [args[1]] if len(args) > 1 and args[1] in {**HEROES, **MEET} else list(ACTS)
-    part = args[-1] if args[-1] in ("game", "between", *LEFT, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt") else "all"
+    part = args[-1] if args[-1] in ("game", "between", *LEFT, *left_sets.WORN, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
@@ -601,6 +627,19 @@ def main():
                 if os.path.exists(os.path.join(folder, "%s_%s_%s_%02d_ink.png" % (name, action, view, frame))):
                     continue  # снятое не переснимать
                 shoot(name, action, view, frame, count, folder, ink, part.endswith("draft"))
+            continue
+        if part in left_sets.WORN:  # своё оружие после монтажа, отдельным слоем поверх готовых кадров
+            fight = OWN[name][1].GAME if name in OWN else GAME
+            if part == "own_fight":
+                rows = [(action, i, count) for action, count in fight for i in range(count)]
+            elif part == "own_between":
+                rows = [(action, i, count) for action, count in fight for i in between_frames.moments(name, action, count)]
+            else:
+                rows = left_sets.jobs(left_sets.SHEETS[part[4:]])
+            jobs = [(action + "-own", view, i, count) for action, i, count in rows for view in TURNS]
+            for action, view, frame, count in jobs[share[0] :: share[1]]:
+                if not os.path.exists(os.path.join(folder, "%s_%s_%s_%02d_body.png" % (name, action, view, frame))):
+                    shoot(name, action, view, frame, count, folder, ink)
             continue
         if part == "between":  # промежуточные кадры боя, второй лист
             fight = OWN[name][1].GAME if name in OWN else GAME

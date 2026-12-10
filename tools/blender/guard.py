@@ -11,6 +11,7 @@ import math
 
 import bmesh
 import mathutils
+import montage
 from hero_kit import COTTON, HAIR, RIB, RUBBER, SATIN, SKIN, TAILOR, V, bent, flat, place
 
 THIGH, SHIN, UPPER, FORE = 0.275, 0.265, 0.310, 0.285
@@ -202,6 +203,8 @@ def leg_of(f, m, H, p, side, foot, pitch, yaw):
 
 def torch(f, m, L, k=2.15, lit=True):
     """Фонарь — тот же, что лежит на плёнке выбора: рукоять с насечкой, золотые кольца, стальной раструб."""
+    if montage.worn:
+        return montage.swap(f, montage.stopframe_torch, L, k)
     L = L @ mathutils.Matrix.Scale(k, 4)
     f.tube([L @ V((-0.150, 0, 0)), L @ V((0.026, 0, 0))], (0.0220 * k, 0.0220 * k), m["dark"])
     f.disc(L, (-0.160, 0, 0), 0.0255, 0.018, m["steel"])

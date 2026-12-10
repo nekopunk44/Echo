@@ -56,11 +56,20 @@ def draw(task):
     base, number, shot = task
     done = base + "_done.png"
     if not os.path.exists(done):
-        picture = printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", shot, number * 31, shot > FIGHT["shot"])
         hero = re.sub(r"-[a-z]+(?=_v\d)", "", base)
+        with Image.open(base + "_ink.png") as ink:
+            size, box = ink.size, ink.getbbox() if hero != base else None
+        if box:  # предмет мал: рисуется только место вокруг него, по чётным точкам — рисунок вдвое мельче карт
+            l, t, r, b = box
+            box = (max(0, l // 2 * 2 - 40), max(0, t // 2 * 2 - 40), min(size[0], r // 2 * 2 + 42), min(size[1], b // 2 * 2 + 42))
+        picture = printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", shot, number * 31, shot > FIGHT["shot"], box=box)
+        if box:
+            small, picture = picture, Image.new("RGBA", (size[0] // 2, size[1] // 2), (0, 0, 0, 0))
+            picture.paste(small, (box[0] // 2, box[1] // 2))
+        body = base + "_body.png" if os.path.exists(base + "_body.png") else hero + "_ink.png"
         if hero != base:  # предмет в руке: его цветная кайма не ложится на самого героя
             pixels = np.asarray(picture).copy()
-            own, under = (np.asarray(Image.open(b + "_ink.png").convert("RGBA").getchannel("A").resize(picture.size, Image.BOX)) for b in (base, hero))
+            own, under = (np.asarray(Image.open(b).convert("RGBA").getchannel("A").resize(picture.size, Image.BOX)) for b in (base + "_ink.png", body))
             pixels[..., 3][(under > 128) & (own <= 8)] = 0
             picture = Image.fromarray(pixels, "RGBA")
         picture.save(done)
@@ -188,6 +197,18 @@ def left(hero, folder, out, part):
     print(name, frames)
 
 
+def own(hero, folder, out, part):
+    """Своё оружие после монтажа: слой поверх листа part[4:]. Пустой кадр — оружия в руке нет."""
+    name = hero + "_" + part
+    rows = [row for row, _ in left_sets.SHEETS[part[4:]]] if part[4:] in left_sets.SHEETS else ("walk", "idle", "toss", "dash", "catch", "snatch", "hurt")
+    data, frames, bases = battle(hero, folder, out, name, "-own", rows)
+    for row, shots in bases.items():
+        spots = {int(shot[-2:]): cell for shot, cell in zip(shots, data[row]) if cell[2] > 2}
+        data[row] = [spots.get(i, []) for i in range(max(spots, default=-1) + 1)]
+    write(name, data, OWN_FILE)
+    print(name, frames)
+
+
 def battle(hero, folder, out, sheet_name, tail, rows):
     """Лист боя и маска вдвое мельче; tail — хвост имени движения, у съёмок предмета он свой; rows — какие ряды взять, пусто — все."""
     names = sorted({os.path.basename(p)[len(hero) + 1 : -len("_00_ink.png")] for p in glob.glob(os.path.join(folder, hero + "_*_ink.png"))})
@@ -195,7 +216,7 @@ def battle(hero, folder, out, sheet_name, tail, rows):
     bases = {n: [p[: -len("_ink.png")] for p in sorted(glob.glob(os.path.join(folder, "%s_%s_*_ink.png" % (hero, n))))] for n in names}
     view = FIGHT_VIEWS.get(hero, FIGHT)
     if not sheet_name.endswith(("_fight", "_between")):
-        view = {**view, "high": view["high"] + (left_sets.BAT_ROOM if names[0].startswith(("hit", "gain-bat")) else left_sets.HEADROOM)}
+        view = {**view, "high": view["high"] + (left_sets.BAT_ROOM if names[0].startswith(("hit", "gain-bat", "gain-homerun")) else left_sets.HEADROOM)}
     frames, foot = frames_of([b for n in names for b in bases[n]], view)
     below = frames[0].height - foot[1]
     widest, tallest = max(frame.width for frame in frames), max(frame.height for frame in frames)
@@ -207,14 +228,16 @@ def battle(hero, folder, out, sheet_name, tail, rows):
     for base in [b for n in names for b in bases[n]]:  # рука или подошва, срезанная краем съёмки, видна только в игре
         shot = Image.open(base + "_ink.png")
         box = shot.getbbox() or (1, 1, 2, 2)  # предмет за спиной героя не виден совсем
-        assert box[0] > 0 and box[1] > 0 and box[2] < shot.width and box[3] < shot.height, "кадр упёрся в край съёмки: " + base
+        if not (box[0] > 0 and box[1] > 0 and box[2] < shot.width and box[3] < shot.height):
+            assert tail, "кадр упёрся в край съёмки: " + base
+            print("кадр упёрся в край съёмки:", base)  # предмет переснимают отдельно, остальной лист из-за него не ждёт
     sheet, rows, _ = pack(frames, foot, 4000 if len(frames) > 330 else FIGHT_WIDTHS.get(hero, 2048), True)
     assert sheet.height <= 4096, "лист боя выше предела: %d" % sheet.height
     sheet = sheet.crop((0, 0, sheet.width, sheet.height + sheet.height % 2))
     store(sheet, os.path.join(out, sheet_name + ".webp"))
     mask = Image.new("RGBA", sheet.size, (255, 255, 255, 0))
     mask.putalpha(sheet.getchannel("A"))
-    mask.resize((sheet.width // 2, sheet.height // 2), Image.BOX).save(os.path.join(out, sheet_name.replace("_fight", "") + "_mask.png"), optimize=True)
+    mask.resize((sheet.width // 2, sheet.height // 2), Image.BOX).save(os.path.join(out, sheet_name.replace(hero + "_fight", hero) + "_mask.png"), optimize=True)
     data, at = {}, 0
     for n in names:
         data[n.replace(tail, "")] = rows[at : at + len(bases[n])]
@@ -355,6 +378,8 @@ def main():
     parts = {"show": show, "show2": show2, "fight": fight, "between": between, "photo": photo, "movie": movie, "jam": jam, "pull": pull}
     if part in parts:
         parts[part](hero, folder, out)
+    elif part in left_sets.WORN:
+        own(hero, folder, out, part)
     else:  # левая рука: жесты (left, throw) или предмет в ней (camera, popcorn, tags)
         left(hero, folder, out, part)
 
@@ -382,6 +407,14 @@ LEFT_FILE = {
     "about": "Левая рука героев (tools/blender/left_hand.py): жесты и предметы в ней. Пишет hero_sheets.py, руками не правится.\n"
     "## Кадр: место в листе (x, y, ширина, высота), сдвиг от точки между ступнями. Ряды muzzle_, glass_, hand_ — откуда\n"
     "## бьёт, где стекло фонаря и ладонь: от точки между ступнями, в единицах игры.\n# gdlint: disable=max-file-lines",
+}
+
+
+OWN_FILE = {
+    "path": ("actors", "own_cells.gd"), "name": "CELLS", "px": FIGHT["stored"],
+    "about": "Своё оружие героев после монтажа (tools/blender/montage.py): слой поверх кадров героя, ряды и номера те же.\n"
+    "## Пишет tools/art/hero_sheets.py, руками не правится. Кадр: место в листе (x, y, ширина, высота), сдвиг от точки между\n"
+    "## ступнями; пустой — оружия в руке нет.\n# gdlint: disable=max-file-lines",
 }
 
 
