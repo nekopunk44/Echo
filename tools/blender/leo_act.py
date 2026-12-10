@@ -401,6 +401,8 @@ def keep(p):
 
 def moved(kind, frame, view, H, C, D, feet):
     """То же в любой миг между ключевыми кадрами."""
+    if kind in left_hand.STROKES:
+        return keep(flung(kind, frame, H, C, D, feet))
     pose = tween.at(lambda i: key_pose(kind, i, view, H, C, D, feet), frame, len(MOVES[kind]))
     return keep(pose) if kind in left_hand.NAMES else pose
 
@@ -411,8 +413,6 @@ def key_pose(kind, frame, view, H, C, D, feet):
     move = MOVES[kind][step]
     if kind == "gain":
         return gained(step, H, C, D, feet)
-    if kind in left_hand.STROKES:
-        return flung(kind, step, H, C, D, feet)
     if kind.startswith("aim"):
         return shot(move, kind == "aimdash", H, C, D, feet)
     thrown = {"toss": step - 2, "dash": (-1, 0, 1, -1)[step % 4]}.get(kind, -1)
@@ -463,22 +463,25 @@ def shot(step, running, H, C, D, feet):
 def flung(kind, frame, H, C, D, feet):
     """Бросок и удар левой рукой; правая в противовес."""
     running, pose = kind not in ("throw", "hit"), left_hand.stroke(kind, frame)
-    step = left_hand.STROKES[kind][0].index(pose)
+    step = pose["step"]
     down, turn = left_hand.lash(H, pose, running)
     H, C, D = down @ H, turn @ C, turn @ D @ place((0, 0, 0), pitch=pose["nod"], yaw=-pose["yaw"] * 0.8)
     T = C.to_3x3()
     root = C @ V((-0.005, 0.150, 0.095))
     at, facing, back, palm, item = left_hand.flung("clerk", root, C, 0.430, pose)
-    other = ((0.27, -0.22, 0.06), (-0.10, -0.34, 0.02), (-0.16, -0.32, 0.10), (0.10, -0.28, -0.06))[step]
+    other = left_hand.of_step(((0.27, -0.22, 0.06), (-0.10, -0.34, 0.02), (-0.16, -0.32, 0.10), (0.10, -0.28, -0.06)), step)
+    ahead = left_hand.of_step((0.6, -0.4, -0.4, 0.6), step)
+    lift = left_hand.of_step((1.0, 0.0, 0.0, 0.0), step)
     hands = {
         1: {"arm": bent(root, at, 0.225, 0.205, T @ V((-0.3, 0.9, -0.4))), "facing": facing, "back": back, "fingers": pose["fingers"], "thumb": pose["thumb"], "hidden": False, "swap": "bar" in pose},
-        -1: {"arm": bent(C @ V((-0.005, -0.150, 0.095)), C @ V(other), 0.225, 0.205, T @ V((-0.45, -0.7, -0.6))), "facing": T @ V((0.6 if step in (0, 3) else -0.4, -0.6, 0.0)), "back": T @ V((0.0, -0.3, 1.0)), "fingers": FLAIL, "thumb": 0.9, "hidden": False},
+        -1: {"arm": bent(C @ V((-0.005, -0.150, 0.095)), C @ V(other), 0.225, 0.205, T @ V((-0.45, -0.7, -0.6))), "facing": T @ V((ahead, -0.6, 0.0)), "back": T @ V((0.0, -0.3, 1.0)), "fingers": FLAIL, "thumb": 0.9, "hidden": False},
     }
-    if step == 0 and not running:
-        feet = [feet[0], (1, V((0.22, 0.13, 0.125 + 0.06)), -0.20, 0.35)]
+    if lift > 0 and not running:
+        _, foot, pitch, yaw = feet[1]
+        feet = [feet[0], (1, foot.lerp(V((0.22, 0.13, 0.125 + 0.06)), lift), pitch - (0.20 + pitch) * lift, yaw + (0.35 - yaw) * lift)]
     return {
         "H": H, "C": C, "D": D, "feet": feet, "shrug": 0.0, "hands": hands, "tape": None, "ribbon": None, "item": item, "palm": palm,
-        "face": (STRAIN, SHOUT, SHOUT, PLAIN_FACE)[step], "alarm": False, "sweat": None, "hair": (0.05, -0.06, -0.08, 0.02)[step],
+        "face": (STRAIN, SHOUT, SHOUT, PLAIN_FACE)[round(step) % 4], "alarm": False, "sweat": None, "hair": left_hand.of_step((0.05, -0.06, -0.08, 0.02), step),
     }
 
 

@@ -8,6 +8,8 @@ glide(k) — катание, k — доля круга: опорная нога 
 
 import math
 
+import tween
+
 from courier import ANKLE, GRIP, OPEN, POINT, REST
 from hero_kit import V, place
 from leo_act import between, numbers
@@ -188,6 +190,7 @@ SWING = (
     {"hip": (-0.02, 0.725, 0.10, 0.20), "chest": (0.06, -0.02, 0.10), "head": (-0.08, 0.03, -0.10), "grip": (0.20, -0.060, 0.40), "way": (150, 74), "face": SMUG, "braids": (0.1, 0.1), "foot": 0.03},
 )
 WINDUP = 2
+EXACT = ("walk", "toss")  # промежуточный кадр считается здесь: между двумя готовыми позами бита стала бы короче
 
 
 def heading(around, lift):
@@ -212,14 +215,14 @@ def held(p, H, C):
 
 def swing(i, *_):
     """Удар битой: на роликах бить с разбега не нужно, она просто докатывается."""
-    pose = SWING[i % len(SWING)]
+    pose = tween.at(lambda n: SWING[n], i, len(SWING))
     x, z, pitch, yaw = pose["hip"]
     H = place((x, 0, z), pitch=pitch, yaw=yaw)
     C = H @ place((0.0, 0.0, 0.245), pitch=pose["chest"][0], roll=pose["chest"][1], yaw=pose["chest"][2])
     D = C @ place((0.045, 0, 0.215), pitch=pose["head"][0], roll=pose["head"][1], yaw=pose["head"][2])
     way = heading(*pose["way"])
     grip = V((x, 0, z)) + V(pose["grip"])
-    p = {"H": H, "C": C, "D": D, "mover": place((0, 0, 0)), "braids": pose["braids"], "wings": 0.30 if i in (3, 4) else 0.05, "flag": 0.9 if 1 < i < 6 else 0.4, "gum": 0.0, "face": pose["face"], "pack": PACK, "heavy": HEAVY}
+    p = {"H": H, "C": C, "D": D, "mover": place((0, 0, 0)), "braids": pose["braids"], "wings": 0.30 if 3 <= i <= 4 else 0.05, "flag": 0.9 if 1 < i < 6 else 0.4, "gum": 0.0, "face": pose["face"], "pack": PACK, "heavy": HEAVY}
     spin = place((0, 0, 0), yaw=yaw * 0.55)
     p["feet"] = [
         (-1, spin @ V((-0.170 - pose["foot"] * 0.7, -0.125, ANKLE + pose["foot"])), min(pose["foot"] * 3.2, 0.55), yaw * 0.55 - 0.30),
@@ -231,8 +234,8 @@ def swing(i, *_):
         spot = grip + way * (0.060 if side < 0 else -0.050)
         p["hands"][side] = {"at": spot - out * 0.035 * side, "pole": H.to_3x3() @ V((-0.3, side * 0.9, -0.5)), "facing": out * side, "back": V((0.75, 0.0, 0.55)), "fingers": GRIP, "thumb": 0.6}
     p["bat"] = bat_at(grip, way)
-    if "from" in pose:
-        old = SWING[i - 1]
+    if pose.get("from"):
+        old = tween.at(lambda n: SWING[n], i - 1, len(SWING))
         start = V((old["hip"][0], 0, old["hip"][1])) + V(old["grip"])
         p["swoosh"] = []
         for n in range(19):

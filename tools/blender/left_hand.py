@@ -12,6 +12,7 @@ import math
 import bmesh
 import bpy
 import mathutils
+import tween
 from hero_kit import CANVAS, COTTON, RUBBER, V, flat, place
 from left_sets import SHEETS
 
@@ -258,9 +259,16 @@ STROKES = {"throw": (THROW, None), "winddash": (THROW, 0), "throwdash": (THROW, 
 HAND = {"guard": 1.86, "projectionist": 1.42, "courier": 1.22, "clerk": 1.12}
 
 
-def stroke(action, frame):
+def stroke(action, moment):
+    """Поза броска или удара в любой миг. step — между какими она ключевыми, held — предмет ещё в руке."""
     poses, only = STROKES[action]
-    return poses[frame if only is None else only]
+    step = float(moment if only is None else only)
+    return {**tween.at(lambda i: poses[i], step, len(poses)), "step": step, "held": poses is HIT or step < 0.75 or step > 3.25}
+
+
+def of_step(values, step):
+    """Значение из ряда по ключевым позам, между ними — промежуточное."""
+    return tween.at(lambda i: values[i], step, len(values))
 
 
 def lash(H, pose, running, share=1.0):
@@ -286,7 +294,7 @@ def flung(hero, shoulder, C, reach, pose):
         item.translation = fist
         return at, facing, back, fist, item
     facing = (turn @ V(pose["facing"])).normalized()
-    item = mathutils.Matrix.Translation(at + facing * ABOVE.get(hero, 0.165) + turn @ V((0.095, 0.0, 0.020))) @ turn.to_4x4() @ place((0, 0, 0), yaw=-0.80) if pose is THROW[0] else None
+    item = mathutils.Matrix.Translation(at + facing * ABOVE.get(hero, 0.165) + turn @ V((0.095, 0.0, 0.020))) @ turn.to_4x4() @ place((0, 0, 0), yaw=-0.80) if pose["held"] else None
     return at, facing, turn @ V(pose["back"]), at + facing * 0.12, item
 
 
@@ -297,12 +305,20 @@ def strike(hero, p, action, frame, shoulder, reach):
     swing(p, *lash(p["H"], pose, running, share), pose["nod"], -pose["yaw"] * share * 0.8)
     at, facing, back, p["palm"], p["item"] = flung(hero, p["C"] @ shoulder, p["C"], reach, pose)
     p["hands"][1] = {"at": at, "pole": p["C"].to_3x3() @ V((-0.3, 0.9, -0.4)), "facing": facing, "back": back, "fingers": pose["fingers"], "thumb": pose["thumb"]}
-    is_loud = pose in (THROW[1], THROW[2], HIT[1], HIT[2])
+    is_loud = 0.75 <= pose["step"] <= 2.5
     p["face"] = ("shout", 0.05, 0.05, 0.0, 0.0, 0.9, (0.1, 0.0), 1.05) if is_loud else (p["face"][0], 0.20, 0.20, 0.0, 0.0, 0.6, (0.1, 0.0), 1.0)
     return p
 
 
-def pose(body, acts, hero, action, frame, count):
+def pose(body, acts, hero, action, moment, count):
+    """Поза в любой миг: наводка и показ обновки — между двумя готовыми позами, бросок и удар считаются сами."""
+    if action not in ("aim", "gain") or moment == int(moment):
+        return key_pose(body, acts, hero, action, int(moment) if action not in STROKES else moment, count)
+    low = int(moment)
+    return tween.between(*(key_pose(body, acts, hero, action, i, count) for i in (low, low + 1)), moment - low)
+
+
+def key_pose(body, acts, hero, action, frame, count):
     """Поза героя со своим файлом движений: основа — стойка или бег, у Потапа — с фонарём перед собой."""
     shoulder, reach = V((body.SHOULDER.x, body.SHOULDER.y, body.SHOULDER.z)), body.UPPER + body.FORE
     if action in ("aimdash", "winddash", "throwdash", "hitwind", "hitdash"):

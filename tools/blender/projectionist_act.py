@@ -154,8 +154,9 @@ def shuffle(k, pressing=False):
         feet.append((side, V((x + 0.02, side * 0.115, ANKLE + z)), pitch * 0.7, side * 0.16))
     more = {"skirt": (-0.09 - 0.03 * hop, -0.045 * late), "flare": 0.02, "beard": (-0.02 + 0.02 * hop, 0.05 * late, 0.03), "sway": (-0.30, 0.07 * late, 0.34 + 0.05 * hop), "hair": 0.22 + 0.05 * hop, "stache": 0.010 - 0.012 * hop, "reel": 0.35 * math.sin(k * 2 * math.pi), "shrug": 0.010 * hop}
     if pressing:
-        q = int(k * 8 + 0.01) % 4  # четыре кадра нажатия на каждую ногу
-        kick = (1.0, 0.75, 0.35, 0.10)[q]
+        q = (k * 8 + 0.01) % 4  # четыре кадра нажатия на каждую ногу
+        kicks = (1.0, 0.75, 0.35, 0.10, 0.10)
+        kick = kicks[int(q)] if q % 1 < 0.1 else (kicks[int(q)] + kicks[int(q) + 1]) / 2
         more.update({"flare": 0.02 + 0.13 * kick, "beard": (-0.03 - 0.03 * kick, 0.05 * late, 0.05 + 0.10 * kick), "hair": 0.25 + 0.30 * kick, "stache": 0.036 * kick})
         stick = ((0.430 + 0.05 * kick, -0.215, 0.215), (1.0, 0.10, 0.62), (-0.55, -0.10, 0.85))
         left = ((0.02, 0.440, -0.060), (0.10, 0.80, 0.30), (-0.70, 0.10, 0.60), OPEN, 1.0)

@@ -1,6 +1,6 @@
 """Герои ECHO: разные люди, у каждого своя поза и свой бег. Фигура строится заново на каждый кадр (hero_kit.py).
 
-    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|left|throw|leftdraft|throwdraft|camera|popcorn|tags|menu|menu2|movie|photo|test|rough|draft|sketch|jam|jamdraft|censor|censordraft|pull|pulldraft|hunt|meet|meetdraft|lamp]
+    blender -b -P tools/blender/heroes.py -- <папка> [герой] [0/3] [game|between|left|throw|leftdraft|throwdraft|camera|popcorn|tags|menu|menu2|movie|photo|test|rough|draft|sketch|jam|jamdraft|censor|censordraft|pull|pulldraft|hunt|meet|meetdraft|lamp]
 Здесь только основа рисунка: каждый кадр снимается трижды — плоские цвета с тушью (_ink), карта света (_lit:
 красный — освещённость, зелёный — край, синий — в какую сторону край) и карта течения (_flow: вдоль детали, поперёк и
 из чего она). Сам рисунок — комикс с фактурой тканей — кладёт tools/art/hero_print.py.
@@ -15,6 +15,7 @@ import mathutils
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
+import between_frames  # noqa: E402
 import kit  # noqa: E402
 import censor  # noqa: E402
 import courier  # noqa: E402
@@ -409,11 +410,11 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
     action, _, item = action.partition("-")  # aim-camera — проход предмета: герой в нём только вырезает
     if name in OWN and action in left_hand.NAMES:
         body, acts = OWN[name]
-        p = left_hand.pose(body, acts, name, action, frame, count)
+        p = left_hand.pose(body, acts, name, action, left_sets.moment(action, frame), count)
         moving(lambda f, *_: hold(f, p, item or rough, lambda: body.build(f, p)), figure, p)
     elif name in OWN and action in ("show", "walk", "idle", "toss", "dash", "hurt"):  # фигура и движения в своих файлах
         body, acts = OWN[name]
-        moving(lambda f, *_: body.build(f, _[-1]), figure, acts.act(action, frame, count))
+        moving(lambda f, *_: body.build(f, _[-1]), figure, between_frames.pose(acts, name, action, frame, count))
     elif action == "movie":
         HEROES[name](figure, False, 0.0, False, leo_booth.pose(float(frame)))
     elif action == "jam" and frame == leo_jam.COUNT:
@@ -448,8 +449,9 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         HEROES[name](figure, False, 0.0, False, act)
     else:
         run = action in ("walk", "dash", "snatch", "aimdash", "winddash", "throwdash", "hitwind", "hitdash")
-        move = (action, frame, view) if name in ACTS and action in ACTS[name].MOVES else None
-        blink = action == "idle" and frame == count - 2
+        moment = left_sets.moment(action, frame) if action in left_hand.NAMES else frame
+        move = (action, moment, view) if name in ACTS and action in ACTS[name].MOVES else None
+        blink = action == "idle" and int(frame) == count - 2
         if action in left_hand.NAMES:
             hold(figure, leo_act.LAST, item or rough, lambda: HEROES[name](figure, run, phase if run else 0.0, blink, None, move))
         else:
@@ -583,7 +585,7 @@ def main():
         glasses(args[1])
         return
     names = [args[1]] if len(args) > 1 and args[1] in {**HEROES, **MEET} else list(ACTS)
-    part = args[-1] if args[-1] in ("game", *LEFT, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt") else "all"
+    part = args[-1] if args[-1] in ("game", "between", *LEFT, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
@@ -594,9 +596,17 @@ def main():
             continue
         if part in LEFT:  # левая рука: сам герой или предмет в ней
             tail = "-" + part if part in left_sets.ITEMS else ""
-            jobs = [(action + tail, view, i, count) for action, count in LEFT[part] for view in TURNS for i in range(count)]
+            jobs = [(action + tail, view, i, count) for action, i, count in left_sets.jobs(LEFT[part]) for view in TURNS]
             for action, view, frame, count in jobs[share[0] :: share[1]]:
+                if os.path.exists(os.path.join(folder, "%s_%s_%s_%02d_ink.png" % (name, action, view, frame))):
+                    continue  # снятое не переснимать
                 shoot(name, action, view, frame, count, folder, ink, part.endswith("draft"))
+            continue
+        if part == "between":  # промежуточные кадры боя, второй лист
+            fight = OWN[name][1].GAME if name in OWN else GAME
+            jobs = [(action, view, i, count) for action, count in fight for view in TURNS for i in between_frames.moments(name, action, count)]
+            for action, view, frame, count in jobs[share[0] :: share[1]]:
+                shoot(name, action, view, frame, count, folder, ink, os.environ.get("ROUGH") == "1")
             continue
         if name in OWN:
             jobs = [(action, view, i, count) for action, count in OWN[name][1].GAME for view in TURNS for i in range(count)] if part in ("game", "draft") else []
