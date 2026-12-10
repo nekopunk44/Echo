@@ -30,7 +30,7 @@ const CAST := [
 	["phantom", "ПРИЗРАК"],
 	["drone", "ДРОН"],
 	["bandit", "БАНДИТ"],
-	["mercenary", "НАЁМНИК"],
+	["mercenary", "СТАТИСТ"],
 	["robot", "РОБОТ"],
 ]
 

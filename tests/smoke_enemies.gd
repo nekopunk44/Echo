@@ -69,36 +69,48 @@ func _check_films() -> void:
 func _check_drawn() -> void:
 	var main = t.main
 	var was: int = main.genre
-	main.genre = 0
-	main.backdrop.set_genre(0)
-	for kind: int in Motion.NAMES:
-		main._clear_world()
-		main.spawn_timer = 999.0
-		main.wave_timer = 999.0
-		main.take_time = 0.0
-		main.invuln = 99.0
-		await t._frames(2)
-		t._expect(main.crowd.is_drawn(kind), "у врага kind=%d нет кадров в «Ужасах»" % kind)
-		var enemy = main.spawner.spawn_enemy(kind, main.player.position + Vector2(-330.0, 0.0))
-		enemy.hp = 1000.0
-		enemy.speed = 0.0
-		await t._frames(6)
-		t._expect(enemy.pose == "", "враг kind=%d замахнулся издалека" % kind)
-		enemy.hit(1.0, "player")
-		await t._frames(2)
-		t._expect(enemy.pose == "hurt", "враг kind=%d не испугался попадания" % kind)
-		enemy.position = main.player.position + Vector2(-90.0, 0.0)
-		await t._frames(24)
-		t._expect(enemy.pose in ["raise", "chop"], "враг kind=%d рядом, а не замахнулся" % kind)
-		t._expect(enemy.side > 0, "враг kind=%d смотрит не на героя: ракурс %d" % [kind, enemy.side])
-		enemy.hit(1e6, "player")
-		await t._frames(2)
-		t._expect(FoeFall.alive == 1, "убитый kind=%d не упал" % kind)
-		await t._frames(90)
-		t._expect(FoeFall.alive == 0, "упавший kind=%d не растаял" % kind)
+	for genre in main.BIOMES.size():
+		var film: GDScript = Motion.film_of(main.BIOMES[genre])
+		main.genre = genre
+		main.backdrop.set_genre(genre)
+		for kind: int in Motion.NAMES:
+			if Motion.is_in(film, kind):
+				await _check_foe(kind)
 	main.invuln = 0.0
 	main.genre = was
 	main.backdrop.set_genre(was)
+
+
+func _check_foe(kind: int) -> void:
+	var main = t.main
+	main._clear_world()
+	main.spawn_timer = 999.0
+	main.wave_timer = 999.0
+	main.take_time = 0.0
+	main.invuln = 99.0
+	await t._frames(2)
+	t._expect(main.crowd.is_drawn(kind), "у врага kind=%d нет кадров в его фильме" % kind)
+	var enemy = main.spawner.spawn_enemy(kind, main.player.position + Vector2(-330.0, 0.0))
+	enemy.hp = 1000.0
+	enemy.speed = 0.0
+	await t._frames(6)
+	t._expect(enemy.pose == "", "враг kind=%d замахнулся издалека" % kind)
+	enemy.hit(1.0, "player")
+	await t._frames(2)
+	t._expect(enemy.pose == "hurt", "враг kind=%d не испугался попадания" % kind)
+	enemy.position = main.player.position + Vector2(-90.0, 0.0)
+	enemy.action_cd = 0.45  # Гренадёр замахивается не от близости, а перед броском
+	await t._frames(24)
+	t._expect(enemy.pose in ["raise", "chop"], "враг kind=%d рядом, а не замахнулся" % kind)
+	t._expect(enemy.side > 0, "враг kind=%d смотрит не на героя: ракурс %d" % [kind, enemy.side])
+	if kind == 9:
+		await t._frames(12)
+		t._expect(enemy.pose == "chop", "Гренадёр бросил ананас без броска")
+	enemy.hit(1e6, "player")
+	await t._frames(2)
+	t._expect(FoeFall.alive == 1, "убитый kind=%d не упал" % kind)
+	await t._frames(90)
+	t._expect(FoeFall.alive == 0, "упавший kind=%d не растаял" % kind)
 
 
 ## Каша из взрывов: сколько бы копий ни стреляло, рисуется не больше предела, а урон получают все.

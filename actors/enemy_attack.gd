@@ -8,10 +8,12 @@ const Ground := preload("res://fx/ground.gd")
 const BoomScript := preload("res://fx/boom.gd")
 const StrikeScript := preload("res://fx/scan_strike.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
+const Pineapple := preload("res://assets/pineapple.webp")
 const ZoneShader := preload("res://fx/zone.gdshader")
 
 const INK := Color("120a26")
 const FLIGHT := 0.42  # какую долю срока граната летит, остальное лежит и мигает
+const FRUIT_H := 34.0  # рост ананаса в полёте, как в руке у Гренадёра
 const HOP := 0.16  # и сколько ещё подскакивает
 const BULLET_SPEED := 600.0
 const BULLET_HIT_R := 18.0
@@ -100,7 +102,7 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 4.5, Color.WHITE)
 
 
-## Граната: летит по дуге и кувыркается, подскакивает, катится и мигает всё чаще.
+## Граната Гренадёра — ананас с чекой: летит по дуге и кувыркается, подскакивает, катится и мигает всё чаще.
 func _draw_grenade() -> void:
 	var t := clampf(elapsed / maxf(fuse, 0.01), 0.0, 1.0)
 	var start := from - position if from != Vector2.INF else Vector2.ZERO
@@ -126,20 +128,8 @@ func _draw_grenade() -> void:
 	)
 	var lamp := 0.5 + 0.5 * sin(t * t * 60.0)
 	_body.draw_set_transform(ground - Vector2(0.0, high + 9.0), turn, Vector2.ONE)
-	for layer in 2:
-		var grow := 2.8 if layer == 0 else 0.0
-		var shell := INK if layer == 0 else Color("3f9a52")
-		_body.draw_texture_rect(
-			FxKit.disc_texture(),
-			Rect2(Vector2(-9.0 - grow, -9.0 - grow), Vector2.ONE * (18.0 + grow * 2.0)),
-			false,
-			shell
-		)
-		_body.draw_rect(Rect2(-4.0, -14.0, 8.0, 7.0).grow(grow), INK if layer == 0 else Color("c9cdee"))
-	_body.draw_line(Vector2(3, -13), Vector2(11, -7), INK, 5.0)
-	_body.draw_line(Vector2(3, -13), Vector2(11, -7), Color("c9cdee"), 2.4)
-	_body.draw_rect(Rect2(-9.0, -2.0, 18.0, 4.0), Color("ffd23a"))
-	_body.draw_texture_rect(FxKit.disc_texture(), Rect2(-6.5, -7.0, 6.0, 5.0), false, Color(1, 1, 1, 0.55))
+	var fruit := Vector2(FRUIT_H * Pineapple.get_width() / Pineapple.get_height(), FRUIT_H)
+	_body.draw_texture_rect(Pineapple, Rect2(Vector2(-0.5, -0.62) * fruit, fruit), false)
 	_body.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if t > FLIGHT:  # огонёк
 		FxKit.glow(_body, ground - Vector2(0.0, high + 9.0), 12.0 + 16.0 * lamp * t, Color(1.0, 0.25, 0.2, 0.75 * lamp))

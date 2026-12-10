@@ -209,7 +209,7 @@ func _fit_film() -> void:
 
 ## Есть ли у этого врага кадры на листе нынешнего фильма.
 func is_drawn(kind: int) -> bool:
-	return film != null and Motion.NAMES.has(kind)
+	return Motion.is_in(film, kind)
 
 
 func _process(delta: float) -> void:

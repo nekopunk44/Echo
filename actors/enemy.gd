@@ -138,6 +138,9 @@ var pose := ""  # движение поверх походки: замах, уд
 var pose_t := 0.0
 var gait := 0.0  # круги походки
 var hurt_rest := 0.0
+var stood := 0.0  # с: сколько стоит на месте тот, кто держит расстояние
+var backs_off := false  # пятится от героя
+var threw := false  # граната только что ушла: броску пора начаться (foe_motion.gd)
 var side := 0  # ракурс: 0 — лицом, минус — отражён
 var _marks_drawn := false
 
@@ -297,6 +300,7 @@ func _tick_ai(delta: float) -> void:
 			action_cd -= delta
 			if action_cd <= 0.0:
 				action_cd = GRENADE_CD
+				threw = true
 				_spawn_zone(target.position, GRENADE_R, GRENADE_FUSE, "grenade_boom")
 				if _is_audible(dist):
 					Sound.play("grenade_throw")
@@ -339,10 +343,14 @@ func _tick_ai(delta: float) -> void:
 
 
 func _move_ranged(dist: float, min_d: float, max_d: float, delta: float) -> void:
+	backs_off = dist < min_d
+	stood += delta
 	if dist > max_d:
 		position += way * speed * delta
-	elif dist < min_d:
+		stood = 0.0
+	elif backs_off:
 		position -= look * speed * 0.8 * delta
+		stood = 0.0
 
 
 func _tick_gunslinger(dist: float, delta: float) -> void:
@@ -522,11 +530,13 @@ func _flush_number() -> void:
 	number_cd = NUMBER_INTERVAL
 
 
-## Стоит на месте: сталкер и байкер между рывками, стрелок, пока целится.
+## Стоит на месте: сталкер и байкер между рывками, гренадёр на своём расстоянии, стрелок, пока целится.
 func stands() -> bool:
 	match kind:
 		7, 10:
 			return not dashing
+		9:
+			return stood > 0.25
 		11:
 			return aim_t > 0.0
 	return false

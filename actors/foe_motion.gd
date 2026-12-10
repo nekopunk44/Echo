@@ -3,13 +3,29 @@ extends RefCounted
 ## здесь только вид: походка, замах, когда герой рядом, удар в упор, испуг от попадания. Кадры есть у врагов
 ## нынешнего фильма, остальные пока покачиваются одной картинкой (crowd.gdshader).
 
-const FILMS := {"horror": preload("res://actors/foes_horror.gd")}
-const NAMES := {0: "butcher", 1: "phantom", 7: "stalker", 8: "doll"}
-const UNITS := {0: 45.0, 1: 44.0, 7: 48.0, 8: 54.0}  # единиц игры в метре: рост врага в бою
+const FILMS := {"horror": preload("res://actors/foes_horror.gd"), "action": preload("res://actors/foes_action.gd")}
+const NAMES := {
+	0: "butcher", 1: "phantom", 2: "drone", 4: "extra", 7: "stalker", 8: "doll", 9: "grenadier", 10: "biker"
+}
+# Единиц игры в метре: рост врага в бою. Байкер мельче пеших: с мотоциклом он длинный и закрывал бы соседей.
+const UNITS := {0: 45.0, 1: 44.0, 2: 56.0, 4: 47.0, 7: 48.0, 8: 54.0, 9: 46.0, 10: 43.0}
 # Кругов походки на единицу пути (быстрый перебирает ногами чаще) и пределы, кругов в секунду.
-const GAIT := {0: 0.0145, 1: 0.0185, 7: 0.0098, 8: 0.0190}
-const PACE := {0: Vector2(1.1, 2.1), 1: Vector2(1.3, 2.7), 7: Vector2(2.6, 3.4), 8: Vector2(1.0, 2.0)}
-const WAIT_PACE := 0.9  # Тень в засаде: кругов в секунду
+const GAIT := {0: 0.0145, 1: 0.0185, 2: 0.0110, 4: 0.0165, 7: 0.0098, 8: 0.0190, 9: 0.0180, 10: 0.0090}
+const PACE := {
+	0: Vector2(1.1, 2.1),
+	1: Vector2(1.3, 2.7),
+	2: Vector2(1.1, 1.7),
+	4: Vector2(1.2, 2.4),
+	7: Vector2(2.6, 3.4),
+	8: Vector2(1.0, 2.0),
+	9: Vector2(1.1, 2.1),
+	10: Vector2(2.2, 2.9),
+}
+const RUSH := {7: 3.0, 10: 2.5}  # во сколько раз быстрее на рывке: как в enemy.gd
+const WAIT_PACE := {7: 0.9, 9: 0.8, 10: 1.6}  # стоит на месте: кругов в секунду
+const CHOPS := {9: 8}  # кадров в ударе, у остальных шесть: Гренадёр после броска достаёт новый ананас
+const THROW_EVERY := 3.5  # как в enemy.gd
+const WINDUP := 0.55  # с: за столько до броска Гренадёр замахивается
 const NEAR := 78.0  # ближе этого сверх касания — замахивается
 const FAR := 40.0  # на столько дальше отпускает замах
 const STRIKE := 16.0  # и бьёт, когда до касания осталось столько
@@ -28,16 +44,26 @@ static func film_of(biome: String) -> GDScript:
 	return FILMS.get(biome)
 
 
+## Есть ли у врага кадры в этом фильме: Дрон летает в двух.
+static func is_in(film: GDScript, kind: int) -> bool:
+	return film != null and NAMES.has(kind) and film.ROWS.has(NAMES[kind])
+
+
 ## Прошло delta секунд: переключить движение.
 static func tick(e: Node2D, delta: float) -> void:
 	if e.freeze_t > 0.0:
 		return
 	var kind: int = e.kind
 	var pace: Vector2 = PACE[kind]
-	var rush := 3.0 if kind == 7 else 1.0
-	e.gait += delta * (WAIT_PACE if e.stands() else clampf(e.speed * rush * GAIT[kind], pace.x, pace.y))
+	var steps := clampf(e.speed * RUSH.get(kind, 1.0) * GAIT[kind], pace.x, pace.y)
+	e.gait += delta * (WAIT_PACE[kind] if e.stands() else -steps if e.backs_off else steps)
 	e.pose_t += delta
 	e.hurt_rest -= delta
+	var length: int = CHOPS.get(kind, 6)
+	if e.threw:  # бросил — что бы ни показывал до этого; за кадром враг не рисуется, старый бросок уже не показываем
+		e.threw = false
+		if e.action_cd > THROW_EVERY - 0.2:
+			_start(e, "chop")
 	if e.hit_flash > 0.0 and e.hurt_rest <= 0.0 and e.pose != "chop":
 		e.hurt_rest = HURT_REST
 		_start(e, "hurt")
@@ -46,9 +72,12 @@ static func tick(e: Node2D, delta: float) -> void:
 	if e.blind_t > 0.0 or not is_instance_valid(e.target):
 		_start(e, "")
 		return
-	var gap: float = e.position.distance_to(e.target.position) - e.touch_r
-	if e.pose == "chop" and e.pose_t * CHOP_FPS < 6.0:
+	if e.pose == "chop" and e.pose_t * CHOP_FPS < length:
 		return
+	if kind == 9:  # бьёт только ананасом, поэтому замах не от близости, а от скорого броска
+		_start(e, "raise" if e.action_cd < WINDUP else "")
+		return
+	var gap: float = e.position.distance_to(e.target.position) - e.touch_r
 	if gap < STRIKE and (e.pose != "raise" or e.pose_t > 0.18):
 		_start(e, "chop")
 	elif gap < NEAR or (e.pose == "raise" and gap < NEAR + FAR):
@@ -76,7 +105,7 @@ static func frame_of(e: Node2D, film: GDScript) -> int:
 			at = mini(int(e.pose_t * RAISE_FPS), 3)
 		"chop":
 			row = "chop"
-			at = mini(int(e.pose_t * CHOP_FPS), 5)
+			at = mini(int(e.pose_t * CHOP_FPS), rows[row][1] - 1)
 		"hurt":
 			row = "hurt"
 			at = mini(int(e.pose_t * HURT_FPS), 2)
@@ -88,7 +117,7 @@ static func frame_of(e: Node2D, film: GDScript) -> int:
 			elif e.kind == 8 and e.action_cd < 0.16:
 				row = "hop"
 			else:
-				if e.kind == 7 and e.stands():
+				if rows.has("wait") and e.stands():
 					row = "wait"
 				at = int(fposmod(e.gait + e.phase, 1.0) * rows[row][1])
 	return rows[row][0] + side * rows[row][1] + at
@@ -107,6 +136,8 @@ static func _side(e: Node2D) -> int:
 		way = e.wander
 	elif e.kind == 7 and e.dashing:
 		way = e.way
+	elif e.kind == 10 and e.dashing:
+		way = e.dash_dir
 	var want := (PI / 2.0 - Vector2(way.x, way.y / 0.6).angle()) / (PI / 4.0)
 	if absf(wrapf(want - e.side, -4.0, 4.0)) > TURN_SLACK:
 		e.side = wrapi(roundi(want), -3, 5)
