@@ -9,7 +9,7 @@ import math
 
 import bmesh
 import mathutils
-from foe_kit import common, paw, rental_tag, shell, splat
+from foe_kit import blot, common, frame_at, paw, rental_tag, shell, splat
 from guard import on, seat, wrap
 from hero_kit import COTTON, PLAIN, RUBBER, SATIN, V, bent, curve, flat, place
 
@@ -27,12 +27,6 @@ def paints():
         "tee": flat("StTee", "#fff3cf", COTTON), "dot": flat("StDot", "#ff5a4a", PLAIN), "steel": flat("GuSteel", "#b4c0fa", RUBBER), "lining": flat("StLining", "#ff5fa6", COTTON), "thread": flat("ButThread", "#2a1030", PLAIN),
         "eye": flat("StEye", "#fff44f"), "eye_low": flat("StEyeLow", "#ff9a1e"), "strap": flat("StStrap", "#18d4e8", RUBBER),
     }
-
-
-def frame_at(at, way):
-    z = V(way).normalized()
-    y = (V((0, 1, 0)) - z * z.y).normalized()
-    return mathutils.Matrix((*zip(y.cross(z), y, z, at), (0, 0, 0, 1)))
 
 
 def body_rows(spine):
@@ -134,20 +128,6 @@ def head_rows(D):
     return tuple((face, x, z, rx, ry) for x, z, rx, ry in (
         (-0.020, -0.160, 0.060, 0.070), (-0.030, -0.115, 0.118, 0.136), (-0.034, -0.030, 0.150, 0.178), (-0.018, 0.055, 0.146, 0.168), (0.012, 0.135, 0.120, 0.134), (0.040, 0.205, 0.090, 0.102), (0.052, 0.255, 0.056, 0.068), (0.054, 0.276, 0.022, 0.028),
     ))
-
-
-def blot(f, rows, points, material, grow, line=0):
-    """Плоская фигура на поверхности по точкам (t, a)."""
-    bm = bmesh.new()
-    t, a = (sum(q[n] for q in points) / len(points) for n in (0, 1))
-    middle = bm.verts.new(on(rows, t, a, grow + 0.002))
-    half = [bm.verts.new(on(rows, t + (x - t) * 0.5, a + (y - a) * 0.5, grow + 0.001)) for x, y in points]
-    edge = [bm.verts.new(on(rows, x, y, grow)) for x, y in points]
-    for k in range(len(points)):
-        n = (k + 1) % len(points)
-        bm.faces.new((middle, half[k], half[n]))
-        bm.faces.new((half[k], edge[k], edge[n], half[n]))
-    f.mesh(bm, material, line)
 
 
 def mouth(f, D, m, rows, grin):

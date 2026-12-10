@@ -3,7 +3,7 @@
 SHOT = 230  # точек на метр при съёмке; рисунок вдвое мельче
 STORED = 84.0  # точек на метр в листе: примерно столько враг занимает на экране 1080
 LOW, HIGH = -1.10, 2.70  # м: низ и верх кадра съёмки
-FILMS = {"horror": ("butcher", "phantom", "stalker", "doll")}
+FILMS = {"horror": ("butcher", "phantom", "stalker", "doll"), "action": ("extra", "grenadier", "biker", "drone")}
 
 
 def views(action):

@@ -10,7 +10,7 @@ import bmesh
 import mathutils
 import tween
 from guard import on, seat, shape
-from hero_kit import RUBBER, V, flat, place
+from hero_kit import RUBBER, V, along, curve, flat, place
 
 # Сгиб трёх суставов каждого пальца, от указательного к мизинцу.
 FIST = ((1.30, 1.55, 0.95), (1.35, 1.55, 0.95), (1.38, 1.55, 0.95), (1.42, 1.55, 0.95))
@@ -31,7 +31,7 @@ def keyed(made, rest, keys, t):
 def common():
     return {
         "dark": flat("Dark", "#1c1236", RUBBER), "white": flat("White", "#ffffff", RUBBER), "yellow": flat("HoYellow", "#ffd23a", RUBBER), "glow": flat("HoGlow", "#fff44f"), "pit": flat("FoePit", "#150a2a"),
-        "ketchup": flat("FoeKetchup", "#ff2546", RUBBER), "ketchup_low": flat("FoeKetchupLow", "#c00f3c", RUBBER),
+        "ketchup": flat("FoeKetchup", "#d8283e", RUBBER), "ketchup_low": flat("FoeKetchupLow", "#96163a", RUBBER),
     }
 
 
@@ -70,6 +70,57 @@ def splat(f, rows, t, a, wide, tall, material, grow, seed=0.0, lobes=7, rough=0.
         bm.faces.new((centre, made[0][k], made[0][n]))
         for near, far in zip(made, made[1:]):
             bm.faces.new((near[k], far[k], far[n], near[n]))
+    return f.mesh(bm, material, 0)
+
+
+def frame_at(at, way):
+    """Система вдоль направления way: им станет z, а y — примерно влево."""
+    z = V(way).normalized()
+    y = (V((0, 1, 0)) - z * z.y).normalized()
+    return mathutils.Matrix((*zip(y.cross(z), y, z, at), (0, 0, 0, 1)))
+
+
+def limb_rows(points, radii, per=6):
+    """Сечения конечности вдоль плавной линии: на них ложатся пятна, полосы и заплатки, как на туловище."""
+    path, share = curve(points, per)
+    rows = []
+    for i in range(0, len(path), 2):
+        way = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
+        r = along(radii, share[i])
+        rows.append((frame_at(path[i], way), 0.0, 0.0, r, r))
+    return tuple(rows)
+
+
+def blot(f, rows, points, material, grow, line=0):
+    """Плоская фигура на поверхности по точкам (t, a): глаз, сердце, нашивка."""
+    bm = bmesh.new()
+    t, a = (sum(q[n] for q in points) / len(points) for n in (0, 1))
+    middle = bm.verts.new(on(rows, t, a, grow + 0.002))
+    half = [bm.verts.new(on(rows, t + (x - t) * 0.5, a + (y - a) * 0.5, grow + 0.001)) for x, y in points]
+    edge = [bm.verts.new(on(rows, x, y, grow)) for x, y in points]
+    for k in range(len(points)):
+        n = (k + 1) % len(points)
+        bm.faces.new((middle, half[k], half[n]))
+        bm.faces.new((half[k], edge[k], edge[n], half[n]))
+    f.mesh(bm, material, line)
+
+
+def oval(t, a, tall, wide, tilt=0.0, count=32):
+    return [(t + tall * math.sin(q) + tilt * math.cos(q), a + wide * math.cos(q)) for q in [math.tau * k / count for k in range(count)]]
+
+
+def grime(f, spot, high, material, seed=0.0, sides=120, rows=4):
+    """Грязь по подолу кругом: spot(a, u) — точка ткани на высоте u от края, high — докуда доходит. Верхний край рваный."""
+    bm = bmesh.new()
+    rings = []
+    for i in range(rows + 1):
+        ring = []
+        for k in range(sides):
+            a = math.tau * k / sides
+            top = high * (0.62 + 0.24 * math.sin(a * 5 + seed) + 0.20 * math.sin(a * 11 + seed * 2.3) + 0.12 * math.sin(a * 23 + seed))
+            ring.append(bm.verts.new(spot(a, max(0.05 * high, top) * i / rows)))
+        rings.append(ring)
+    f.skin(bm, rings, False)
     return f.mesh(bm, material, 0)
 
 
