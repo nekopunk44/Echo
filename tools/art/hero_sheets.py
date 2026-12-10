@@ -1,6 +1,6 @@
 """Листы героя из съёмки tools/blender/heroes.py.
 
-    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|show2|fight|left|<предмет>|photo|movie|jam|pull
+    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|show2|fight|between|left|<предмет>|photo|movie|jam|pull
 show — сценка для экрана выбора: assets/heroes/<герой>_show.webp, первый кадр <герой>.png (карточки, финал, нарезка
 плёнки) и ui/hero_shows.gd. fight — бой: assets/heroes/<герой>_fight.webp, белые силуэты вдвое мельче <герой>_mask.png для
 копий и actors/hero_cells.gd. left — жесты левой руки <герой>_left.webp, <предмет> (camera, popcorn) — что в ней, <герой>_<предмет>.webp: тоже с масками,
@@ -43,6 +43,13 @@ WIDTH = 2560  # высота листа не должна перерасти 409
 GAP = 2
 # Кадры, на которых глаз отдыхает: сколько долей (1/12 с) держится каждый; остальные — по одной.
 HOLDS = {"clerk": {5: 2, 6: 2, 12: 2, 22: 2, 28: 3, 30: 3, 31: 3, 32: 3, 33: 2}}
+
+
+def store(picture, path):
+    """Записать лист. Прозрачность webp хранит без потерь, и это до трети веса: шестнадцати её ступеней глазу хватает."""
+    pixels = np.asarray(picture.convert("RGBA")).copy()
+    pixels[..., 3] = np.round(pixels[..., 3] / 17.0).astype(np.uint8) * 17
+    Image.fromarray(pixels, "RGBA").save(path, quality=95, method=6)
 
 
 def draw(task):
@@ -110,7 +117,7 @@ def show(hero, folder, out):
     sheet, rows, boxes = pack(frames, foot, WIDTHS.get(hero, WIDTH))
     assert sheet.height <= 4096, "лист сценки выше предела: %d" % sheet.height
     grow = round(SHOW["stored"] / view["stored"], 4)
-    sheet.save(os.path.join(out, hero + "_show.webp"), quality=94, method=6)
+    store(sheet, os.path.join(out, hero + "_show.webp"))
     frames[0].crop(boxes[0]).save(os.path.join(out, hero + ".png"), optimize=True)
     order = ORDERS.get(hero) or [(t, HOLDS.get(hero, {}).get(i, holds[i])) for i, t in enumerate(times)]
     write(hero, [rows[times.index(t)] + [hold] + ([grow] if grow != 1 else []) for t, hold in order], SHOWS_FILE)
@@ -134,7 +141,7 @@ def show2(hero, folder, out):
     frames, foot = frames_of([glob.glob(os.path.join(folder, "%s_show_*_%02d_ink.png" % (hero, t)))[0][: -len("_ink.png")] for t in times], view)
     sheet, rows, _ = pack(frames, (foot[0] - view.get("aside", 0.0) * view["stored"], foot[1]), WIDTHS.get(hero, WIDTH))
     assert sheet.height <= 4096, "второй лист сценки выше предела: %d" % sheet.height
-    sheet.save(os.path.join(out, hero + "_show2.webp"), quality=94, method=6)
+    store(sheet, os.path.join(out, hero + "_show2.webp"))
     old = []  # первый лист уже собран: берём его строки, повторы отмотки пропускаем
     for row in known_rows(os.path.join(ROOT, *SHOWS_FILE["path"]), SHOWS_FILE["name"])[hero]:
         if (len(row) < 9 or row[8] == 0) and row[:6] not in old:
@@ -154,12 +161,24 @@ def fight(hero, folder, out):
     print(hero, frames)
 
 
+def between(hero, folder, out):
+    """Второй лист боя: кадр i ряда — миг между кадрами i и i + 1 первого. Где промежутка нет, место пустое."""
+    data, frames, bases = battle(hero, folder, out, hero + "_between", "", ())
+    for row, shots in bases.items():
+        spots = {int(shot[-2:]): cell + [1] for shot, cell in zip(shots, data[row])}
+        data[row] = [spots.get(i, []) for i in range(max(spots) + 1)]
+    write(hero, data, BETWEEN_FILE)
+    print(hero, "between", frames)
+
+
 def left(hero, folder, out, part):
     """Левая рука: жесты героя или предмет в ней. Точки из *_marks.txt ложатся рядом: ряд muzzle_aim_v0 — для кадров aim_v0."""
     name, item = hero + "_" + part, part in left_sets.ITEMS
     rows = left_sets.ITEMS[part] if item else left_sets.SHEETS[part]
     data, frames, bases = battle(hero, folder, out, name, "-" + part if item else "", [row for row, _ in rows])
     for row, shots in bases.items():
+        spots = {int(shot[-2:]): cell for shot, cell in zip(shots, data[row])}  # брошенный предмет виден не во всех кадрах
+        data[row] = [spots.get(i, []) for i in range(max(spots) + 1)]
         for shot in shots:
             for line in open(shot + "_marks.txt", encoding="utf-8") if os.path.exists(shot + "_marks.txt") else ():
                 mark, x, y = line.split()
@@ -175,7 +194,7 @@ def battle(hero, folder, out, sheet_name, tail, rows):
     names = [n for n in names if not n.startswith("show") and ("-" in n) == bool(tail) and tail in n and (not rows or re.split("-|_v", n)[0] in rows)]
     bases = {n: [p[: -len("_ink.png")] for p in sorted(glob.glob(os.path.join(folder, "%s_%s_*_ink.png" % (hero, n))))] for n in names}
     view = FIGHT_VIEWS.get(hero, FIGHT)
-    if not sheet_name.endswith("_fight"):
+    if not sheet_name.endswith(("_fight", "_between")):
         view = {**view, "high": view["high"] + (left_sets.BAT_ROOM if names[0].startswith("hit") else left_sets.HEADROOM)}
     frames, foot = frames_of([b for n in names for b in bases[n]], view)
     below = frames[0].height - foot[1]
@@ -189,10 +208,10 @@ def battle(hero, folder, out, sheet_name, tail, rows):
         shot = Image.open(base + "_ink.png")
         box = shot.getbbox() or (1, 1, 2, 2)  # предмет за спиной героя не виден совсем
         assert box[0] > 0 and box[1] > 0 and box[2] < shot.width and box[3] < shot.height, "кадр упёрся в край съёмки: " + base
-    sheet, rows, _ = pack(frames, foot, FIGHT_WIDTHS.get(hero, 2048), True)
+    sheet, rows, _ = pack(frames, foot, 4000 if len(frames) > 330 else FIGHT_WIDTHS.get(hero, 2048), True)
     assert sheet.height <= 4096, "лист боя выше предела: %d" % sheet.height
     sheet = sheet.crop((0, 0, sheet.width, sheet.height + sheet.height % 2))
-    sheet.save(os.path.join(out, sheet_name + ".webp"), quality=95, method=6)
+    store(sheet, os.path.join(out, sheet_name + ".webp"))
     mask = Image.new("RGBA", sheet.size, (255, 255, 255, 0))
     mask.putalpha(sheet.getchannel("A"))
     mask.resize((sheet.width // 2, sheet.height // 2), Image.BOX).save(os.path.join(out, sheet_name.replace("_fight", "") + "_mask.png"), optimize=True)
@@ -240,8 +259,8 @@ def movie(hero, folder, out):
     for i, n in enumerate(MOVIE_FRAMES):
         part = smaller(Image.fromarray(frames[n][y0:y1, x0:x1], "RGBA"), MOVIE_SCALE)
         sheet.paste(part, (i % columns * (cell[0] + GAP), i // columns * (cell[1] + GAP)))
-    sheet.save(os.path.join(out, hero + "_booth_show.webp"), quality=94, method=6)
-    Image.fromarray(under, "RGBA").save(os.path.join(out, hero + "_booth.webp"), quality=94, method=6)
+    store(sheet, os.path.join(out, hero + "_booth_show.webp"))
+    store(Image.fromarray(under, "RGBA"), os.path.join(out, hero + "_booth.webp"))
     foot = (w / 2, h * MOVIE["high"] / (MOVIE["high"] - MOVIE["low"]))
     beats = [MOVIE_HOLDS.get(n, (MOVIE_FRAMES + [len(frames)])[i + 1] - n) for i, n in enumerate(MOVIE_FRAMES)]
     print("FOOT := Vector2(%.1f, %.1f)\nPART := Rect2(%d, %d, %d, %d)\nCELL := Vector2(%d, %d)\nCOLUMNS := %d\nBEATS := %s\nsheet %s" % (*foot, x0, y0, x1 - x0, y1 - y0, *cell, columns, beats, sheet.size))
@@ -271,7 +290,7 @@ def jam(hero, folder, out):
     h, w = chair.shape[:2]
     foot = ((w / 2 - JAM["aside"] * JAM["stored"]) * JAM_SCALE, h * JAM["high"] / (JAM["high"] - JAM["low"]) * JAM_SCALE)
     sheet, rows, _ = pack([smaller(cell, JAM_SCALE) for cell in cells], foot, 4000)
-    sheet.save(os.path.join(out, hero + "_jam_show.webp"), quality=94, method=6)
+    store(sheet, os.path.join(out, hero + "_jam_show.webp"))
     ends = [*jam_frames.FRAMES[1:], jam_frames.LENGTH]
     write(hero, [rows[0] + [0]] + [row + [ends[i] - jam_frames.FRAMES[i]] for i, row in enumerate(rows[1:])], JAM_FILE)
     print(hero, len(frames), sheet.size)
@@ -306,7 +325,7 @@ def pull(hero, folder, out):
             frames[i] = Image.fromarray(seen, "RGBA")
         sheet, rows, _ = pack(frames, foot, 4000)
         assert sheet.height <= 4096, "лист %s выше предела: %d" % (who, sheet.height)
-        sheet.save(os.path.join(out, who + "_pull.webp"), quality=94, method=6)
+        store(sheet, os.path.join(out, who + "_pull.webp"))
         grow = round(PULL["stored"] / metre, 4)
         write(who, [row + ([grow] if grow != 1 else []) for row in rows], PULL_FILE)
         print(who, len(frames), sheet.size)
@@ -325,7 +344,7 @@ def photo(hero, folder, out):
     wide = metres * 750  # метров по 750 точек
     middle, top = (box[0] + box[2]) / 2, box[1] + drop
     picture = picture.crop((round(middle - wide / 2), round(top), round(middle + wide / 2), round(top + wide * 109 / 104)))
-    picture.resize((218, 229), Image.LANCZOS).save(os.path.join(out, hero + "_photo.webp"), quality=94, method=6)
+    store(picture.resize((218, 229), Image.LANCZOS), os.path.join(out, hero + "_photo.webp"))
     print(hero, picture.size)
 
 
@@ -333,7 +352,7 @@ def main():
     hero, folder, part = sys.argv[1:4]
     out = os.path.join(ROOT, "assets", "heroes")
     os.makedirs(out, exist_ok=True)
-    parts = {"show": show, "show2": show2, "fight": fight, "photo": photo, "movie": movie, "jam": jam, "pull": pull}
+    parts = {"show": show, "show2": show2, "fight": fight, "between": between, "photo": photo, "movie": movie, "jam": jam, "pull": pull}
     if part in parts:
         parts[part](hero, folder, out)
     else:  # левая рука: жесты (left, throw) или предмет в ней (camera, popcorn, tags)
@@ -349,6 +368,12 @@ CELLS_FILE = {
     "path": ("actors", "hero_cells.gd"), "name": "CELLS", "px": FIGHT["stored"],
     "about": "Кадры героев в бою. Пишет tools/art/hero_sheets.py, руками не правится.\n"
     "## Кадр: место в листе (x, y, ширина, высота), сдвиг от точки между ступнями (x, y).\n# gdlint: disable=max-file-lines",
+}
+
+BETWEEN_FILE = {
+    "path": ("actors", "hero_between.gd"), "name": "CELLS", "px": FIGHT["stored"],
+    "about": "Промежуточные кадры боя (tools/blender/between_frames.py). Пишет tools/art/hero_sheets.py, руками не правится.\n"
+    "## Кадр i ряда показывают между кадрами i и i + 1 из hero_cells.gd: место на втором листе и сдвиг от точки между\n## ступнями. Пустой — движение здесь кончается. Последнее число — номер листа.\n# gdlint: disable=max-file-lines",
 }
 
 
