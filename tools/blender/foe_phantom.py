@@ -14,7 +14,7 @@ import math
 
 import bmesh
 import mathutils
-from foe_kit import common, rental_tag
+from foe_kit import common, grime, rental_tag
 from guard import table
 from hero_kit import CANVAS, COTTON, PLAIN, RUBBER, TAILOR, V, bent, flat, place
 
@@ -25,9 +25,9 @@ COLUMNS, ROWS = 156, 60
 def paints():
     return {
         **common(),
-        "sheet": flat("PhSheet", "#ece0ff", TAILOR), "sheet_low": flat("PhSheetLow", "#b9a2ee", COTTON), "band": flat("PhBand", "#ff6aa8", PLAIN), "band_low": flat("PhBandLow", "#8a5cf0", PLAIN), "patch": flat("PhPatch", "#ffd23a", COTTON), "thread": flat("ButThread", "#2a1030", PLAIN),
-        "ked": flat("PhKed", "#ff3452", CANVAS), "sole": flat("PhSole", "#fff6ea", RUBBER), "sock": flat("PhSock", "#fff6ea", COTTON), "stripe": flat("PhStripe", "#18b8c8", COTTON), "shin": flat("PhShin", "#5a3aa8", COTTON), "peg": flat("PhPeg", "#f0a040", CANVAS), "spring": flat("PhSpring", "#b4c0fa", RUBBER),
-        "eye": flat("PhEye", "#35f0ff"), "inside": flat("PhInside", "#4b2f96"),
+        "sheet": flat("PhSheet", "#cdc2b0", TAILOR), "sheet_low": flat("PhSheetLow", "#8a8298", COTTON), "band": flat("PhBand", "#8e4a5c", PLAIN), "band_low": flat("PhBandLow", "#565480", PLAIN), "patch": flat("PhPatch", "#b08a3c", COTTON), "thread": flat("ButThread", "#2a1030", PLAIN),
+        "ked": flat("PhKed", "#86303e", CANVAS), "sole": flat("PhSole", "#c4baa8", RUBBER), "sock": flat("PhSock", "#c4baa8", COTTON), "stripe": flat("PhStripe", "#4a7a74", COTTON), "shin": flat("PhShin", "#463a6a", COTTON), "peg": flat("PhPeg", "#a8743c", CANVAS), "spring": flat("PhSpring", "#8f96b8", RUBBER),
+        "eye": flat("PhEye", "#4fe6ee"), "dirt": flat("PhDirt", "#75705a", TAILOR), "inside": flat("PhInside", "#3a2a62"),
     }
 
 
@@ -230,6 +230,9 @@ def build(f, p):
     sheet.draw(f, m["sheet"])
     sheet.draw(f, m["band"], 0.900, 0.935, 0.004, 0)
     sheet.draw(f, m["band_low"], 0.955, 0.972, 0.004, 0)
+    grime(f, lambda a, u: sheet.at(a, 0.998 - u, 0.006), 0.115, m["dirt"], seed=1.3, sides=COLUMNS)  # волочил подол по земле
+    for a, s, wide, tall in ((-1.30, 0.62, 0.22, 0.060), (2.50, 0.48, 0.24, 0.070), (3.60, 0.68, 0.18, 0.050), (0.30, 0.80, 0.12, 0.030)):
+        sheet.hole(f, a, s, wide, tall, 0.3, m["dirt"], 0.005, a * 2.0)
     face(f, m, sheet, p)
     patch(f, m, sheet, -0.42, -0.02, 0.56, 0.665)
     away, high, turn = p.get("peg", (0.0, 0.0, 0.0))

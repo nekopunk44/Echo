@@ -8,7 +8,7 @@ curls — насколько локоны отлетели назад; skirt —
 import math
 
 import bmesh
-from foe_kit import FIST, REACH, common, held, paw, rental_tag, shell, splat
+from foe_kit import FIST, REACH, blot, common, grime, held, oval, paw, rental_tag, shell, splat
 from guard import on, seat, shape, wrap
 from hero_kit import CANVAS, HAIR, PLAIN, RUBBER, STEEL, TAILOR, V, bent, flat, place
 
@@ -19,10 +19,10 @@ SHOULDER = V((-0.004, 0.128, 0.098))
 def paints():
     return {
         **common(),
-        "clay": flat("DoClay", "#fff0f0", RUBBER), "joint": flat("DoJoint", "#c9b0e6", RUBBER), "blush": flat("DoBlush", "#ff9dba", PLAIN), "lip": flat("DoLip", "#e8174a", PLAIN), "crack": flat("ButThread", "#2a1030", PLAIN), "socket": flat("FoePit", "#150a2a"),
-        "dress": flat("DoDress", "#ff4f9a", CANVAS), "dress_low": flat("DoDressLow", "#b31c68", CANVAS), "lace": flat("DoLace", "#fff6ff", TAILOR), "lace_low": flat("DoLaceLow", "#d9c2f0", TAILOR), "heart": flat("DoHeart", "#ff2e60", PLAIN),
-        "hair": flat("DoHair", "#ff8a1a", HAIR), "hair_low": flat("DoHairLow", "#c4540c", HAIR), "bow": flat("DoBow", "#18cfe0", TAILOR), "bow_low": flat("DoBowLow", "#0b86a8", TAILOR), "iris": flat("DoIris", "#18cfe0", PLAIN), "lid": flat("DoLid", "#e9a8cf", PLAIN),
-        "shoe": flat("DoShoe", "#2a1650", RUBBER), "sole": flat("DoSole", "#ff4f9a", RUBBER), "steel": flat("ButSteel", "#c3cdf5", STEEL), "steel_low": flat("ButSteelLow", "#8390d0", STEEL), "handle": flat("DoHandle", "#5a2ab8", RUBBER), "spring": flat("GuSteel", "#b4c0fa", RUBBER),
+        "clay": flat("DoClay", "#ddcfc6", RUBBER), "joint": flat("DoJoint", "#94869f", RUBBER), "blush": flat("DoBlush", "#c0788a", PLAIN), "lip": flat("DoLip", "#9a2440", PLAIN), "crack": flat("ButThread", "#2a1030", PLAIN), "socket": flat("FoePit", "#150a2a"),
+        "dress": flat("DoDress", "#8c4560", CANVAS), "dress_low": flat("DoDressLow", "#56294a", CANVAS), "lace": flat("DoLace", "#cabfb0", TAILOR), "lace_low": flat("DoLaceLow", "#958aa0", TAILOR), "dirt": flat("DoDirt", "#6c6654", TAILOR), "heart": flat("DoHeart", "#ab2c44", PLAIN),
+        "hair": flat("DoHair", "#8a5a44", HAIR), "hair_low": flat("DoHairLow", "#543640", HAIR), "bow": flat("DoBow", "#443c66", TAILOR), "bow_low": flat("DoBowLow", "#2c2648", TAILOR), "iris": flat("DoIris", "#4fd6de", PLAIN), "lid": flat("DoLid", "#a07890", PLAIN),
+        "shoe": flat("DoShoe", "#2a1650", RUBBER), "sole": flat("DoSole", "#6a3a54", RUBBER), "steel": flat("ButSteel", "#a6adc8", STEEL), "steel_low": flat("ButSteelLow", "#6a70a0", STEEL), "handle": flat("DoHandle", "#463066", RUBBER), "spring": flat("GuSteel", "#b4c0fa", RUBBER),
     }
 
 
@@ -40,24 +40,6 @@ def head_rows(D):
     return tuple((D, x, z + 0.185, rx, ry) for x, z, rx, ry in (
         (0.045, -0.178, 0.050, 0.052), (0.034, -0.150, 0.108, 0.108), (0.014, -0.090, 0.164, 0.166), (0.002, 0.000, 0.194, 0.200), (-0.004, 0.080, 0.190, 0.198), (-0.010, 0.142, 0.152, 0.160), (-0.012, 0.182, 0.092, 0.098), (-0.012, 0.198, 0.034, 0.036),
     ))
-
-
-def blot(f, rows, points, material, grow):
-    """Плоская краска на фарфоре по точкам (t, a)."""
-    bm = bmesh.new()
-    t, a = (sum(q[n] for q in points) / len(points) for n in (0, 1))
-    middle = bm.verts.new(on(rows, t, a, grow + 0.0015))
-    half = [bm.verts.new(on(rows, t + (x - t) * 0.55, a + (y - a) * 0.55, grow + 0.001)) for x, y in points]
-    edge = [bm.verts.new(on(rows, x, y, grow)) for x, y in points]
-    for k in range(len(points)):
-        n = (k + 1) % len(points)
-        bm.faces.new((middle, half[k], half[n]))
-        bm.faces.new((half[k], edge[k], edge[n], half[n]))
-    f.mesh(bm, material, 0)
-
-
-def oval(t, a, tall, wide, tilt=0.0, count=32):
-    return [(t + tall * math.sin(q) + tilt * math.cos(q), a + wide * math.cos(q)) for q in [math.tau * k / count for k in range(count)]]
 
 
 def shoe(f, m, ankle, pitch, yaw, leg):
@@ -97,10 +79,14 @@ def dress(f, m, H, C, p):
     shell(f, rows, 0.0, 7.0, 0.0, m["dress"], steps=48, sides=130, ripple=lifted, line=0.015)
     shell(f, rows, 0.16, 0.40, 0.005, m["lace"], steps=3, sides=130, ripple=lifted, line=0, caps=False)
     shell(f, rows, 0.62, 0.72, 0.005, m["dress_low"], steps=2, sides=130, ripple=lifted, line=0, caps=False)
+    grime(f, lambda a, u: on(rows, u, a, 0.008 + lifted(u, a)), 0.62, m["dirt"], seed=0.4, sides=130)
     # Передник с сердцем и лента с бантом сзади.
     side = lambda t: 0.86 - 0.16 * min(t, 3.0) / 3.0  # noqa: E731
     wrap(f, tuple((fr, x, z, rx + 0.022 * max(0.0, 1 - i / 3), ry + 0.022 * max(0.0, 1 - i / 3)) for i, (fr, x, z, rx, ry) in enumerate(rows)), (0.55, 3.05), lambda t: -side(t), side, 0.022, m["lace"], line=0.013, thick=0.020, steps=(24, 36))
     wrap(f, rows, (3.0, 5.35), lambda t: -0.52, lambda t: 0.52, 0.011, m["lace"], line=0.013, thick=0.014, steps=(16, 20))
+    apron = tuple((fr, x, z, rx + 0.022 * max(0.0, 1 - i / 3), ry + 0.022 * max(0.0, 1 - i / 3)) for i, (fr, x, z, rx, ry) in enumerate(rows))
+    for t, a, wide, tall in ((0.78, -0.52, 0.20, 0.17), (0.72, 0.12, 0.26, 0.12), (1.25, 0.46, 0.10, 0.16), (1.75, -0.20, 0.07, 0.12), (0.80, 0.62, 0.12, 0.18)):
+        splat(f, apron, t, a, wide, tall, m["dirt"], 0.026, seed=t * 3 + a, lobes=5, rough=0.18)
     heart = [(4.45 + 0.052 * (13 * math.cos(q) - 5 * math.cos(2 * q) - 2 * math.cos(3 * q) - math.cos(4 * q)), 0.0185 * 16 * math.sin(q) ** 3) for q in [math.tau * k / 40 for k in range(40)]]
     blot(f, rows, heart, m["heart"], 0.017)
     shell(f, rows, 2.86, 3.36, 0.013, m["bow"], steps=4, line=0.011)

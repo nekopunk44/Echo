@@ -21,10 +21,10 @@ PAW = 1.75  # во сколько раз кисть больше обычной
 def paints():
     return {
         **common(),
-        "sack": flat("ButSack", "#e8bd7a", CANVAS), "sack_low": flat("ButSackLow", "#a26a34", CANVAS), "rope": flat("ButRope", "#7a4320", CANVAS), "thread": flat("ButThread", "#2a1030", PLAIN),
-        "meat": flat("ButMeat", "#f39a7a", SKIN), "knit": flat("ButKnit", "#7646ea", COTTON), "knit_low": flat("ButKnitLow", "#371a80", COTTON), "apron": flat("ButApron", "#fff3e4", CANVAS), "apron_low": flat("ButApronLow", "#e0c4d2", CANVAS),
-        "pants": flat("ButPants", "#2b2358", DENIM), "boot": flat("ButBoot", "#18b8c8", RUBBER), "boot_low": flat("ButBootLow", "#0b6f8e", RUBBER), "sole": flat("ButSole", "#ffd23a", RUBBER),
-        "steel": flat("ButSteel", "#c3cdf5", STEEL), "steel_low": flat("ButSteelLow", "#8390d0", STEEL), "patch": flat("ButPatch", "#ff5fa6", COTTON),
+        "sack": flat("ButSack", "#bd9b6c", CANVAS), "sack_low": flat("ButSackLow", "#7a583c", CANVAS), "rope": flat("ButRope", "#5e3a2a", CANVAS), "thread": flat("ButThread", "#2a1030", PLAIN),
+        "meat": flat("ButMeat", "#cf8b72", SKIN), "knit": flat("ButKnit", "#5f5492", COTTON), "knit_low": flat("ButKnitLow", "#352d60", COTTON), "apron": flat("ButApron", "#d6cab6", CANVAS), "apron_low": flat("ButApronLow", "#a3959a", CANVAS),
+        "pants": flat("ButPants", "#2b2550", DENIM), "boot": flat("ButBoot", "#5a4a44", RUBBER), "boot_low": flat("ButBootLow", "#3a2f34", RUBBER), "sole": flat("ButSole", "#8c7044", RUBBER),
+        "steel": flat("ButSteel", "#a6adc8", STEEL), "steel_low": flat("ButSteelLow", "#6a70a0", STEEL), "dirt": flat("ButDirt", "#6c6654", CANVAS), "patch": flat("ButPatch", "#96566a", COTTON),
     }
 
 
@@ -92,6 +92,8 @@ def apron(f, m, H, C, rows, sway=(0.0, 0.0)):
 
 def stains(f, m, rows):
     g = 0.035
+    for t, a, wide, tall in ((0.30, -0.72, 0.20, 0.34), (0.22, -0.25, 0.26, 0.22), (0.30, 0.30, 0.24, 0.34), (0.24, 0.78, 0.18, 0.40), (1.10, -0.86, 0.10, 0.50), (3.0, 0.72, 0.09, 0.40)):  # земля с кладбища
+        splat(f, rows, t, a, wide, tall, m["dirt"], g - 0.002, seed=t * 4 + a, lobes=5, rough=0.16)
     splat(f, rows, 5.85, -0.20, 0.27, 0.95, m["ketchup"], g, seed=0.6, lobes=7, rough=0.16)
     for a, low, wide in ((-0.38, 4.15, 0.021), (-0.22, 3.75, 0.026), (-0.05, 4.40, 0.019)):
         drip(f, rows, a, 5.6, low, wide, m["ketchup"], g)
