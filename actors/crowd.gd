@@ -11,6 +11,7 @@ const CrowdShader := preload("res://actors/crowd.gdshader")
 const Enemy := preload("res://actors/enemy.gd")
 const Pickup := preload("res://actors/pickup.gd")
 const Art := preload("res://core/art.gd")
+const Motion := preload("res://actors/foe_motion.gd")
 
 const GROW := 256  # места в сетке добавляются такими порциями
 const MARGIN := 130.0  # за краем кадра враг виден ещё на половину роста Цензора
@@ -46,6 +47,8 @@ const STEPS := 1
 const BREATHES := 2
 const LOOKS_LEFT := 4
 const ONLY_SHADOW := 8
+const DRAWN := 16  # кадр с листа фильма, вместо вида — его номер
+const MAP_WIDTH := 256  # кадров в строке таблицы мест
 const SCENERY := 16  # с этого номера идут полосы декораций
 const KINDS := 96  # как в шейдере
 const FRONT_Z := 2  # выше героя, копий и снарядов
@@ -83,6 +86,8 @@ class Layer:
 var cam: Camera2D
 var arena  # arena_set.gd: стоячие декорации
 var actors_drawn := 0  # врагов и осколков в кадре
+var film: GDScript  # враги нынешнего фильма, нарисованные кадрами; у остальных фильмов их пока нет
+var film_sheet: Texture2D
 var _back := Layer.new()
 var _front := Layer.new()
 var _paints: Array = []  # тени, нижний слой, верхний слой
@@ -90,6 +95,7 @@ var _aspect := PackedFloat32Array()
 var _clock := 0.0
 var _scenery: Texture2D
 var _order := PackedInt64Array()
+var _step := 0.0
 
 
 ## Место врага на листе в точках: для тени от вспышки и снимка на карточке.
@@ -145,6 +151,7 @@ func _quad() -> ArrayMesh:
 ## Рассказать шейдеру, где чья ячейка: враги, осколок и полосы декораций нынешнего биома.
 func _fit_scenery() -> void:
 	_scenery = arena.sheet
+	_fit_film()
 	var cells: Array = []
 	var gait: Array = []
 	var hover: Array = []
@@ -177,7 +184,36 @@ func _fit_scenery() -> void:
 		paint.set_shader_parameter("shadow_cell", Vector4(blot.position.x, blot.position.y, blot.size.x, blot.size.y))
 
 
+## Лист врагов фильма и таблица, где на нём какой кадр.
+func _fit_film() -> void:
+	film = Motion.film_of(arena.biome)
+	film_sheet = load("res://assets/crowd/foes_%s.webp" % arena.biome) if film != null else null
+	if film == null:
+		return
+	var size := film_sheet.get_size()
+	var rows := ceili(float(film.CELLS.size()) / MAP_WIDTH)
+	var places := PackedFloat32Array()
+	places.resize(MAP_WIDTH * rows * 4)
+	for i in film.CELLS.size():
+		var cell: Array = film.CELLS[i]
+		places[i * 4] = cell[0] / size.x
+		places[i * 4 + 1] = cell[1] / size.y
+		places[i * 4 + 2] = cell[2] / size.x
+		places[i * 4 + 3] = cell[3] / size.y
+	var image := Image.create_from_data(MAP_WIDTH, rows, false, Image.FORMAT_RGBAF, places.to_byte_array())
+	var table := ImageTexture.create_from_image(image)
+	for paint: ShaderMaterial in _paints:
+		paint.set_shader_parameter("film", film_sheet)
+		paint.set_shader_parameter("film_cells", table)
+
+
+## Есть ли у этого врага кадры на листе нынешнего фильма.
+func is_drawn(kind: int) -> bool:
+	return film != null and Motion.NAMES.has(kind)
+
+
 func _process(delta: float) -> void:
+	_step = 0.0 if get_tree().paused else delta
 	if arena.sheet != _scenery:
 		_fit_scenery()
 	if not get_tree().paused:
@@ -188,7 +224,7 @@ func _process(delta: float) -> void:
 	_paints[2].set_shader_parameter("hero", arena.hero)
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	var pickups := get_tree().get_nodes_in_group("pickups")
-	_back.reserve(enemies.size() + pickups.size() + arena.pieces.size())
+	_back.reserve(enemies.size() * 2 + pickups.size() + arena.pieces.size())
 	_front.reserve(enemies.size() + arena.pieces.size())
 	var view := _view()
 	for p: Pickup in pickups:
@@ -245,7 +281,26 @@ func _view() -> Rect2:
 	return Rect2(cam.position + cam.offset - size / 2.0, size).grow(MARGIN)
 
 
+## Враг, нарисованный кадрами. Тень под ним — отдельной записью: у неё размер по росту, а не по кадру.
+func _put_drawn(e: Enemy, closest: float) -> void:
+	Motion.tick(e, _step)
+	var frame := Motion.frame_of(e, film)
+	var box := Motion.box_of(film, frame, e.kind)
+	if e.hit_flash > 0.0:
+		var grown := 1.0 + HIT_POP * e.hit_flash / Enemy.HIT_FLASH
+		box = Rect2(box.position * grown, box.size * grown)
+	var foot := e.position + Vector2(0.0, e.h / 2.0)
+	var look := Color(frame, 0.0, 0.0, DRAWN + (LOOKS_LEFT if Motion.mirrored else 0))
+	var layer := _back if foot.y < closest else _front
+	layer.put(Transform2D(0.0, box.size, 0.0, foot + box.get_center()), look, _flash_of(e))
+	var wide := Vector2(e.h * _aspect[e.kind], e.h)
+	_back.put(Transform2D(0.0, wide, 0.0, e.position), Color(e.kind, 0.0, 0.0, ONLY_SHADOW), NO_FLASH)
+
+
 func _put_enemy(e: Enemy, closest: float) -> void:
+	if is_drawn(e.kind):
+		_put_drawn(e, closest)
+		return
 	var kind: int = e.kind
 	var tall: float = e.h
 	if e.hit_flash > 0.0:

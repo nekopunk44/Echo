@@ -26,7 +26,7 @@ const RED := Color("ff3b4f")
 const NIGHT := Color("07030e")
 # Враги в эпизодах: спрайт и имя в титрах.
 const CAST := [
-	["maniac", "МАНЬЯК"],
+	["maniac", "МЯСНИК"],
 	["phantom", "ПРИЗРАК"],
 	["drone", "ДРОН"],
 	["bandit", "БАНДИТ"],

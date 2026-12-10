@@ -30,6 +30,7 @@ var hero_foot := Vector2.ZERO
 var obstacles := ObstaclesScript.new()
 var sheet: Texture2D
 var cells: Array = []  # ячейки полос в долях листа: номер в pieces -> Rect2
+var biome := ""  # имя папки биома: по нему толпа берёт врагов фильма
 var pieces: Array = []  # [номер ячейки, середина, размер (x < 0 — зеркально), линия земли]
 var flash := 0.0  # сила молнии сейчас
 var _set: GDScript  # описание биома
@@ -87,6 +88,7 @@ func open(description: GDScript) -> void:
 		sheet = null
 		return
 	sheet = load(_set.FOLDER + "set.png")
+	biome = _set.FOLDER.trim_suffix("/").get_file()
 	for item_name in _set.Cells.CELLS:
 		if not item_name in _set.FLAT:
 			_cut(item_name)

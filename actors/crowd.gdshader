@@ -2,7 +2,7 @@ shader_type canvas_item;
 
 // Толпа и стоячие декорации арены одним вызовом, по глубине: процессор сообщает только место, рост и вспышку каждого, а походку считает видеокарта.
 // INSTANCE_CUSTOM: вид (номер ячейки листа), сдвиг фазы, наклон, флаги (1 — шагает, 2 — дышит, 4 — смотрит влево,
-// 8 — здесь только тень, сам спрайт в верхнем слое). Виды от SCENERY — полосы декораций с другого листа.
+// 8 — здесь только тень, сам спрайт в верхнем слое; 16 — кадр с листа фильма, вместо вида его номер). Виды от SCENERY — полосы декораций с другого листа.
 // Тем же данным служит второй проход со is_shadow: пятно под ногами.
 
 const int KINDS = 96;
@@ -15,6 +15,8 @@ uniform vec4 shadow_cell;
 uniform bool is_shadow = false;
 uniform float clock = 0.0;  // игровое время: «Фокус» замедляет и походку
 uniform sampler2D scenery : filter_linear_mipmap;
+uniform sampler2D film : filter_linear;  // враги фильма, нарисованные кадрами
+uniform sampler2D film_cells : filter_nearest;
 uniform float flash_light = 0.0;  // молния на декорациях
 uniform vec2 hero = vec2(1e6);  // предметы перед героем тают вокруг него: за стеной его не потерять
 
@@ -25,10 +27,11 @@ varying vec2 place;
 void vertex() {
 	int kind = int(INSTANCE_CUSTOM.x + 0.5);
 	int flags = int(INSTANCE_CUSTOM.w + 0.5);
-	vec4 cell = cells[kind];
+	bool is_drawn = (flags & 16) != 0;
+	vec4 cell = is_drawn ? texelFetch(film_cells, ivec2(kind % 256, kind / 256), 0) : cells[min(kind, KINDS - 1)];
 	flash = COLOR;
-	is_scenery = kind >= SCENERY ? 1 : 0;
-	if (kind >= SCENERY) {
+	is_scenery = is_drawn ? 2 : (kind >= SCENERY ? 1 : 0);
+	if (is_scenery > 0) {
 		VERTEX *= is_shadow ? 0.0 : 1.0;
 		UV = cell.xy + vec2((flags & 4) != 0 ? 1.0 - UV.x : UV.x, UV.y) * cell.zw;
 	} else if (!is_shadow && (flags & 8) != 0) {
@@ -64,7 +67,7 @@ void fragment() {
 		float clear = mix(0.35, 1.0, smoothstep(45.0, 120.0, length(place - hero)));
 		COLOR = vec4(set_piece.rgb * (1.0 + flash_light * vec3(0.35, 0.4, 0.6)), set_piece.a * clear);
 	} else {
-		vec4 sprite = texture(TEXTURE, UV);
+		vec4 sprite = is_scenery == 2 ? texture(film, UV) : texture(TEXTURE, UV);
 		COLOR = is_shadow ? sprite : vec4(mix(sprite.rgb, flash.rgb, flash.a), sprite.a);
 	}
 }

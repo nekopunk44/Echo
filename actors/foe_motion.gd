@@ -1,0 +1,124 @@
+extends RefCounted
+## Движения врагов, нарисованных кадрами (foes_<фильм>.gd): какой кадр показать. Поведение и урон — в enemy.gd,
+## здесь только вид: походка, замах, когда герой рядом, удар в упор, испуг от попадания. Кадры есть у врагов
+## нынешнего фильма, остальные пока покачиваются одной картинкой (crowd.gdshader).
+
+const FILMS := {"horror": preload("res://actors/foes_horror.gd")}
+const NAMES := {0: "butcher", 1: "phantom", 7: "stalker", 8: "doll"}
+const UNITS := {0: 45.0, 1: 44.0, 7: 48.0, 8: 54.0}  # единиц игры в метре: рост врага в бою
+# Кругов походки на единицу пути (быстрый перебирает ногами чаще) и пределы, кругов в секунду.
+const GAIT := {0: 0.0145, 1: 0.0185, 7: 0.0098, 8: 0.0190}
+const PACE := {0: Vector2(1.1, 2.1), 1: Vector2(1.3, 2.7), 7: Vector2(2.6, 3.4), 8: Vector2(1.0, 2.0)}
+const WAIT_PACE := 0.9  # Тень в засаде: кругов в секунду
+const NEAR := 78.0  # ближе этого сверх касания — замахивается
+const FAR := 40.0  # на столько дальше отпускает замах
+const STRIKE := 16.0  # и бьёт, когда до касания осталось столько
+const RAISE_FPS := 15.0
+const CHOP_FPS := 15.0
+const HURT_FPS := 11.0
+const HURT_REST := 0.75  # с: под лучом враг не дёргается без остановки
+const HOP_TIME := 0.42  # с: сколько Кукла приходит в себя после переноса
+const HOP_EVERY := 3.0  # как в enemy.gd
+const TURN_SLACK := 0.62  # доля шага: на границе ракурсов враг не дрожит
+
+static var mirrored := false  # к последнему frame_of(): кадр отражён
+
+
+static func film_of(biome: String) -> GDScript:
+	return FILMS.get(biome)
+
+
+## Прошло delta секунд: переключить движение.
+static func tick(e: Node2D, delta: float) -> void:
+	if e.freeze_t > 0.0:
+		return
+	var kind: int = e.kind
+	var pace: Vector2 = PACE[kind]
+	var rush := 3.0 if kind == 7 else 1.0
+	e.gait += delta * (WAIT_PACE if e.stands() else clampf(e.speed * rush * GAIT[kind], pace.x, pace.y))
+	e.pose_t += delta
+	e.hurt_rest -= delta
+	if e.hit_flash > 0.0 and e.hurt_rest <= 0.0 and e.pose != "chop":
+		e.hurt_rest = HURT_REST
+		_start(e, "hurt")
+	if e.pose == "hurt" and e.pose_t * HURT_FPS < 3.0:
+		return
+	if e.blind_t > 0.0 or not is_instance_valid(e.target):
+		_start(e, "")
+		return
+	var gap: float = e.position.distance_to(e.target.position) - e.touch_r
+	if e.pose == "chop" and e.pose_t * CHOP_FPS < 6.0:
+		return
+	if gap < STRIKE and (e.pose != "raise" or e.pose_t > 0.18):
+		_start(e, "chop")
+	elif gap < NEAR or (e.pose == "raise" and gap < NEAR + FAR):
+		if e.pose != "raise":
+			_start(e, "raise")
+	else:
+		_start(e, "")
+
+
+static func _start(e: Node2D, pose: String) -> void:
+	if e.pose != pose or pose == "chop":
+		e.pose = pose
+		e.pose_t = 0.0
+
+
+## Номер кадра в листе фильма.
+static func frame_of(e: Node2D, film: GDScript) -> int:
+	var rows: Dictionary = film.ROWS[NAMES[e.kind]]
+	var side := _side(e)
+	var row := "walk"
+	var at := 0
+	match e.pose:
+		"raise":
+			row = "raise"
+			at = mini(int(e.pose_t * RAISE_FPS), 3)
+		"chop":
+			row = "chop"
+			at = mini(int(e.pose_t * CHOP_FPS), 5)
+		"hurt":
+			row = "hurt"
+			at = mini(int(e.pose_t * HURT_FPS), 2)
+		_:
+			var hop := HOP_EVERY - float(e.action_cd) if e.kind == 8 else INF
+			if hop < HOP_TIME:
+				row = "hop"
+				at = 1 + mini(int(hop / HOP_TIME * 3.0), 2)
+			elif e.kind == 8 and e.action_cd < 0.16:
+				row = "hop"
+			else:
+				if e.kind == 7 and e.stands():
+					row = "wait"
+				at = int(fposmod(e.gait + e.phase, 1.0) * rows[row][1])
+	return rows[row][0] + side * rows[row][1] + at
+
+
+## Кадр падения: их снято два ракурса, спереди и сзади. k — доля падения.
+static func fall_frame(e: Node2D, film: GDScript) -> int:
+	var row: Array = film.ROWS[NAMES[e.kind]]["fall"]
+	return row[0] + (row[1] if _side(e) > 2 else 0)
+
+
+## Ракурс от лица (0) до спины (4). Направление на экране круче, чем на земле: она сжата по высоте.
+static func _side(e: Node2D) -> int:
+	var way: Vector2 = e.way if e.in_detour else e.look
+	if e.blind_t > 0.0 and e.wander != Vector2.ZERO:
+		way = e.wander
+	elif e.kind == 7 and e.dashing:
+		way = e.way
+	var want := (PI / 2.0 - Vector2(way.x, way.y / 0.6).angle()) / (PI / 4.0)
+	if absf(wrapf(want - e.side, -4.0, 4.0)) > TURN_SLACK:
+		e.side = wrapi(roundi(want), -3, 5)
+	mirrored = e.side < 0
+	return absi(e.side)
+
+
+## Место кадра на листе и прямоугольник от ступней в единицах игры.
+static func box_of(film: GDScript, frame: int, kind: int) -> Rect2:
+	var cell: Array = film.CELLS[frame]
+	var k: float = UNITS[kind] / film.PX_PER_METER
+	var box := Rect2(cell[4] * k, cell[5] * k, cell[2] * k, cell[3] * k)
+	if mirrored:
+		box.position.x = -box.end.x
+	return box

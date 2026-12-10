@@ -1,7 +1,7 @@
 extends Node2D
 ## Враг: идёт к игроку, убивает касанием. Копии он игнорирует.
-## kind: 0 маньяк, 1 призрак, 2 дрон, 3 бандит, 4 наёмник, 5 робот, 6 Цензор (босс),
-## 7 сталкер, 8 кукла, 9 гренадёр, 10 байкер, 11 стрелок, 12 перекати-поле, 13 сканер, 14 хакер
+## kind: 0 мясник, 1 призрак, 2 дрон, 3 бандит, 4 наёмник, 5 робот, 6 Цензор (босс),
+## 7 тень, 8 кукла, 9 гренадёр, 10 байкер, 11 стрелок, 12 перекати-поле, 13 сканер, 14 хакер
 ## Самого врага рисует crowd.gd, вместе со всей толпой; здесь — только метки над ним и линия прицела.
 
 const Art := preload("res://core/art.gd")
@@ -26,14 +26,14 @@ const SPRITE_NAME := {
 	14: "hacker",
 }
 const SPRITE_H := {
-	0: 90.0,
+	0: 100.0,
 	1: 72.0,
 	2: 64.0,
 	3: 88.0,
 	4: 94.0,
 	5: 96.0,
 	6: 170.0,
-	7: 88.0,
+	7: 60.0,
 	8: 70.0,
 	9: 96.0,
 	10: 92.0,
@@ -134,6 +134,11 @@ var dashing := false
 var dash_dir := Vector2.ZERO
 var roll_angle := 0.0
 var minions: Array = []  # живые дроны, вызванные хакером
+var pose := ""  # движение поверх походки: замах, удар, испуг (foe_motion.gd)
+var pose_t := 0.0
+var gait := 0.0  # круги походки
+var hurt_rest := 0.0
+var side := 0  # ракурс: 0 — лицом, минус — отражён
 var _marks_drawn := false
 
 
@@ -489,6 +494,7 @@ func hit(dmg: float, source: String) -> void:
 		Sound.play("explosion" if kind == 6 else "enemy_die", 0.7 if kind == 6 else 1.0)
 		main.kills += 1
 		main.spawn_shards(position, kind)
+		main.drop_foe(self)
 		if mark_t > 0.0 and mark_boom_r > 0.0:
 			main.explode_at(position, mark_boom_r, mark_boom_dmg, mark_source, BoomScript.Kind.TAGS)
 		if kind == 6:
@@ -564,15 +570,26 @@ func _draw_mark(y: float) -> void:
 	swing += (0.16 + 0.7 * exp(-mark_age * 3.0)) * sin(mark_age * 8.0)
 	var knot := Vector2(15.0, y + 24.0)
 	var way := Vector2.from_angle(PI / 2.0 + swing)
-	draw_line(knot, knot + way * 11.0, Art.DARK, 4.0)
-	draw_line(knot, knot + way * 11.0, Color("fff0d2"), 1.8)
-	draw_set_transform(knot + way * 9.0, swing, Vector2.ONE * lerpf(1.9, 1.0, slap))
+	var size := Vector2.ONE * lerpf(1.9, 1.0, slap)
+	draw_mesh(FxKit.shape("mark", _mark_parts), null, Transform2D(swing, size, 0.0, knot + way * 9.0))
+
+
+## Бирка с процентом на верёвочке. Узел верёвки — на 9 выше начала бирки.
+func _mark_parts() -> Array:
 	var tag := PackedVector2Array([Vector2(0, 0), Vector2(9, 8), Vector2(9, 28), Vector2(-9, 28), Vector2(-9, 8)])
-	draw_colored_polygon(tag, Color("ff2e88"))
-	tag.append(tag[0])
-	draw_polyline(tag, Art.DARK, 3.0)
-	draw_circle(Vector2(0, 7), 2.0, Art.DARK)
-	draw_line(Vector2(4, 12), Vector2(-4, 25), Color("fff44f"), 2.4)  # процент
-	for dot: Vector2 in [Vector2(-3.8, 14.5), Vector2(3.8, 22.5)]:
-		draw_circle(dot, 2.6, Color("fff44f"))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var stroke := (Vector2(-4, 25) - Vector2(4, 12)).normalized().orthogonal() * 1.2
+	return [
+		[FxKit.box(Rect2(-2.0, -9.0, 4.0, 11.0)), Art.DARK],
+		[FxKit.box(Rect2(-0.9, -9.0, 1.8, 11.0)), Color("fff0d2")],
+		[FxKit.grown(tag, 1.5), Art.DARK],
+		[FxKit.grown(tag, -1.5), Color("ff2e88")],
+		[FxKit.disc(Vector2(0, 7), 2.0), Art.DARK],
+		[
+			PackedVector2Array(
+				[Vector2(4, 12) + stroke, Vector2(-4, 25) + stroke, Vector2(-4, 25) - stroke, Vector2(4, 12) - stroke]
+			),
+			Color("fff44f")
+		],
+		[FxKit.disc(Vector2(-3.8, 14.5), 2.6), Color("fff44f")],
+		[FxKit.disc(Vector2(3.8, 22.5), 2.6), Color("fff44f")],
+	]

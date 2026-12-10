@@ -4,6 +4,9 @@ extends RefCounted
 const AttackScript := preload("res://actors/enemy_attack.gd")
 const CrowdScript := preload("res://actors/crowd.gd")
 const CrowdCells := preload("res://actors/crowd_cells.gd")
+const Boom := preload("res://fx/boom.gd")
+const Motion := preload("res://actors/foe_motion.gd")
+const FoeFall := preload("res://fx/foe_fall.gd")
 
 var t
 
@@ -18,6 +21,9 @@ func run() -> void:
 	for k in range(7, 15):
 		await _check_kind(k)
 	await _check_crowd()
+	await _check_mess()
+	_check_films()
+	await _check_drawn()
 	await _check_hacker_cap()
 	await _check_tumbleweed_despawn()
 	await _check_grenade_kills()
@@ -38,6 +44,78 @@ func _check_kind(kind: int) -> void:
 	e.hp = 500.0
 	await t._frames(240)
 	t._expect(t.main.state == t.main.State.PLAY, "враг kind=%d нарушил ход боя: state=%d" % [kind, t.main.state])
+
+
+## Листы врагов: у каждого движения есть все кадры, и они внутри листа.
+func _check_films() -> void:
+	for biome: String in Motion.FILMS:
+		var film: GDScript = Motion.film_of(biome)
+		var sheet: Texture2D = load("res://assets/crowd/foes_%s.webp" % biome)
+		var bounds := Rect2(Vector2.ZERO, sheet.get_size())
+		for cell: Array in film.CELLS:
+			t._expect(bounds.encloses(Rect2(cell[0], cell[1], cell[2], cell[3])), "враги %s: кадр вне листа" % biome)
+		var next := 0
+		for foe: String in film.ROWS:
+			for row: String in film.ROWS[foe]:
+				var place: Array = film.ROWS[foe][row]
+				t._expect(place[0] == next, "враги %s: ряд %s у %s сбился" % [biome, row, foe])
+				next += place[1] * (2 if row == "fall" else 5)
+			for row: String in ["walk", "raise", "chop", "hurt", "fall"]:
+				t._expect(film.ROWS[foe].has(row), "у врага %s нет движения %s" % [foe, row])
+		t._expect(next == film.CELLS.size(), "враги %s: кадров %d вместо %d" % [biome, film.CELLS.size(), next])
+
+
+## Нарисованный враг замахивается рядом с героем, пугается попадания, а убитый падает.
+func _check_drawn() -> void:
+	var main = t.main
+	var was: int = main.genre
+	main.genre = 0
+	main.backdrop.set_genre(0)
+	for kind: int in Motion.NAMES:
+		main._clear_world()
+		main.spawn_timer = 999.0
+		main.wave_timer = 999.0
+		main.take_time = 0.0
+		main.invuln = 99.0
+		await t._frames(2)
+		t._expect(main.crowd.is_drawn(kind), "у врага kind=%d нет кадров в «Ужасах»" % kind)
+		var enemy = main.spawner.spawn_enemy(kind, main.player.position + Vector2(-330.0, 0.0))
+		enemy.hp = 1000.0
+		enemy.speed = 0.0
+		await t._frames(6)
+		t._expect(enemy.pose == "", "враг kind=%d замахнулся издалека" % kind)
+		enemy.hit(1.0, "player")
+		await t._frames(2)
+		t._expect(enemy.pose == "hurt", "враг kind=%d не испугался попадания" % kind)
+		enemy.position = main.player.position + Vector2(-90.0, 0.0)
+		await t._frames(24)
+		t._expect(enemy.pose in ["raise", "chop"], "враг kind=%d рядом, а не замахнулся" % kind)
+		t._expect(enemy.side > 0, "враг kind=%d смотрит не на героя: ракурс %d" % [kind, enemy.side])
+		enemy.hit(1e6, "player")
+		await t._frames(2)
+		t._expect(FoeFall.alive == 1, "убитый kind=%d не упал" % kind)
+		await t._frames(90)
+		t._expect(FoeFall.alive == 0, "упавший kind=%d не растаял" % kind)
+	main.invuln = 0.0
+	main.genre = was
+	main.backdrop.set_genre(was)
+
+
+## Каша из взрывов: сколько бы копий ни стреляло, рисуется не больше предела, а урон получают все.
+func _check_mess() -> void:
+	t.main._clear_world()
+	await t._frames(2)
+	var spot: Vector2 = t.main.player.position + Vector2(900.0, 0.0)
+	var enemy = t.main.spawner.spawn_enemy(0, spot)
+	enemy.hp = 1000.0
+	enemy.speed = 0.0
+	for i in 60:
+		t.main.explode_at(spot, 60.0, 1.0, "ghost" if i % 2 else "player", Boom.Kind.POPCORN)
+	t._expect(Boom.alive <= t.main.BOOMS_MAX, "взрывов на экране %d" % Boom.alive)
+	t._expect(enemy.hp <= 940.0, "в каше потерялся урон: осталось %.1f" % enemy.hp)
+	enemy.queue_free()
+	await t._frames(150)
+	t._expect(Boom.alive == 0, "взрывы не погасли: %d" % Boom.alive)
 
 
 func _check_hacker_cap() -> void:

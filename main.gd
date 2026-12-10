@@ -8,10 +8,12 @@ const PlayerScript := preload("res://actors/player.gd")
 const GhostScript := preload("res://actors/ghost.gd")
 const EnemyScript := preload("res://actors/enemy.gd")
 const CrowdScript := preload("res://actors/crowd.gd")
+const FoeFallScript := preload("res://fx/foe_fall.gd")
 const BoomScript := preload("res://fx/boom.gd")
 const Ground := preload("res://fx/ground.gd")
 const WeaponsScript := preload("res://weapons/weapons.gd")
 const BurstScript := preload("res://fx/glitch_burst.gd")
+const LeftHand := preload("res://actors/left_hand.gd")
 const CassettesScript := preload("res://core/cassettes.gd")
 const HitFxScript := preload("res://fx/hit_fx.gd")
 const PickupScript := preload("res://actors/pickup.gd")
@@ -60,6 +62,11 @@ const GHOST_DMG := 0.6  # урон копии относительно игро�
 const CAMPAIGN_TAKES := 12
 const BOSS_EVERY := 3
 const MAX_ACTIVE_GHOSTS := 5
+# Сколько взрывов разом рисуется: у копий полных — столько, дальше упрощённые, потом только звёзды. Пять копий
+# с попкорн-пушкой держали на экране сотню взрывов, и на третьей локации игра теряла половину кадров.
+const BOOMS_COPY := 4
+const BOOMS_FULL := 10
+const BOOMS_MAX := 22
 
 # Кассеты-жанры: какие враги идут в каком жанре (kind см. enemy.gd). Пока выбирается случайно на старте забега.
 const GENRES := [
@@ -87,6 +94,7 @@ var kills := 0
 
 # опыт и плёнки
 var loadout
+var crowd
 var xp := 0
 var level := 1
 var pending: Array = []  # очередь выборов: {"key", "title"}
@@ -145,7 +153,7 @@ func _ready() -> void:
 	add_child(backdrop)
 	cam = JuiceScript.new()
 	add_child(cam)
-	var crowd := CrowdScript.new()
+	crowd = CrowdScript.new()
 	crowd.cam = cam
 	crowd.arena = backdrop.arena_set
 	add_child(crowd)  # под героем и копиями: в гуще их видно всегда
@@ -387,6 +395,7 @@ func _complete_take() -> void:
 	for p in get_tree().get_nodes_in_group("pickups"):
 		p.collect()
 	Recorder.finish_take()
+	LeftHand.prepare(Recorder.hero, loadout.levels.keys(), true)  # этим же оружием в новом дубле бьёт копия
 	cassettes.add_take(genre)
 	take += 1
 	state = State.REWIND
@@ -579,6 +588,7 @@ func _roll_choices() -> void:
 	)
 	if choices.is_empty():
 		choices = ["intermission"]
+	LeftHand.prepare(Recorder.hero, choices, false)  # пока игрок читает карточки, листы успеют загрузиться
 
 
 func _on_picked(id: String) -> void:
@@ -775,20 +785,36 @@ func explode_at(pos: Vector2, radius: float, dmg: float, source: String, kind: i
 		if Ground.far(e.position - pos) <= radius + e.hit_r * 0.5:
 			e.hit(dmg, source)
 	Sound.play("explosion", 1.25 if radius < 90.0 else 1.0, -5.0 if radius < 90.0 else 0.0)
+	var is_copy := source == "ghost"
+	if BoomScript.alive >= (BOOMS_FULL if is_copy else BOOMS_MAX):  # взрывов целая каша: хватит звезды
+		hit_fx.add_pow(pos, radius * 0.8, source)
+		return
 	var fx := BoomScript.new()
+	fx.is_light = BoomScript.alive >= (BOOMS_COPY if is_copy else BOOMS_FULL)
 	fx.kind = kind
 	fx.position = pos
 	fx.radius = radius
-	if source == "ghost":
+	if is_copy:
 		fx.color = Art.CYAN
 	add_child(fx)
 
 
 func spawn_burst(pos: Vector2, col: Color) -> void:
+	if BurstScript.alive >= BurstScript.CROWDED:
+		return
 	var b := BurstScript.new()
 	b.position = pos
 	b.col = col
 	add_child(b)
+
+
+## Убитый падает: только у врагов, нарисованных кадрами.
+func drop_foe(e: Node2D) -> void:
+	if not crowd.is_drawn(e.kind) or FoeFallScript.alive >= FoeFallScript.CROWDED:
+		return
+	var body := FoeFallScript.new()
+	body.take(e, crowd.film, crowd.film_sheet)
+	add_child(body)
 
 
 ## Осколки опыта за убитого врага: малый 1, средний 5, крупный 25 (с босса).
