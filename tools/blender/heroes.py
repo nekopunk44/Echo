@@ -471,7 +471,7 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         wide, spare = WIDER[name]
         low, high = low - spare, high + spare
     if action in left_hand.NAMES:
-        high += left_sets.BAT_ROOM if action.startswith("hit") else left_sets.HEADROOM
+        high += left_sets.BAT_ROOM if action.startswith("hit") or item == "bat" else left_sets.HEADROOM
         wide += left_sets.ELBOW_ROOM if action.startswith("hit") else 0.0
     figure.root.rotation_euler = (0, 0, turn)
     heading = V((0, -1, height)).normalized()

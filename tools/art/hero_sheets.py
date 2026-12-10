@@ -195,7 +195,7 @@ def battle(hero, folder, out, sheet_name, tail, rows):
     bases = {n: [p[: -len("_ink.png")] for p in sorted(glob.glob(os.path.join(folder, "%s_%s_*_ink.png" % (hero, n))))] for n in names}
     view = FIGHT_VIEWS.get(hero, FIGHT)
     if not sheet_name.endswith(("_fight", "_between")):
-        view = {**view, "high": view["high"] + (left_sets.BAT_ROOM if names[0].startswith("hit") else left_sets.HEADROOM)}
+        view = {**view, "high": view["high"] + (left_sets.BAT_ROOM if names[0].startswith(("hit", "gain-bat")) else left_sets.HEADROOM)}
     frames, foot = frames_of([b for n in names for b in bases[n]], view)
     below = frames[0].height - foot[1]
     widest, tallest = max(frame.width for frame in frames), max(frame.height for frame in frames)
