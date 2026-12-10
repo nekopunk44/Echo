@@ -2,10 +2,12 @@ extends RefCounted
 ## Герой в бою. Нарисованные кадрами (hero_cells.gd) бегут, стоят, бросают своё оружие и пугаются удара. Снято девять
 ## ракурсов от лица до спины, левая половина круга — отражение: всего шестнадцать направлений. Остальные пока — один
 ## спрайт с покачиванием. Объект общий для героя и копий: копии рисуются белой маской.
-## Кадры идут рывками, как в рисованном кино: между ними ничего не сглаживается.
+## Между каждыми двумя кадрами основного листа есть промежуточный — на втором листе (hero_between.gd). Время движений
+## считается в кадрах основного: вторая половина кадра и показывает промежуточный.
 
 const Art := preload("res://core/art.gd")
 const Cells := preload("res://actors/hero_cells.gd")
+const Between := preload("res://actors/hero_between.gd")
 const LeftHand := preload("res://actors/left_hand.gd")
 const Lamps := preload("res://actors/hero_glass.gd")
 
@@ -48,9 +50,12 @@ const SLIT_SPEED := 24.0
 var flip := false
 var left: LeftHand  # что в левой руке
 var _cells: Dictionary = {}
+var _between: Dictionary = {}  # промежуточные кадры тех же рядов
 var _thrown: Array = []
 var _sheet: Texture2D
 var _mask: Texture2D
+var _between_sheet: Texture2D
+var _between_mask: Texture2D
 var _clock := 0.0
 var _move := ""  # движение поверх бега и стойки: toss, hurt, замах wind и свет фонаря shine
 var _move_clock := 0.0
@@ -84,6 +89,10 @@ func _init(hero: String) -> void:
 		_toss_fps = TOSS_FPS.get(hero, MOVE_FPS["toss"])
 		_sheet = load("res://assets/heroes/%s_fight.webp" % hero)
 		_mask = load("res://assets/heroes/%s_mask.png" % hero)
+		if Between.CELLS.has(hero):
+			_between = Between.CELLS[hero]
+			_between_sheet = load("res://assets/heroes/%s_between.webp" % hero)
+			_between_mask = load("res://assets/heroes/%s_between_mask.png" % hero)
 	else:
 		_sheet = load("res://assets/hero_%s.png" % hero)
 		_mask = load("res://assets/hero_%s_silhouette.png" % hero)
@@ -294,15 +303,20 @@ func lamp() -> Vector2:
 		return _on_body(left.spot("glass", _left_frame(), _view))
 	var is_scared := _move == "hurt"  # луч ещё горит, а рука с фонарём взлетела
 	var row: Array = _glass[("hurt" if is_scared else "dash" if _is_walking else "toss") + "_v%d" % _view]
-	var i := posmod(floori(_clock), row.size()) if _is_walking else _shine_frame(row.size())
-	var spot: Array = row[mini(int(_move_clock), row.size() - 1) if is_scared else i]
-	return _on_body(Vector2(spot[0], spot[1]))
+	var last := row.size() - 1
+	var now := fposmod(_half(_clock), row.size()) if _is_walking else _shine_frame(row.size())
+	if is_scared:
+		now = minf(_half(_move_clock), last)
+	var i := int(now)
+	var next := i + 1 if i < last else 0 if _is_walking else RAISE
+	var from := Vector2(row[i][0], row[i][1])
+	return _on_body(from.lerp(Vector2(row[next][0], row[next][1]), now - i))
 
 
 ## Кадр света стоя: вскинул фонарь — и дальше по кругу.
-func _shine_frame(count: int) -> int:
-	var i := int(_move_clock) if _move == "shine" else RAISE
-	return i if i < RAISE else RAISE + (i - RAISE) % (count - RAISE)
+func _shine_frame(count: int) -> float:
+	var now := _half(_move_clock) if _move == "shine" else float(RAISE)
+	return now if now < RAISE else RAISE + fmod(now - RAISE, count - RAISE)
 
 
 ## Герой бьёт с размаха, а не бросает.
@@ -356,37 +370,57 @@ func _cell() -> Array:
 	return left.cell(_left_frame(), _view) if _is_left() else _body_cell()
 
 
+## Время с точностью до половины кадра: на второй половине показывают промежуточный.
+func _half(time: float) -> float:
+	return floorf(time * 2.0) / 2.0
+
+
+## Кадр ряда в миг time (в кадрах основного листа).
+func _at(row: String, time: float) -> Array:
+	var i := int(time)
+	if time - i >= 0.5 and _between.has(row) and i < _between[row].size() and not _between[row][i].is_empty():
+		return _between[row][i]
+	return _cells[row][i]
+
+
 func _body_cell() -> Array:
 	var side := "_v%d" % _view
 	if _is_walking and _windup == 0 and _move in ["toss", "catch", "wind"]:
 		return _running_cell(side)
 	if _move == "wind":
-		return _cells["toss" + side][mini(int(_move_clock), maxi(_windup, _draw) - 1)]
+		return _at("toss" + side, minf(_half(_move_clock), maxi(_windup, _draw) - 1.0))
 	if _move == "toss" and _windup > 0:  # на роликах бьёт на ходу так же, как стоя
 		var rest := _move_clock
 		var blow := 0
 		while blow < _blows.size() - 1 and rest >= _blows[blow]:
 			rest -= _blows[blow]
 			blow += 1
-		return _cells["toss" + side][_windup + blow]
+		return _at("toss" + side, _windup + blow + (0.5 if rest >= _blows[blow] / 2.0 else 0.0))
 	if _move == "shine":
-		var lit: Array = _cells[("dash" if _is_walking else "toss") + side]
-		return lit[posmod(floori(_clock), lit.size()) if _is_walking else _shine_frame(lit.size())]
+		var lit := ("dash" if _is_walking else "toss") + side
+		var count: int = _cells[lit].size()
+		return _at(lit, fposmod(_half(_clock), count) if _is_walking else _shine_frame(count))
 	if _move != "" and _move != "gain":
-		var row: Array = _cells[_move + side]
-		return row[mini(int(_move_clock), row.size() - 1)]
-	var cycle: Array = _cells[("walk" if _is_walking else "idle") + side]
-	return cycle[posmod(floori(_clock), cycle.size())]
+		return _at(_move + side, minf(_half(_move_clock), _cells[_move + side].size() - 1.0))
+	var cycle := ("walk" if _is_walking else "idle") + side
+	return _at(cycle, fposmod(_half(_clock), _cells[cycle].size()))
 
 
 ## То же поверх бега: на каждую ногу своя четвёрка кадров — замах (если он есть), бросок и остальное или поимка.
 func _running_cell(side: String) -> Array:
-	var step := int(_move_clock)
+	var step := _half(_move_clock)
 	if _move == "wind":
-		step = 0
+		step = 0.0
 	elif _move == "toss":
 		step += mini(_draw, 1) - _draw
-	return _cells[("snatch" if _move == "catch" else "dash") + side][_stride + mini(step, 3)]
+	return _at(("snatch" if _move == "catch" else "dash") + side, _stride + minf(step, 3.0))
+
+
+## Лист, на котором лежит кадр: у промежуточных он второй, это их последнее число.
+func _sheet_of(cell: Array, is_mask: bool = false) -> Texture2D:
+	if cell.size() > 6:
+		return _between_mask if is_mask else _between_sheet
+	return _mask if is_mask else _sheet
 
 
 func draw(ci: CanvasItem, ofs: Vector2, tint: Color) -> void:
@@ -394,7 +428,9 @@ func draw(ci: CanvasItem, ofs: Vector2, tint: Color) -> void:
 		Art.sprite(ci, _sheet, SPRITE_H, flip, _bob, tint, ofs, _lean, _breath)
 		return
 	var cell := _cell()
-	_put(ci, left.sheet(left.body(_left_frame())) if _is_left() else _sheet, 1.0, ofs, tint, 0.0, cell[3], cell)
+	_put(
+		ci, left.sheet(left.body(_left_frame())) if _is_left() else _sheet_of(cell), 1.0, ofs, tint, 0.0, cell[3], cell
+	)
 	if _is_left() and left.item != "":
 		cell = left.item_cell(_left_frame(), _view)
 		if cell.is_empty():
@@ -415,7 +451,8 @@ func draw_copy(ci: CanvasItem, ofs: Vector2, strength: float, time: float) -> vo
 		Art.sprite(ci, _sheet, SPRITE_H, flip, _bob, pale, ofs, _lean, _breath)
 		return
 	if not _is_left():
-		_slit(ci, _sheet, _mask, _cell(), ofs, [red, cyan, pale], time)
+		var cell := _cell()
+		_slit(ci, _sheet_of(cell), _sheet_of(cell, true), cell, ofs, [red, cyan, pale], time)
 		return
 	var body := left.body(_left_frame())
 	_slit(ci, left.sheet(body), left.sheet(body, true), _cell(), ofs, [red, cyan, pale], time)

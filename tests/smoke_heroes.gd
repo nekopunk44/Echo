@@ -3,6 +3,7 @@ extends RefCounted
 ## и возвращают героя к бегу с той же ноги.
 
 const Cells := preload("res://actors/hero_cells.gd")
+const Between := preload("res://actors/hero_between.gd")
 const BeamScript := preload("res://weapons/beam.gd")
 const LeftCells := preload("res://actors/left_cells.gd")
 const HeroSprite := preload("res://actors/hero_sprite.gd")
@@ -34,6 +35,7 @@ func _init(host) -> void:
 func run() -> void:
 	for hero in Cells.CELLS:
 		_check_cells(hero)
+		_check_between(hero)
 		if HeroSprite.new(hero).has_lamp():
 			_check_lamp(hero)
 		else:
@@ -204,6 +206,31 @@ func _check_cells(hero: String) -> void:
 				t._expect(is_inside, "герой %s: кадр %s вне листа" % [hero, c])
 
 
+## Промежуточные кадры: внутри своего листа, а круг бега — шестнадцать разных кадров, а не восемь.
+func _check_between(hero: String) -> void:
+	var sheet: Texture2D = load("res://assets/heroes/%s_between.webp" % hero)
+	var mask: Texture2D = load("res://assets/heroes/%s_between_mask.png" % hero)
+	t._expect(mask.get_size() * 2.0 == sheet.get_size(), "герой %s: вторая маска не вдвое мельче листа" % hero)
+	for row: String in Cells.CELLS[hero]:
+		t._expect(Between.CELLS[hero].has(row), "герой %s: ряд %s без промежуточных кадров" % [hero, row])
+		for c: Array in Between.CELLS[hero].get(row, []):
+			var is_inside := (
+				c.is_empty() or Rect2(Vector2.ZERO, sheet.get_size()).encloses(Rect2(c[0], c[1], c[2], c[3]))
+			)
+			t._expect(is_inside, "герой %s: промежуточный кадр %s вне листа" % [hero, c])
+	var sprite := HeroSprite.new(hero)
+	var seen := {}
+	for i in 60:
+		_run_for(sprite, 1.0, 1)
+		seen[sprite._cell()] = true
+	t._expect(seen.size() == 16, "герой %s: в беге разных кадров %d" % [hero, seen.size()])
+
+
+## Кадры ряда с обоих листов.
+func _frames(hero: String, row: String) -> Array:
+	return Cells.CELLS[hero][row] + Between.CELLS[hero][row]
+
+
 func _check_moves(hero: String) -> void:
 	var sprite := HeroSprite.new(hero)
 	_run_for(sprite, 1.0, 20)
@@ -228,7 +255,10 @@ func _check_moves(hero: String) -> void:
 		sprite.wind_up()
 		_run_for(sprite, 0.0, 1)
 		var cell: Array = sprite._cell()
-		t._expect(cell in Cells.CELLS[hero]["toss_v4"].slice(0, 2), "герой %s: замах сорвался" % hero)
+		t._expect(
+			cell in Cells.CELLS[hero]["toss_v4"].slice(0, 2) + Between.CELLS[hero]["toss_v4"].slice(0, 1),
+			"герой %s: замах сорвался" % hero
+		)
 	_run_for(sprite, 0.0, 10)
 	t._expect(sprite._move == "", "герой %s: замах не отпустили" % hero)
 
@@ -278,9 +308,8 @@ func _check_catch(hero: String) -> void:
 		var sprite := HeroSprite.new(hero)
 		_run_for(sprite, ratio, 10)
 		sprite.wind_up()
-		var rows: Dictionary = Cells.CELLS[hero]
-		var throws: Array = rows["toss_v4" if ratio == 0.0 else "dash_v4"]
-		var catches: Array = rows["catch_v4" if ratio == 0.0 else "snatch_v4"]
+		var throws := _frames(hero, "toss_v4" if ratio == 0.0 else "dash_v4")
+		var catches := _frames(hero, "catch_v4" if ratio == 0.0 else "snatch_v4")
 		t._expect(sprite._cell() in throws and not sprite.catch_tape(), "герой %s: замаха нет" % hero)
 		sprite.toss()
 		t._expect(sprite._cell() in throws and not sprite.catch_tape(), "герой %s: ловит занятой рукой" % hero)
@@ -297,7 +326,7 @@ func _check_lamp(hero: String) -> void:
 		for i in 40:
 			sprite.shine()
 			_run_for(sprite, ratio, 1)
-			var row: Array = Cells.CELLS[hero][("toss" if ratio == 0.0 else "dash") + "_v4"]
+			var row := _frames(hero, ("toss" if ratio == 0.0 else "dash") + "_v4")
 			var cell: Array = sprite._cell()
 			t._expect(cell in row, "герой %s: фонарь опустился, пока луч горит" % hero)
 			var frame := Rect2(cell[4], cell[5], cell[2], cell[3]).grow(4.0)
