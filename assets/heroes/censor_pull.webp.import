@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/censor_pull.webp-b1414726a5e0224607e85049ef79
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.92
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

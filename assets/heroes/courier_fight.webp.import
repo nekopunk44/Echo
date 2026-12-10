@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/courier_fight.webp-aa7bf4314c67c5ef8c8aea5f07
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.92
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/courier_throw.webp-49e4a9b7d830376a35fb83ad0c
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.92
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
