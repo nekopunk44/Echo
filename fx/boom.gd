@@ -36,7 +36,10 @@ const PAINTS := {
 	Kind.ARMOR: [Color("18b4e8"), Color("d8fbff"), [Color("18d4e8"), Color("d8fbff"), Color("7a3ae0")]],
 }
 
+static var alive := 0
+
 var kind := Kind.FIRE
+var is_light := false  # взрывов на экране много: без волны, дыма и мелочи, обломки гаснут сразу
 var radius := 100.0
 var reach := 0.0  # докуда идёт волна по земле, если дальше самой звезды
 var color := Color.TRANSPARENT  # свой цвет края, если нужен: взрывы копий голубые
@@ -55,6 +58,7 @@ var _puffs: Array = []  # [направление, дальность, разм�
 
 func _ready() -> void:
 	add_to_group("fx")
+	alive += 1
 	var edge: Color = PAINTS[kind][0] if color.a == 0.0 else color
 	var hot: Color = PAINTS[kind][1]
 	_look = ShaderMaterial.new()
@@ -91,18 +95,13 @@ func _ready() -> void:
 	_star.material = _look
 	_star.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_star)
-	var wave := GroundWave.new()
-	wave.mode = GroundWave.Mode.SHOCK
-	wave.radius = maxf(radius, reach)
-	wave.color = edge.lerp(hot, 0.35)
-	wave.life = 0.42
-	wave.grow = 0.16
-	add_child(wave)
-	if kind == Kind.POPCORN:
-		_floor = Ground.layer(self, _draw_landed)
-	elif kind == Kind.FIRE:
-		_floor = Ground.layer(self, _draw_burn)
-	var count := 11 if radius >= BIG else 6
+	if is_light:
+		_salt.clear()
+		_paper.clear()
+		_rest = _life + 0.12
+	else:
+		_add_floor(edge, hot)
+	var count := 3 if is_light else 11 if radius >= BIG else 6
 	for i in count:
 		var way := Vector2.from_angle((i + randf()) * TAU / count)
 		var paint: Color = PAINTS[kind][2][i % 3]
@@ -119,7 +118,7 @@ func _ready() -> void:
 				paint
 			]
 		)
-	var clouds := 8 if radius >= BIG else 5
+	var clouds := 0 if is_light else 8 if radius >= BIG else 5
 	for i in clouds:
 		_puffs.append(
 			[
@@ -129,6 +128,25 @@ func _ready() -> void:
 			]
 		)
 	_show_star()
+
+
+func _exit_tree() -> void:
+	alive -= 1
+
+
+## Волна по земле и слой под ногами: подпалина или упавшие зёрна.
+func _add_floor(edge: Color, hot: Color) -> void:
+	var wave := GroundWave.new()
+	wave.mode = GroundWave.Mode.SHOCK
+	wave.radius = maxf(radius, reach)
+	wave.color = edge.lerp(hot, 0.35)
+	wave.life = 0.42
+	wave.grow = 0.16
+	add_child(wave)
+	if kind == Kind.POPCORN:
+		_floor = Ground.layer(self, _draw_landed)
+	elif kind == Kind.FIRE:
+		_floor = Ground.layer(self, _draw_burn)
 
 
 func _process(delta: float) -> void:
@@ -168,7 +186,7 @@ func _draw() -> void:
 		_draw_grains(self, false)
 		return
 	var fade := 1.0 - smoothstep(0.6, 1.0, time / _rest)
-	if kind == Kind.TAGS:
+	if kind == Kind.TAGS and not is_light:
 		_draw_paper(fade)
 	elif kind == Kind.FIRE:
 		fade = 1.0 - smoothstep(0.9, 1.3, time)
@@ -176,9 +194,9 @@ func _draw() -> void:
 		_draw_smoke()
 	for bit: Array in _bits:
 		var spot := Vector2(bit[0].x, bit[0].y * Ground.SQUASH + Ground.FEET - bit[2] - 8.0)
-		draw_set_transform(spot, bit[4], Vector2.ONE * bit[6])
-		_draw_bit(bit[7], fade)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var paint: Color = bit[7]
+		var piece := FxKit.shape("bit%d%s" % [kind, paint.to_html()], _bit_parts.bind(paint))
+		draw_mesh(piece, null, Transform2D(bit[4], Vector2.ONE * bit[6], 0.0, spot), Color(1, 1, 1, fade))
 
 
 ## Пар над лопнувшим зерном и соль, которая летит веером.
@@ -225,23 +243,21 @@ func _draw_receipt(side: float, age: float, flown: float, fade: float) -> void:
 		var out := side * radius * (0.16 + 0.86 * k * flown)
 		var rise := -radius * 0.62 * sin(k * 2.5) * flown + 74.0 * age * age * (0.3 + k)
 		line.append(Vector2(out, rise + 7.0 * sin(k * 8.0 - age * 9.0)))
-	var left := PackedVector2Array()
-	var right := PackedVector2Array()
-	for i in count:
-		var way := (line[mini(i + 1, count - 1)] - line[maxi(i - 1, 0)]).normalized().orthogonal()
-		left.append(line[i] + way * 8.0)
-		right.append(line[i] - way * 8.0)
+	var bag := FxKit.new_bag()
+	for layer in 2:
+		var half := PackedFloat32Array()
+		var tints := PackedColorArray()
+		for i in count:
+			half.append(9.2 if layer == 0 else 6.8)
+			tints.append(Color(INK if layer == 0 else PAPER, fade))
+		FxKit.band(bag, line, half, tints)
 	for i in count - 1:
-		var piece := PackedVector2Array([left[i], left[i + 1], right[i + 1], right[i]])
-		if Geometry2D.triangulate_polygon(piece).is_empty():
-			continue
-		draw_colored_polygon(piece, Color(PAPER, fade))
 		var middle := (line[i] + line[i + 1]) / 2.0
-		var aside := (left[i] - right[i]).normalized()
-		draw_line(middle - aside * 4.5, middle + aside * (4.5 if i % 3 else 0.5), Color(INK, 0.65 * fade), 1.6)
-	draw_polyline(left, Color(INK, fade), 2.4)
-	draw_polyline(right, Color(INK, fade), 2.4)
-	draw_line(left[count - 1], right[count - 1], Color(INK, fade), 2.4)
+		var aside := (line[i + 1] - line[i]).normalized().orthogonal()
+		var row := PackedVector2Array([middle - aside * 4.5, middle + aside * (4.5 if i % 3 else 0.5)])
+		var ink := Color(INK, 0.65 * fade)
+		FxKit.band(bag, row, PackedFloat32Array([0.8, 0.8]), PackedColorArray([ink, ink]))
+	FxKit.flush_bands(self, bag)
 
 
 ## Зёрна: пока летят — поверх фигур, упали — под ногами. canvas — слой, в который рисуют.
@@ -288,24 +304,20 @@ func _puff(spot: Vector2, size: float, tint: Color) -> void:
 	draw_texture_rect(FxKit.disc_texture(), Rect2(spot - Vector2.ONE * size, Vector2.ONE * size * 2.0), false, tint)
 
 
-func _draw_bit(paint: Color, fade: float) -> void:
-	var line := Color(INK, fade)
-	var fill := Color(paint, fade)
-	match kind:
-		Kind.TAGS:
-			_plate([Vector2(-9, -6), Vector2(4, -6), Vector2(10, 0), Vector2(4, 6), Vector2(-9, 6)], fill, line)
-			draw_circle(Vector2(4, 0), 1.8, line)
-		Kind.ARMOR:
-			_plate([Vector2(-8, -5), Vector2(3, -9), Vector2(9, 2), Vector2(-2, 8)], fill, line)
-		_:
-			_plate([Vector2(-7, -4), Vector2(2, -7), Vector2(8, 0), Vector2(1, 6), Vector2(-6, 4)], fill, line)
-
-
-func _plate(shape: PackedVector2Array, fill: Color, line: Color) -> void:
-	draw_colored_polygon(shape, fill)
-	var ring := shape.duplicate()
-	ring.append(shape[0])
-	draw_polyline(ring, line, 2.5)
+## Обломок одной сеткой: тушь по краю, краска внутри.
+func _bit_parts(paint: Color) -> Array:
+	var outline: Array = (
+		{
+			Kind.TAGS: [Vector2(-9, -6), Vector2(4, -6), Vector2(10, 0), Vector2(4, 6), Vector2(-9, 6)],
+			Kind.ARMOR: [Vector2(-8, -5), Vector2(3, -9), Vector2(9, 2), Vector2(-2, 8)],
+		}
+		. get(kind, [Vector2(-7, -4), Vector2(2, -7), Vector2(8, 0), Vector2(1, 6), Vector2(-6, 4)])
+	)
+	var plate := PackedVector2Array(outline)
+	var parts := [[FxKit.grown(plate, 1.25), INK], [FxKit.grown(plate, -1.25), paint]]
+	if kind == Kind.TAGS:
+		parts.append([FxKit.disc(Vector2(4, 0), 1.8), INK])
+	return parts
 
 
 ## Подпалина: тёмная клякса с рваным краем. У гранаты край тлеет и гаснет, над ним искры.

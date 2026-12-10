@@ -36,6 +36,10 @@ theme/custom_font="res://assets/fonts/ui.tres"
 
 pointing/emulate_touch_from_mouse=true
 
+[physics]
+
+common/max_physics_steps_per_frame=3
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

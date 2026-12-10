@@ -6,6 +6,9 @@ const FxKit := preload("res://fx/fx_kit.gd")
 
 const LIFE := 0.34
 const INK := Color("120a26")
+const CROWDED := 12
+
+static var alive := 0
 
 var way := Vector2.RIGHT
 var far := 36.0
@@ -16,7 +19,12 @@ var _floor: Node2D
 
 func _ready() -> void:
 	add_to_group("fx")
+	alive += 1
 	_floor = Ground.layer(self, _draw_dust)
+
+
+func _exit_tree() -> void:
+	alive -= 1
 
 
 func _process(delta: float) -> void:

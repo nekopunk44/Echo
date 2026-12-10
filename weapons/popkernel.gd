@@ -30,7 +30,7 @@ func _physics_process(delta: float) -> void:
 	position += vel * delta
 	travelled += vel.length() * delta
 	var boom := travelled >= max_range
-	if not boom:
+	if not boom and (Engine.get_physics_frames() + get_instance_id() / 2) % 2 == 0:  # через тик: зерно не проскочит
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if not e.dead and Ground.far(e.position - position) < radius * 0.7 + e.hit_r * 0.5:  # подрыв рядом с врагом
 				boom = true

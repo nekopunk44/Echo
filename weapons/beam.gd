@@ -136,12 +136,12 @@ func _draw() -> void:
 
 ## Пятно света: ярче к середине.
 func _draw_pool(center: Vector2, size: Vector2, tint: Color) -> void:
-	var colors := PackedColorArray([tint, tint, tint])
+	var points := PackedVector2Array([center])
+	var uvs := PackedVector2Array([Vector2.ZERO])
+	var order := PackedInt32Array()
 	for i in POOL_SIDES:
-		var a := Vector2.from_angle(TAU * i / POOL_SIDES) * size
-		var b := Vector2.from_angle(TAU * (i + 1) / POOL_SIDES) * size
-		draw_polygon(
-			PackedVector2Array([center, center + a, center + b]),
-			colors,
-			PackedVector2Array([Vector2.ZERO, Vector2(0, 1), Vector2(0, 1)])
-		)
+		points.append(center + Vector2.from_angle(TAU * i / POOL_SIDES) * size)
+		uvs.append(Vector2(0, 1))
+		order.append_array(PackedInt32Array([0, i + 1, (i + 1) % POOL_SIDES + 1]))
+	var colors := PackedColorArray([tint])
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), order, points, colors, uvs)

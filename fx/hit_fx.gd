@@ -4,6 +4,7 @@ extends Node2D
 ## чтобы избежать постоянных аллокаций памяти при сотнях попаданий в секунду.
 
 const Art := preload("res://core/art.gd")
+const FxKit := preload("res://fx/fx_kit.gd")
 
 const MAX_NUMBERS := 40  # максимум одновременных цифр урона; при переполнении перезаписываются самые старые
 const MAX_SPARKS := 24  # максимум вспышек искр, чтобы не перегружать кадр сотнями линий
@@ -110,15 +111,24 @@ func _draw_pows() -> void:
 			continue
 		var k := floorf(p["time"] / POW_LIFE * 4.0) / 4.0  # четыре рисованных кадра
 		var size: float = p["size"] * (0.75 + 0.35 * minf(k * 2.0, 1.0)) * (1.0 - 0.45 * maxf(k - 0.5, 0.0))
-		for layer in 3:
-			var star := PackedVector2Array()
-			var grown: float = [1.0, 0.82, 0.48][layer] * size
-			for i in POW_POINTS * 2:
-				var far := grown if i % 2 == 0 else grown * (0.52 if layer == 0 else 0.44)
-				if i % 4 == 0:
-					far *= 1.25
-				star.append(p["pos"] + Vector2.from_angle(p["turn"] + i * PI / POW_POINTS) * far)
-			draw_colored_polygon(star, [Art.DARK, p["color"], Color.WHITE][layer])
+		var paint: Color = p["color"]
+		var star := FxKit.shape("pow" + paint.to_html(), _pow_parts.bind(paint))
+		draw_mesh(star, null, Transform2D(p["turn"], Vector2.ONE * size, 0.0, p["pos"]))
+
+
+## Звезда удара размером в единицу: тушь, краска, белая середина.
+func _pow_parts(paint: Color) -> Array:
+	var parts: Array = []
+	for layer in 3:
+		var star := PackedVector2Array()
+		var grown: float = [1.0, 0.82, 0.48][layer]
+		for i in POW_POINTS * 2:
+			var far := grown if i % 2 == 0 else grown * (0.52 if layer == 0 else 0.44)
+			if i % 4 == 0:
+				far *= 1.25
+			star.append(Vector2.from_angle(i * PI / POW_POINTS) * far)
+		parts.append([star, [Art.DARK, paint, Color.WHITE][layer]])
+	return parts
 
 
 func _draw() -> void:

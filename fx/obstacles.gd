@@ -10,7 +10,9 @@ const BUCKET := 160.0  # предметы разложены по квадрат
 const REACH := 40.0  # запас на толщину ходока
 const CELL := 40.0  # клетка волны
 const WAVE_CELLS := 1500  # дальше кадра обход не нужен
-const WAVE_STEP := 160  # клеток за тик
+const WAVE_STEP := 100  # клеток за тик, пока кто-то идёт в обход
+const WAVE_IDLE := 30  # и когда обходить некому: волна наготове, но почти ничего не стоит
+const ASK_TICKS := 30  # столько тиков после последнего вопроса волна идёт в полную силу
 const LOOK_STEP := 22.0
 const WALKER := 13.0  # полуширина ступней в волне
 const SIDES := [
@@ -30,6 +32,7 @@ var _next := {}  # клетка -> (сосед ближе к герою, ско�
 var _wave := {}  # волна, которая ещё считается
 var _queue: Array[Vector2i] = []
 var _head := 0
+var _asked := 0
 
 
 static func to_ground(point: Vector2) -> Vector2:
@@ -123,7 +126,8 @@ func tick(hero_foot: Vector2) -> void:
 		_wave = {start: Vector3i(start.x, start.y, 0)}
 		_queue = [start]
 		_head = 0
-	for i in WAVE_STEP:
+	_asked = maxi(_asked - 1, 0)
+	for i in WAVE_STEP if _asked > 0 else WAVE_IDLE:
 		if _head >= _queue.size():
 			return
 		var cell := _queue[_head]
@@ -143,6 +147,7 @@ func tick(hero_foot: Vector2) -> void:
 
 ## Направление обхода для ступней foot; ZERO — волна сюда не дошла, пусть идёт напрямик.
 func way_from(foot: Vector2) -> Vector2:
+	_asked = ASK_TICKS
 	var cell := _cell(foot)
 	if not _next.has(cell):
 		return _way_out(foot, cell)

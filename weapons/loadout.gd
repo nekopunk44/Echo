@@ -3,13 +3,18 @@ extends RefCounted
 
 const Upgrades := preload("res://weapons/upgrades.gd")
 
-var levels := {}  # id -> уровень
+var levels := {}:  # id -> уровень
+	set(value):
+		levels = value
+		_bonuses.clear()
 var trait_bonus := {}  # постоянные бонусы героя
+var _bonuses := {}  # посчитанные приросты: бой спрашивает их сотни раз за тик
 
 
 func set_hero(hero: String) -> void:
 	var hero_info: Dictionary = Upgrades.HERO_INFO.get(hero, {})
 	trait_bonus = hero_info.get("bonuses", {}).duplicate()
+	_bonuses.clear()
 
 
 func level(id: String) -> int:
@@ -22,6 +27,7 @@ func add(id: String) -> void:
 		for p in def["parts"]:
 			levels.erase(p)
 	levels[id] = level(id) + 1
+	_bonuses.clear()
 
 
 func count_kind(kind: String) -> int:
@@ -34,6 +40,12 @@ func count_kind(kind: String) -> int:
 
 ## Сумма приростов для характеристики (плёнки + черта героя).
 func bonus(stat: String) -> float:
+	if not _bonuses.has(stat):
+		_bonuses[stat] = _count_bonus(stat)
+	return _bonuses[stat]
+
+
+func _count_bonus(stat: String) -> float:
 	var total := float(trait_bonus.get(stat, 0.0))
 	for id in levels:
 		var def: Dictionary = Upgrades.CATALOG[id]

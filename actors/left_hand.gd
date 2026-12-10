@@ -28,6 +28,7 @@ const RAISE_TIME := 0.14  # с: за столько до выстрела рук
 const WAIT := 0.3  # с: столько оружие ждёт занятую руку, потом срабатывает само
 const MOVES := ["raise", "aim", "gain"]
 
+static var _asked := {}  # листы, которые грузятся в стороне, пока игрок выбирает плёнку
 static var _sheets := {}  # листы нужны не каждому забегу: грузятся, когда оружие появилось, и живут до смены героя
 
 var hero := ""
@@ -58,13 +59,35 @@ func take(id: String) -> void:
 
 
 func sheet(part: String, is_mask: bool = false) -> Texture2D:
-	var file := "%s_%s%s" % [hero, part, "_mask.png" if is_mask else ".webp"]
+	var file := _file(hero, part, is_mask)
 	if not _sheets.has(file):
 		for old: String in _sheets.keys():
-			if not old.begins_with(hero):
+			if not old.get_file().begins_with(hero):
 				_sheets.erase(old)
-		_sheets[file] = load("res://assets/heroes/" + file)
+		_sheets[file] = _fetch(file)
 	return _sheets[file]
+
+
+static func _file(whose: String, part: String, is_mask: bool) -> String:
+	return "res://assets/heroes/%s_%s%s" % [whose, part, "_mask.png" if is_mask else ".webp"]
+
+
+## Заранее загрузить листы для оружия ids в стороне от игры: лист весит мегабайты, и посреди боя его загрузка — это
+## остановка на полсекунды. with_masks — ещё и силуэты для копий.
+static func prepare(whose: String, ids: Array, with_masks: bool) -> void:
+	for id: String in ids:
+		if not ITEMS.has(id) or not Cells.CELLS.has("%s_%s" % [whose, ITEMS[id]]):
+			continue
+		for part: String in ["left", ITEMS[id], STROKES.get(ITEMS[id], "left")]:
+			for is_mask: bool in [false, true] if with_masks else [false]:
+				var file := _file(whose, part, is_mask)
+				if not _sheets.has(file) and not _asked.has(file):
+					_asked[file] = true
+					ResourceLoader.load_threaded_request(file)
+
+
+static func _fetch(file: String) -> Texture2D:
+	return ResourceLoader.load_threaded_get(file) if _asked.erase(file) else load(file)
 
 
 ## Ряд и номер кадра: move — движение, clock — сколько его долей прошло (на долю два кадра, а замах длится одну),

@@ -2,6 +2,7 @@ extends Node2D
 ## Ценник: летит к выбранному врагу, бьёт и вешает метку (метка усиливает урон от всех, и от копий тоже).
 
 const BoomScript := preload("res://fx/boom.gd")
+const FxKit := preload("res://fx/fx_kit.gd")
 const INK := Color("120a26")
 const SPEED := 820.0
 
@@ -62,13 +63,25 @@ func _draw() -> void:
 	draw_polyline(cord, Color("fff0d2"), 2.4)
 	var face := cos(_age * 26.0)
 	var flat := signf(face) * maxf(absf(face), 0.16)
-	draw_set_transform(spot, 0.0, Vector2(1.15, flat * 1.15))
+	var paint := col if face > 0.0 else col.darkened(0.3)
+	var tag := FxKit.shape("tag" + paint.to_html(), _tag_parts.bind(paint))
+	draw_mesh(tag, null, Transform2D(0.0, Vector2(1.15, flat * 1.15), 0.0, spot))
+
+
+func _tag_parts(paint: Color) -> Array:
 	var tag := PackedVector2Array([Vector2(16, -9), Vector2(-9, -9), Vector2(-17, 0), Vector2(-9, 9), Vector2(16, 9)])
-	draw_colored_polygon(tag, col if face > 0.0 else col.darkened(0.3))
-	tag.append(tag[0])
-	draw_polyline(tag, INK, 3.0)
-	draw_circle(Vector2(-10, 0), 2.4, INK)
-	draw_line(Vector2(0, 5), Vector2(9, -5), Color("fff44f"), 2.6)  # процент
-	for dot: Vector2 in [Vector2(0.0, -4.0), Vector2(9.0, 4.0)]:
-		draw_circle(dot, 2.5, Color("fff44f"))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var aside := (Vector2(9, -5) - Vector2(0, 5)).normalized().orthogonal() * 1.3
+	var sun := Color("fff44f")
+	return [
+		[FxKit.grown(tag, 1.5), INK],
+		[FxKit.grown(tag, -1.5), paint],
+		[FxKit.disc(Vector2(-10, 0), 2.4), INK],
+		[
+			PackedVector2Array(
+				[Vector2(0, 5) + aside, Vector2(9, -5) + aside, Vector2(9, -5) - aside, Vector2(0, 5) - aside]
+			),
+			sun
+		],
+		[FxKit.disc(Vector2(0.0, -4.0), 2.5), sun],
+		[FxKit.disc(Vector2(9.0, 4.0), 2.5), sun],
+	]

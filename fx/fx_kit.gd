@@ -7,6 +7,7 @@ static var _add: CanvasItemMaterial
 static var _disc: Texture2D
 static var _corn: Texture2D
 static var _star: Texture2D
+static var _shapes := {}  # готовые сетки по имени
 
 
 ## Сложение цветов: вспышка светится поверх арены, а не закрашивает её; на тёмном полу это читается как свет.
@@ -86,6 +87,85 @@ static func _blob(circles: Array, ink: float) -> Texture2D:
 
 static func glow(ci: CanvasItem, center: Vector2, radius: float, color: Color) -> void:
 	ci.draw_texture_rect(glow_texture(), Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false, color)
+
+
+## Фигура из нескольких плоских кусков одной сеткой: [[контур, краска], ...] снизу вверх. Рисуется одним вызовом
+## draw_mesh, а не многоугольник за многоугольником: в толпе таких фигур сотни. build зовут один раз за игру.
+static func shape(name: String, build: Callable) -> ArrayMesh:
+	if not _shapes.has(name):
+		_shapes[name] = _mesh_of(build.call())
+	return _shapes[name]
+
+
+static func _mesh_of(parts: Array) -> ArrayMesh:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var order := PackedInt32Array()
+	for part: Array in parts:
+		var outline: PackedVector2Array = part[0]
+		var from := points.size()
+		for corner in Geometry2D.triangulate_polygon(outline):
+			order.append(from + corner)
+		points.append_array(outline)
+		for i in outline.size():
+			colors.append(part[1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
+	return mesh
+
+
+## Контур, раздутый на by во все стороны: тушь под краской.
+static func grown(outline: PackedVector2Array, by: float) -> PackedVector2Array:
+	return Geometry2D.offset_polygon(outline, by)[0]
+
+
+static func disc(center: Vector2, radius: float, sides: int = 12) -> PackedVector2Array:
+	var ring := PackedVector2Array()
+	for i in sides:
+		ring.append(center + Vector2.from_angle(i * TAU / sides) * radius)
+	return ring
+
+
+static func box(rect: Rect2) -> PackedVector2Array:
+	return PackedVector2Array(
+		[rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
+	)
+
+
+## Лента по точкам: в каждой своя полуширина. Куски ложатся в общие массивы, рисует их flush_bands.
+static func band(bag: Array, line: PackedVector2Array, half: PackedFloat32Array, tints: PackedColorArray) -> void:
+	var points: PackedVector2Array = bag[0]
+	var colors: PackedColorArray = bag[1]
+	var order: PackedInt32Array = bag[2]
+	var from := points.size()
+	var last := line.size() - 1
+	for i in last + 1:
+		var way := line[mini(i + 1, last)] - line[maxi(i - 1, 0)]
+		var aside := way.normalized().orthogonal() * half[i]
+		points.append(line[i] + aside)
+		points.append(line[i] - aside)
+		colors.append(tints[i])
+		colors.append(tints[i])
+		if i < last:
+			var k := from + i * 2
+			order.append_array(PackedInt32Array([k, k + 1, k + 2, k + 1, k + 3, k + 2]))
+	bag[0] = points
+	bag[1] = colors
+	bag[2] = order
+
+
+static func new_bag() -> Array:
+	return [PackedVector2Array(), PackedColorArray(), PackedInt32Array()]
+
+
+static func flush_bands(ci: CanvasItem, bag: Array) -> void:
+	if not bag[2].is_empty():
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), bag[2], bag[0], bag[1])
 
 
 ## Случайные направления и дальности для разлёта искр: считаются один раз при создании эффекта.

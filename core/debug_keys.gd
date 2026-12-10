@@ -58,7 +58,5 @@ func _cheat(keycode: Key) -> void:
 func _montage() -> void:
 	var pair: Array = MONTAGE_PAIRS[_montage_i % MONTAGE_PAIRS.size()]
 	_montage_i += 1
-	main.loadout.levels.clear()
-	for id in pair:
-		main.loadout.levels[id] = 3
+	main.loadout.levels = {pair[0]: 3, pair[1]: 3}
 	main.pending.append({"key": "%d_dbg%d" % [main.run_seed, _montage_i], "title": "ТЕСТ МОНТАЖА"})

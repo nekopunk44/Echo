@@ -28,16 +28,26 @@ var main
 ## Ближайшие живые враги: [[расстояние, враг], ...] по возрастанию. on_ground — мерить овалом на земле, как бьёт
 ## само оружие.
 func nearest_enemies(pos: Vector2, max_dist: float, count: int, on_ground: bool = false) -> Array:
-	var arr: Array = []
+	var found: Array = []
+	var gaps := PackedFloat32Array()
 	for e in main.get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
 		var way: Vector2 = e.position - pos
 		var d := Ground.far(way) if on_ground else way.length()
 		if d <= max_dist:
-			arr.append([d, e])
-	arr.sort_custom(func(a, b): return a[0] < b[0])
-	return arr.slice(0, count)
+			found.append(e)
+			gaps.append(d)
+	# Нужны один-пять ближайших: выбрать их проходами в разы быстрее, чем сортировать всю толпу.
+	var near: Array = []
+	for k in mini(count, found.size()):
+		var best := 0
+		for i in range(1, gaps.size()):
+			if gaps[i] < gaps[best]:
+				best = i
+		near.append([gaps[best], found[best]])
+		gaps[best] = INF
+	return near
 
 
 func fire_cassette(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: float) -> Vector2:
@@ -119,6 +129,8 @@ func fire_bat(prm: Dictionary, actor: Node2D, source: String, dmg: float, size: 
 		)
 		if not e.dead and e.kind != 6:
 			e.shove += v.normalized() * KNOCK
+			if KnockScript.alive >= KnockScript.CROWDED:
+				continue
 			var knock := KnockScript.new()
 			knock.position = e.position
 			knock.way = v.normalized()

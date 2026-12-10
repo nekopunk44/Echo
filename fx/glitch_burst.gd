@@ -5,6 +5,10 @@ extends Node2D
 const Art := preload("res://core/art.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
 
+const CROWDED := 14  # больше стольких смертей разом не разглядеть
+
+static var alive := 0
+
 var col := Color.WHITE
 var parts: Array = []
 var life := 0.45
@@ -14,6 +18,7 @@ var _sparks: Array
 
 func _ready() -> void:
 	add_to_group("fx")
+	alive += 1
 	material = FxKit.additive()
 	_sparks = FxKit.spray(8, 40.0, 110.0)
 	var palette := [col, Art.CYAN, Art.PINK]
@@ -31,6 +36,10 @@ func _ready() -> void:
 				}
 			)
 		)
+
+
+func _exit_tree() -> void:
+	alive -= 1
 
 
 func _process(delta: float) -> void:

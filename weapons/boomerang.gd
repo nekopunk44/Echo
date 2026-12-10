@@ -19,6 +19,9 @@ const CATCH_FROM := 95.0  # ближе этого хозяин тянется п
 const LINGER := 0.15  # с: на развороте кассета зависает, только на картинке
 const LEAVE := 0.14  # с: за столько кассета с левой ладони выходит на свой настоящий путь
 const PRINTS := 3  # смазанных отпечатков позади
+const CROWDED := 7  # с этого числа кассет плёнка рисуется вдвое грубее
+
+static var alive := 0
 
 var owner_node: Node2D
 var source := "player"
@@ -47,8 +50,13 @@ var _palm := Vector2.ZERO  # чужую кассету бросают левой
 
 func _ready() -> void:
 	add_to_group("bullets")
+	alive += 1
 	scale = Vector2.ONE * size_mult
 	_floor = Ground.layer(self, _draw_shadow)
+
+
+func _exit_tree() -> void:
+	alive -= 1
 
 
 func _start_return() -> void:
@@ -73,6 +81,8 @@ func _shell() -> Color:
 
 
 func _puff(kind: TapeFx.Kind, spot: Vector2) -> void:
+	if TapeFx.alive >= TapeFx.CROWDED and (source == "ghost" or kind == TapeFx.Kind.HIT):
+		return
 	var fx := TapeFx.new()
 	fx.kind = kind
 	fx.way = dir
@@ -129,22 +139,28 @@ func _physics_process(delta: float) -> void:
 				if v.length() < pull_r and v.length() > 24.0:
 					e.position += v.normalized() * pull * delta
 
+	# За тик кассета пролетает вчетверо меньше, чем враг в поперечнике: сверяться со всей толпой хватает через тик.
+	if (Engine.get_physics_frames() + get_instance_id() / 2) % 2 == 0:
+		_hit_around()
+	queue_redraw()
+	_floor.queue_redraw()
+
+
+func _hit_around() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
+		var reach: float = e.hit_r * size_mult + 8.0
+		if position.distance_squared_to(e.position) >= reach * reach or e.dead:
 			continue
 		var id: int = e.get_instance_id()
 		if hit_this_leg.has(id):
 			continue
-		if position.distance_to(e.position) < e.hit_r * size_mult + 8.0:
-			hit_this_leg[id] = true
-			leg_hits += 1
-			_strike(e)
-			e.hit(damage * (ret_mult if returning else 1.0), source)
-			if not returning and leg_hits >= pierce:
-				_start_return()
-				break
-	queue_redraw()
-	_floor.queue_redraw()
+		hit_this_leg[id] = true
+		leg_hits += 1
+		_strike(e)
+		e.hit(damage * (ret_mult if returning else 1.0), source)
+		if not returning and leg_hits >= pierce:
+			_start_return()
+			break
 
 
 ## Насколько картинка отстаёт от настоящего места: вылетает с ладони, а сразу после разворота ещё висит в дальней точке.
@@ -178,16 +194,21 @@ func _draw() -> void:
 	var shell := _shell()
 	if lag == Vector2.ZERO:
 		_draw_rush(grown, shell)
-	draw_set_transform(lag, spin, Vector2.ONE * grown)
-	draw_rect(Rect2(-BODY / 2.0, BODY).grow(3.0), INK)
-	draw_rect(Rect2(-BODY / 2.0, BODY), shell)
-	draw_rect(Rect2(-19, -11, 38, 16), Color("fff0d2"))
-	draw_rect(Rect2(-19, -11, 38, 4), Color("ff2e88"))
-	draw_rect(Rect2(-13, -5, 26, 8), INK)
-	for x: float in [-7.0, 7.0]:
-		draw_circle(Vector2(x, -1.0), 3.0, Color("fff0d2"))
-	draw_rect(Rect2(-14, 9, 28, 4), shell.darkened(0.25))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var body := FxKit.shape("tape" + shell.to_html(), _body_parts.bind(shell))
+	draw_mesh(body, null, Transform2D(spin, Vector2.ONE * grown, 0.0, lag))
+
+
+func _body_parts(shell: Color) -> Array:
+	return [
+		[FxKit.box(Rect2(-BODY / 2.0, BODY).grow(3.0)), INK],
+		[FxKit.box(Rect2(-BODY / 2.0, BODY)), shell],
+		[FxKit.box(Rect2(-19, -11, 38, 16)), Color("fff0d2")],
+		[FxKit.box(Rect2(-19, -11, 38, 4)), Color("ff2e88")],
+		[FxKit.box(Rect2(-13, -5, 26, 8)), INK],
+		[FxKit.disc(Vector2(-7.0, -1.0), 3.0), Color("fff0d2")],
+		[FxKit.disc(Vector2(7.0, -1.0), 3.0), Color("fff0d2")],
+		[FxKit.box(Rect2(-14, 9, 28, 4)), shell.darkened(0.25)],
+	]
 
 
 ## Скорость: смазанные отпечатки корпуса и штрихи в туши по бокам.
@@ -209,16 +230,22 @@ func _draw_tape(grown: float) -> void:
 	if count < 3:
 		return
 	var line := PackedVector2Array()
-	for i in count:
+	var is_rough := alive >= CROWDED
+	var step := 2 if is_rough else 1
+	for i in range((count - 1) % step, count, step):  # последняя точка — сама кассета
 		var way := _trail[mini(i + 1, count - 1)] - _trail[maxi(i - 1, 0)]
 		var loose := float(count - 1 - i) / count  # чем дальше от кассеты, тем шире болтается
 		var wave := way.normalized().orthogonal() * sin(i * 0.95 + spin * 0.35) * 15.0 * loose
 		line.append((_trail[i] - position) / scale.x + wave)
-	for layer in 3:
-		for i in range(1, count):
-			var k := float(i) / count
-			var width: float = ([11.0, 6.0, 1.6][layer] * (0.35 + 0.65 * k)) * grown
-			var tint: Color = [INK, TAPE, Color("ffb48a")][layer]
-			if layer == 1 and i % 3 == 0:
-				tint = Color("fff44f") if source == "player" else Color("00f0ff")
-			draw_line(line[i - 1], line[i], Color(tint, minf(k * 2.5, 1.0)), width)
+	var bag := FxKit.new_bag()
+	var glint := Color("fff44f") if source == "player" else Color("00f0ff")
+	for layer in 2 if is_rough else 3:
+		var half := PackedFloat32Array()
+		var tints := PackedColorArray()
+		for i in line.size():
+			var k := float(i) / line.size()
+			half.append([5.5, 3.0, 0.8][layer] * (0.35 + 0.65 * k) * grown)
+			var tint: Color = glint if layer == 1 and i % 3 == 0 else [INK, TAPE, Color("ffb48a")][layer]
+			tints.append(Color(tint, minf(k * 2.5, 1.0)))
+		FxKit.band(bag, line, half, tints)
+	FxKit.flush_bands(self, bag)
