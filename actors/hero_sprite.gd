@@ -18,7 +18,14 @@ const WALK_FPS := 17.0  # на полном ходу
 const PACE := {"guard": 14.5, "projectionist": 15.0}  # у кого шаг свой: Потап переваливается, Кронид шаркает
 const IDLE_FPS := 7.0
 const MOVE_FPS := {
-	"toss": 15.0, "hurt": 9.0, "wind": 12.0, "shine": 13.0, "catch": 14.0, "raise": 0.0, "aim": 9.0, "gain": 7.0
+	"toss": 15.0,
+	"hurt": 9.0,
+	"wind": 12.0,
+	"shine": 13.0,
+	"catch": 14.0,
+	"raise": 1.0 / LeftHand.RAISE_TIME,
+	"aim": 9.0,
+	"gain": 7.0
 }
 const TOSS_FPS := {"projectionist": 9.0}  # на паузу Кронид жмёт с расстановкой, а не швыряет
 # Кто бьёт, а не бросает: сколько первых кадров удара — замах. Его держат, пока зажат огонь и бить некого.
@@ -288,7 +295,7 @@ func _is_left() -> bool:
 
 
 func _left_frame() -> Array:
-	return left.frame(_move, _move_clock, posmod(floori(_clock), 8) if _is_walking else -1)
+	return left.frame(_move, _move_clock, posmod(floori(_clock * 2.0), LeftHand.LEGS) if _is_walking else -1)
 
 
 func has_lamp() -> bool:

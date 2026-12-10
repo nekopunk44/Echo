@@ -15,13 +15,16 @@ const BAT_ROWS := {"walk": 8, "idle": 6, "toss": 8, "hurt": 3}  # кто бьё�
 const CATCH_ROWS := {"walk": 8, "idle": 6, "toss": 6, "dash": 8, "catch": 5, "snatch": 8, "hurt": 3}
 const LAMP_ROWS := {"walk": 8, "idle": 6, "toss": 6, "dash": 8, "hurt": 3}  # кто светит фонарём
 const LEFT_ROWS := {  # жесты левой руки: у героя и у предмета в ней
-	"left": {"aim": 4, "aimdash": 8, "gain": 2},
-	"throw": {"throw": 4, "winddash": 8, "throwdash": 8},
-	"camera": {"aim": 4, "aimdash": 8, "gain": 2},
-	"popcorn": {"aim": 4, "aimdash": 8, "gain": 2},
-	"remote": {"aim": 4, "aimdash": 8, "gain": 2},
-	"torch": {"aim": 4, "aimdash": 8, "gain": 2},
-	"tags": {"throw": 1, "winddash": 8, "gain": 2},
+	"left": {"aim": 7, "aimdash": 16, "gain": 3},
+	"throw": {"throw": 8, "winddash": 16, "throwdash": 16},
+	"hit": {"hit": 11, "hitwind": 16, "hitdash": 16},
+	"camera": {"aim": 7, "aimdash": 16, "gain": 3},
+	"popcorn": {"aim": 7, "aimdash": 16, "gain": 3},
+	"remote": {"aim": 7, "aimdash": 16, "gain": 3},
+	"torch": {"aim": 7, "aimdash": 16, "gain": 3},
+	"tags": {"throw": 8, "winddash": 16, "gain": 3},
+	"tape": {"throw": 8, "winddash": 16, "gain": 3},
+	"bat": {"hit": 11, "hitwind": 16, "hitdash": 16, "gain": 3},
 }
 const TICK := 1.0 / 60.0
 
@@ -281,8 +284,10 @@ func _check_left(hero: String) -> void:
 				var side := "%s_v%d" % [row, turn]
 				var cells: Array = LeftCells.CELLS[whose][side]
 				t._expect(cells.size() == LEFT_ROWS[part][row], "%s: в ряду %s кадров %d" % [whose, side, cells.size()])
-				for c: Array in cells:
-					var is_inside := Rect2(Vector2.ZERO, sheet.get_size()).encloses(Rect2(c[0], c[1], c[2], c[3]))
+				for c: Array in cells:  # пусто — предмет уже выпустили из руки
+					var is_inside := (
+						c.is_empty() or Rect2(Vector2.ZERO, sheet.get_size()).encloses(Rect2(c[0], c[1], c[2], c[3]))
+					)
 					t._expect(is_inside, "%s: кадр %s вне листа" % [whose, c])
 				if mark != "":
 					var marks: Array = LeftCells.CELLS[whose]["%s_%s" % [mark, side]]
@@ -290,7 +295,9 @@ func _check_left(hero: String) -> void:
 	for ratio: float in [0.0, 1.0]:
 		var sprite := HeroSprite.new(hero)
 		_run_for(sprite, ratio, 10)
-		for id: String in ["flash", "pricetags"]:
+		for id: String in ["flash", "pricetags", "bat", "cassette"]:
+			if sprite.throws(id):
+				continue
 			sprite.raise(id)
 			t._expect(sprite._move == "raise" and sprite._cell().size() == 6, "герой %s не поднял %s" % [hero, id])
 			t._expect(

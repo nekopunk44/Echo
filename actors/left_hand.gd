@@ -20,6 +20,10 @@ const STROKES := {"tags": "throw", "tape": "throw", "bat": "hit"}
 const ROWS := {"throw": ["throw", "winddash", "throwdash"], "hit": ["hit", "hitwind", "hitdash"]}
 # Докуда ищет цель, если не по своему радиусу.
 const REACH := {"popgun": 520.0, "pricetags": 520.0, "cassette": 600.0, "rewind": 600.0}
+# Стоя: какие кадры идут, пока рука замахивается, с какого начинается сам бросок и какой последний.
+const WINDS := {"throw": [7, 0, 1], "hit": [0, 1, 2, 3, 4]}
+const BLOWS := {"throw": [2, 6], "hit": [5, 10]}
+const LEGS := 16  # кадров в круге бега
 const RAISE_TIME := 0.14  # с: за столько до выстрела рука поднимает предмет
 const WAIT := 0.3  # с: столько оружие ждёт занятую руку, потом срабатывает само
 const MOVES := ["raise", "aim", "gain"]
@@ -63,16 +67,20 @@ func sheet(part: String, is_mask: bool = false) -> Texture2D:
 	return _sheets[file]
 
 
-## Ряд и номер кадра: move — движение, clock — сколько его долей прошло, leg — кадр бега или -1, если герой стоит.
+## Ряд и номер кадра: move — движение, clock — сколько его долей прошло (на долю два кадра, а замах длится одну),
+## leg — кадр бега или -1, если герой стоит.
 func frame(move: String, clock: float, leg: int) -> Array:
 	if move == "gain":
-		return ["gain", 0 if clock < 1.0 else 1]
+		return ["gain", mini(int(clock * 2.0), 2)]
 	if STROKES.has(item):
-		var rows: Array = ROWS[STROKES[item]]
-		if leg < 0:
-			return [rows[0], mini(int(clock), 3)]
-		return [rows[1 if move == "raise" else 2], leg]
-	return ["aim", mini(int(clock), 3)] if leg < 0 else ["aimdash", leg]
+		var stroke: String = STROKES[item]
+		if leg >= 0:
+			return [ROWS[stroke][1 if move == "raise" else 2], leg]
+		if move == "raise":
+			var wind: Array = WINDS[stroke]
+			return [stroke, wind[mini(int(clock * wind.size()), wind.size() - 1)]]
+		return [stroke, mini(BLOWS[stroke][0] + int((clock - 1.0) * 2.0), BLOWS[stroke][1])]
+	return ["aim", mini(int(clock * 2.0), 1 if move == "raise" else 6)] if leg < 0 else ["aimdash", leg]
 
 
 ## Какой лист героя нужен этому ряду.
