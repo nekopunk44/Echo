@@ -1,7 +1,8 @@
 extends Control
 ## Начало съёмки: под героем открывается портал цвета выбранного фильма, за спиной у него из портала вырастает Цензор,
 ## хватает и ныряет вместе с ним, а если герой выглянул — возвращается и заталкивает его ладонью. Сцена у каждого своя
-## (pull_scenes.gd): Лео цепляется и просит помощи, Искра удирает и бьёт Цензора битой, Потап застревает.
+## (pull_scenes.gd): Лео цепляется и просит помощи, Искра удирает и бьёт Цензора битой, Потап застревает,
+## Кронид останавливает время, а потом отматывает его назад.
 ## Потом портал
 ## проглатывает экран (сигнал swallowed: пора начинать забег) и открывается уже на арене. Нажатие проматывает.
 ## Свой первый раз за запуск игры герой играет сцену целиком, дальше — её же, но быстрее. Кадры не пропускаются никогда:
@@ -18,6 +19,7 @@ const LampBeam := preload("res://ui/lamp_beam.gd")
 const PortalShader := preload("res://ui/portal.gdshader")
 const ClipShader := preload("res://ui/portal_clip.gdshader")
 const SHEET := "res://assets/heroes/%s_pull.webp"
+const SHEET_TWO := "res://assets/heroes/%s_pull2.webp"
 
 const NIGHT := Color("0b0416")
 const INK := Color("120a26")
@@ -60,6 +62,9 @@ const PATH := [
 	[45, 0.0, 1.08, 0.0, 0.92],
 	[47, 0.0, 2.4, 0.0, 1.0],
 ]
+const TORN := 26  # на столько полос рвётся кадр при отмотке
+const SIGN := Vector2(66, 200)  # значок плеера, как на экране магнитофона: слева от бейджа
+const SIGN_SIZE := 26.0
 const DIVE_TIME := 0.34  # портал вырастает на весь экран
 const REVEAL := 0.55
 
@@ -73,6 +78,8 @@ var _feet := Vector2.ZERO
 var _metre := 247.0
 var _sheet: Texture2D  # null — ещё читается: сцена ждёт
 var _path := ""
+var _more := ""  # второй лист длинной сцены: догружается, пока играет первый
+var _sheet_two: Texture2D
 var _still: Texture2D
 var _still_height := 420.0
 var _rows: Array = []
@@ -80,6 +87,8 @@ var _is_own := false  # у героя есть своя сценка; иначе
 var _seen := {}  # чью сцену уже показывали
 var _reveal := -1.0  # секунды с открытия арены
 var _heard := 0  # сколько кадров уже показано
+var _flow := 1.0  # как идёт время портала: 0 — пауза, минус — назад
+var _clock := 0.0
 var _hole: ColorRect
 var _look: ShaderMaterial
 var _side_hole: ColorRect  # второй портал: он есть не у всех
@@ -125,6 +134,8 @@ func _init() -> void:
 ## Лист большой: его начинают читать с нажатия, пока хлопает хлопушка.
 func prepare(hero: String) -> void:
 	ResourceLoader.load_threaded_request(SHEET % (hero if Cells.CELLS.has(hero) else "censor"))
+	if Scenes.of(hero).has("split"):
+		ResourceLoader.load_threaded_request(SHEET_TWO % hero)
 
 
 ## films — один жанр или все, если фильм случайный. feet и height — где и какого роста герой на экране выбора.
@@ -136,6 +147,7 @@ func play(hero: String, films: Array, feet: Vector2, height: float) -> void:
 	visible = true
 	_time = 0.0
 	_heard = 0
+	_flow = 1.0
 	_reveal = -1.0
 	_feet = feet
 	_metre = height / HERO_METERS
@@ -148,6 +160,10 @@ func play(hero: String, films: Array, feet: Vector2, height: float) -> void:
 	_rows = Cells.CELLS[who]
 	_path = SHEET % who
 	_sheet = null
+	_sheet_two = null
+	_more = SHEET_TWO % who if _scene.has("split") else ""
+	if _more != "" and ResourceLoader.load_threaded_get_status(_more) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_request(_more)
 	if ResourceLoader.load_threaded_get_status(_path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 		ResourceLoader.load_threaded_request(_path)
 	_still = Art.hero_texture(hero)
@@ -163,7 +179,7 @@ func play(hero: String, films: Array, feet: Vector2, height: float) -> void:
 func cancel() -> void:
 	is_playing = false
 	visible = false
-	_sheet = null
+	_drop_sheets()
 
 
 ## Забег начался: портал открывается посреди экрана, где стоит герой, и пропадает.
@@ -173,9 +189,26 @@ func release(film: String = "") -> void:
 	if FILMS.has(film):
 		_paint([film])
 	is_playing = false
-	_sheet = null
+	_drop_sheets()
 	_reveal = 0.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _drop_sheets() -> void:
+	_sheet = null
+	if _more != "" and _sheet_two == null:  # проматывали: догруженный лист надо забрать, иначе он повиснет в памяти
+		ResourceLoader.load_threaded_get(_more)
+	_sheet_two = null
+	_more = ""
+
+
+## Лист, на котором лежит кадр.
+func _sheet_of(cell: int) -> Texture2D:
+	if _more == "" or cell < _scene["split"]:
+		return _sheet
+	if _sheet_two == null:
+		_sheet_two = ResourceLoader.load_threaded_get(_more)
+	return _sheet_two
 
 
 func _paint(films: Array) -> void:
@@ -212,9 +245,13 @@ func _process(delta: float) -> void:
 	elif is_playing:
 		_time += minf(delta, LONGEST)
 		_run_frames()
-		_run_motes(delta)
+		_flow = Scenes.pace_of(_scene, _frame) if _time <= _dive_at else 1.0
+		_run_motes(delta * _flow)
 		if _time >= _dive_at + DIVE_TIME:
 			swallowed.emit()
+	_clock += delta * _flow
+	for look: ShaderMaterial in [_look, _side_look]:
+		look.set_shader_parameter("clock", _clock)
 	_place()
 	_beam.shine(_hero + "_pull" if is_playing and _time <= _dive_at else "", _frame, _ground(), _metre)
 	for layer: Control in [self, _actors, _front]:
@@ -308,7 +345,7 @@ func _place() -> void:
 
 
 func _run_motes(delta: float) -> void:
-	if _time < _dive_at and _motes.size() < 46:
+	if delta > 0.0 and _time < _dive_at and _motes.size() < 46:
 		var x := _rng.randf_range(-0.9, 0.9)
 		var usual := _usual()
 		var spot := _ground() + Vector2(x, _rng.randf_range(-0.3, 0.8) * SQUASH) * usual
@@ -322,18 +359,67 @@ func _run_motes(delta: float) -> void:
 ## Комната темнеет: светит только портал.
 func _draw() -> void:
 	if is_playing:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(NIGHT, 0.58 * clampf(_time / 0.3, 0.0, 1.0)))
+		var dark := 0.74 if _flow == 0.0 else 0.58  # на паузе гаснет и портал
+		draw_rect(Rect2(Vector2.ZERO, size), Color(NIGHT, dark * clampf(_time / 0.3, 0.0, 1.0)))
 
 
 func _draw_actors() -> void:
 	if not is_playing or _sheet == null or _time > _dive_at:
 		return
-	var row: Array = _rows[_frame]
+	var cell := Scenes.cell_of(_scene, _frame)
+	var picture := _sheet_of(cell)
+	var row: Array = _rows[cell]
 	var zoom: float = _metre / Cells.PX_PER_METER * (row[6] if row.size() > 6 else 1.0)
 	var place := Rect2(_ground() + Vector2(row[4], row[5]) * zoom, Vector2(row[2], row[3]) * zoom)
-	_actors.draw_texture_rect_region(_sheet, place, Rect2(row[0], row[1], row[2], row[3]))
+	var source := Rect2(row[0], row[1], row[2], row[3])
+	if _flow < 0.0:
+		_draw_torn(picture, place, source)
+	else:
+		_actors.draw_texture_rect_region(picture, place, source)
 	if not _is_own and _frame < 47:
 		_draw_still()
+
+
+## Отмотка: кадр порван на полосы, помеха бежит снизу вверх (как в ui/menu_hero.gd).
+func _draw_torn(picture: Texture2D, place: Rect2, source: Rect2) -> void:
+	for i in TORN:
+		var part := float(i) / TORN
+		var near := absf(fposmod(part + _time * 2.3, 0.5) - 0.25) * 4.0  # 0 — середина помехи
+		var shift := pow(maxf(0.0, 1.0 - near * 1.8), 2.0) * 60.0 * (1.0 if i % 2 == 0 else 0.6)
+		var tall := Vector2(1.0, 1.0 / TORN)
+		var from := Rect2(source.position + Vector2(0.0, source.size.y * part), source.size * tall)
+		var to := Rect2(place.position + Vector2(shift, place.size.y * part), place.size * tall)
+		_actors.draw_texture_rect_region(picture, to, from)
+		if shift > 16.0:
+			var y := to.get_center().y
+			var x := place.position.x + place.size.x * _rng.randf_range(-0.1, 0.3)
+			var long := place.size.x * _rng.randf_range(0.4, 0.9)
+			_actors.draw_line(Vector2(x, y), Vector2(x + long, y), Color(1, 1, 1, 0.8), _rng.randf_range(2.0, 5.0))
+
+
+## Значок плеера в углу: пауза, вперёд или назад — что сейчас творит пульт.
+func _draw_sign() -> void:
+	if _flow == 1.0 or not is_playing or _time > _dive_at:
+		return
+	var shapes: Array = []
+	if _flow == 0.0:
+		for x in [-0.55, 0.55]:
+			shapes.append([Vector2(x - 0.34, -1), Vector2(x + 0.34, -1), Vector2(x + 0.34, 1), Vector2(x - 0.34, 1)])
+	else:
+		var way := signf(_flow)
+		for x in [-1.0, 0.1]:
+			shapes.append([Vector2(x * way, -0.95), Vector2((x + 1.1) * way, 0.0), Vector2(x * way, 0.95)])
+	var beat := 1.0 + 0.10 * sin(_time * 14.0) * absf(signf(_flow))
+	for is_ink in [true, false]:
+		for shape: Array in shapes:
+			var points := PackedVector2Array()
+			for corner: Vector2 in shape:
+				points.append(SIGN + corner * SIGN_SIZE * beat)
+			if is_ink:
+				points.append(points[0])
+				_front.draw_polyline(points, INK, 14.0)
+			else:
+				_front.draw_colored_polygon(points, Art.YELLOW)
 
 
 func _draw_still() -> void:
@@ -356,11 +442,12 @@ func _draw_still() -> void:
 ## Искры над порталом и звезда там, где схватили или хлопнули по макушке.
 func _draw_front() -> void:
 	for mote: Array in _motes:
-		var fade: float = 1.0 - mote[2] / mote[3]
+		var fade := clampf(1.0 - mote[2] / mote[3], 0.0, 1.0)
 		var top: Vector2 = mote[0] - Vector2(0.0, mote[1] * 0.07)
 		_front.draw_line(mote[0], top, Color(_lamp, 0.85 * fade), 4.0 * fade + 1.0)
 	if not is_playing:
 		return
+	_draw_sign()
 	for hit: Array in _scene["hits"]:
 		_burst(_ground() + hit[1] * _metre, _time - hit[0] / _pace, hit[2])
 

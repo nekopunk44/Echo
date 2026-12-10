@@ -34,6 +34,7 @@ import leo_pull  # noqa: E402
 import montage  # noqa: E402
 import projectionist  # noqa: E402
 import projectionist_act  # noqa: E402
+import projectionist_pull  # noqa: E402
 import show_frames  # noqa: E402
 from hero_kit import CANVAS, COTTON, DENIM, HAIR, RIB, RUBBER, SATIN, SKIN  # noqa: E402
 from hero_kit import SHADOWS, Figure, V, bent, flat, place, running_foot, show  # noqa: E402
@@ -369,9 +370,9 @@ HEROES = {"clerk": clerk, "tape": flying_tape}
 ACTS = {"clerk": leo_act}
 MEET = {"courier": courier, "guard": guard, "projectionist": projectionist}
 OWN = {"courier": (courier, courier_act), "guard": (guard, guard_act), "projectionist": (projectionist, projectionist_act)}
-PULLS = {"courier": courier_pull, "guard": guard_pull}
+PULLS = {"courier": courier_pull, "guard": guard_pull, "projectionist": projectionist_pull}
 SHOW_VIEWS = {"projectionist": ((-1.12, 0.06, 800, 3.0, -0.18, 2.44), 0.36)}  # Кронид выше остальных и валится набок
-PULL_VIEWS = {"guard": ((-1.12, 0.06, 800, 2.75, -0.42, 3.04), 0.42)}  # свой кадр: Потапа утрамбовывают сверху, а Цензор приходит справа
+PULL_VIEWS = {"guard": ((-1.12, 0.06, 800, 2.75, -0.42, 3.04), 0.42), "projectionist": ((-1.12, 0.06, 800, 3.05, -0.42, 2.70), 0.17)}  # свой кадр: Потапа утрамбовывают сверху, а Цензор приходит справа; Кронид высок и отходит вправо
 TALLER = {"guard": 0.27, "projectionist": 0.46}
 WIDER = {"courier": (2.5, 0.08), "guard": (2.4, 0.10), "projectionist": (2.7, 0.30)}  # в бою не помещаются бита, флажок, камера на плече: ширина кадра и запас сверху и снизу
 

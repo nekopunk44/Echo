@@ -86,9 +86,14 @@ func _check_portal() -> void:
 	for cover: Dictionary in t.main.cassettes.COVERS:
 		t._expect(portal.FILMS.has(cover["cover"]), "портал: нет цвета фильма %s" % cover["cover"])
 	for who: String in PullCells.CELLS:
-		t._expect(PullCells.CELLS[who].size() == PullScenes.of(who)["length"], "портал: у героя %s не все кадры" % who)
-		var sheet: Texture2D = load(portal.SHEET % who)
-		for row: Array in PullCells.CELLS[who]:
+		var played := {}
+		for step in PullScenes.of(who)["length"]:
+			played[PullScenes.cell_of(PullScenes.of(who), step)] = true
+		t._expect(played.size() == PullCells.CELLS[who].size(), "портал: у героя %s не все кадры" % who)
+		var split: int = PullScenes.of(who).get("split", 999)
+		for i in PullCells.CELLS[who].size():
+			var sheet: Texture2D = load((portal.SHEET if i < split else portal.SHEET_TWO) % who)
+			var row: Array = PullCells.CELLS[who][i]
 			var is_inside := Rect2(Vector2.ZERO, sheet.get_size()).encloses(Rect2(row[0], row[1], row[2], row[3]))
 			t._expect(is_inside, "портал: кадр %s героя %s вне листа" % [row, who])
 	for who: String in PullScenes.SCENES:

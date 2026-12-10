@@ -479,7 +479,7 @@ def head(f, m, D, p):
 # ---------------------------------------------------------------- вещи
 
 
-def remote(f, m, L, k=1.0):
+def remote(f, m, L, k=1.0, is_flat=False):
     """Пульт, который останавливает время: красная кнопка, табло с паузой, корпус перемотан изолентой."""
     if montage.worn:
         return montage.swap(f, montage.stopframe_remote, L, k)
@@ -487,7 +487,7 @@ def remote(f, m, L, k=1.0):
     f.box(L, (0.022 * k, 0, 0.020 * k), (0.010 * k, 0.086 * k, 0.296 * k), m["dark"], line=0, bevel=0.004)
     f.box(L, (0.0, 0, 0.186 * k), (0.032 * k, 0.066 * k, 0.026 * k), m["red"], line=0.010, bevel=0.006)
     s = L @ place((0.028 * k, 0, 0.106 * k))
-    f.box(s, (0, 0, 0), (0.008, 0.074 * k, 0.060 * k), m["lcd"], line=0.007, bevel=0.003)
+    f.box(s, (0, 0, 0), (0.008, 0.074 * k, 0.060 * k), m["dark" if is_flat else "lcd"], line=0.007, bevel=0.003)
     for y in (-0.013, 0.013):  # пауза
         f.box(s, (0.005, y * k, 0), (0.004, 0.013 * k, 0.038 * k), m["dark"], line=0, bevel=0)
     f.disc(L, (0.030 * k, 0, 0.044 * k), 0.022 * k, 0.018, m["red"], line=0.009, sides=26)
@@ -565,7 +565,7 @@ def build(f, p):
     for side in (1, -1):
         arm(f, m, C, p, side)
     if p.get("remote"):
-        remote(f, m, p["remote"], p.get("remote_size", 1.0))
+        remote(f, m, p["remote"], p.get("remote_size", 1.0), p.get("is_flat", False))
     if p.get("watch"):
         watch(f, m, p["watch"], p["hold"], on(rows, 3.45, 0.10, 0.030), p.get("now", 0.0))
     head(f, m, D, p)

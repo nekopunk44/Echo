@@ -323,7 +323,7 @@ PULL = {"shot": 800, "stored": 270.0, "low": -0.42, "high": 2.36, "aside": -0.32
 
 
 # Свой кадр съёмки, размер в листе и порталы: место вправо и половина в метрах. Кадры с двумя фигурами крупные, в листе они мельче.
-PULL_VIEWS = {"guard": {"shot": 800, "stored": 260.0, "low": -0.42, "high": 3.04, "aside": 0.42, "holes": ((0.0, 0.80), (0.98, 0.42))}}
+PULL_VIEWS = {"guard": {"shot": 800, "stored": 260.0, "low": -0.42, "high": 3.04, "aside": 0.42, "holes": ((0.0, 0.80), (0.98, 0.42))}, "projectionist": {"shot": 800, "stored": 260.0, "low": -0.42, "high": 2.70, "aside": 0.17, "split": 33}}  # split — с этого кадра второй лист: двое порознь занимают много места
 PORTAL, PORTAL_SQUASH = 0.80, 0.46  # чуть больше, чем WIDTH и SQUASH в ui/portal_drag.gd
 
 
@@ -346,9 +346,13 @@ def pull(hero, folder, out):
             seen[yy > front] = 0
             seen[:3], seen[-3:], seen[:, :3], seen[:, -3:] = 0, 0, 0, 0  # по краю лежит след сдвига красок: он растягивал кадр
             frames[i] = Image.fromarray(seen, "RGBA")
-        sheet, rows, _ = pack(frames, foot, 4000)
-        assert sheet.height <= 4096, "лист %s выше предела: %d" % (who, sheet.height)
-        store(sheet, os.path.join(out, who + "_pull.webp"))
+        rows, cut = [], view.get("split", len(frames))
+        for part, ending in ((frames[:cut], "_pull"), (frames[cut:], "_pull2")):
+            if part:
+                sheet, more, _ = pack(part, foot, 4000)
+                assert sheet.height <= 4096, "лист %s выше предела: %d" % (who, sheet.height)
+                store(sheet, os.path.join(out, who + ending + ".webp"))
+                rows += more
         grow = round(PULL["stored"] / metre, 4)
         write(who, [row + ([grow] if grow != 1 else []) for row in rows], PULL_FILE)
         print(who, len(frames), sheet.size)
