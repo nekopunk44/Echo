@@ -53,7 +53,7 @@ def store(picture, path):
 
 
 def draw(task):
-    base, number, shot = task
+    base, number, shot, mood = task
     done = base + "_done.png"
     if not os.path.exists(done):
         hero = re.sub(r"-[a-z]+(?=_v\d)", "", base)
@@ -62,7 +62,7 @@ def draw(task):
         if box:  # предмет мал: рисуется только место вокруг него, по чётным точкам — рисунок вдвое мельче карт
             l, t, r, b = box
             box = (max(0, l // 2 * 2 - 40), max(0, t // 2 * 2 - 40), min(size[0], r // 2 * 2 + 42), min(size[1], b // 2 * 2 + 42))
-        picture = printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", shot, number * 31, shot > FIGHT["shot"], box=box)
+        picture = printed(base + "_ink.png", base + "_lit.png", base + "_flow.png", shot, number * 31, shot > FIGHT["shot"], box=box, mood=mood)
         if box:
             small, picture = picture, Image.new("RGBA", (size[0] // 2, size[1] // 2), (0, 0, 0, 0))
             picture.paste(small, (box[0] // 2, box[1] // 2))
@@ -90,7 +90,7 @@ def smaller(image, k):
 def frames_of(bases, view):
     """Нарисованные кадры в размере листа и точка между ступнями в них."""
     with ProcessPoolExecutor(5) as pool:
-        done = list(pool.map(draw, [(b, i, view["shot"]) for i, b in enumerate(bases)]))
+        done = list(pool.map(draw, [(b, i, view["shot"], view.get("mood")) for i, b in enumerate(bases)]))
     frames = [smaller(Image.open(p).convert("RGBA"), view["stored"] * 2 / view["shot"]) for p in done]
     return frames, (frames[0].width / 2, frames[0].height * view["high"] / (view["high"] - view["low"]))
 
