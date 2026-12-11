@@ -4,13 +4,10 @@ extends Node2D
 
 const FxKit := preload("res://fx/fx_kit.gd")
 const Upgrades := preload("res://weapons/upgrades.gd")
-const Icons := preload("res://assets/upgrade_icons.svg")
 
 const INK := Color("120a26")
 const LIFE := 0.95
 const RAYS := 9
-const CELL := 128  # клетка листа значков, шесть в ряду
-const COLUMNS := 6
 
 var bearer: Node2D
 var id := ""
@@ -61,6 +58,5 @@ func _draw() -> void:
 		draw_texture_rect_region(hand.sheet(hand.item), Rect2(_spot - size / 2.0, size), from)
 		return
 	var side := 46.0 * grown
-	var number := int(Upgrades.CATALOG[id]["icon"])
-	var part := Rect2(number % COLUMNS * CELL, floori(float(number) / COLUMNS) * CELL, CELL, CELL)
-	draw_texture_rect_region(Icons, Rect2(_spot - Vector2.ONE * side / 2.0, Vector2.ONE * side), part)
+	var spot := Rect2(_spot - Vector2.ONE * side / 2.0, Vector2.ONE * side)
+	draw_texture_rect_region(Upgrades.SHEET, spot, Upgrades.icon_of(id))

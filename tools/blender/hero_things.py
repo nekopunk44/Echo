@@ -61,11 +61,15 @@ def screw(f, a, y, z, x):
 
 def cassette(f, *_):
     """Кассета лежит вполоборота: видны толщина, винты, окошко с катушками и рельефная нижняя накладка."""
-    shell, side_, dark = flat("ThShell", "#ffc81e", RUBBER), flat("ThShellLow", "#e89a10", RUBBER), flat("Dark", "#1c1236", RUBBER)
-    paper, pink, white = flat("ThPaper", "#fff6e8", COTTON), flat("LeoPlastic", "#ff2e88", RUBBER), flat("White", "#ffffff", RUBBER)
     film(f, [(0.02, 0.05, -0.085), (0.075, 0.03, -0.128), (0.140, 0.0, -0.122), (0.172, -0.01, -0.070), (0.158, 0.0, -0.015), (0.180, 0.02, 0.035), (0.235, 0.03, 0.050), (0.290, 0.03, 0.020)], 0.0175)
     film(f, [(-0.02, 0.09, 0.075), (-0.075, 0.08, 0.128), (-0.140, 0.07, 0.122), (-0.172, 0.05, 0.070), (-0.160, 0.04, 0.012), (-0.185, 0.03, -0.040), (-0.240, 0.02, -0.055), (-0.300, 0.02, -0.020)], 0.0175)
-    a = place((0.006, -0.02, -0.002), yaw=FACING + 0.46, pitch=-0.20, roll=0.12)
+    tape(f, place((0.006, -0.02, -0.002), yaw=FACING + 0.46, pitch=-0.20, roll=0.12))
+
+
+def tape(f, a):
+    """Сама кассета, лицом вдоль +X системы a."""
+    shell, side_, dark = flat("ThShell", "#ffc81e", RUBBER), flat("ThShellLow", "#e89a10", RUBBER), flat("Dark", "#1c1236", RUBBER)
+    paper, pink, white = flat("ThPaper", "#fff6e8", COTTON), flat("LeoPlastic", "#ff2e88", RUBBER), flat("White", "#ffffff", RUBBER)
     # Корпус из двух половин со швом между ними: бок и верх видны, поэтому кассета толстая.
     f.box(a, (-0.040, 0, 0), (0.040, 0.290, 0.186), side_, line=0.009, bevel=0.011)
     f.box(a, (-0.0175, 0, 0), (0.007, 0.280, 0.176), dark, line=0, bevel=0)
@@ -314,4 +318,5 @@ def main():
         heroes.shoot("thing_" + name, "idle", "thing", 0, 1, folder, ink, "rough" in args)
 
 
-main()
+if __name__ == "__main__":
+    main()

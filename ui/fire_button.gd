@@ -4,7 +4,7 @@ extends Control
 ## правым держат огонь. Внутри — иконка стартового оружия, кольцо засечек крутится быстрее, пока идёт огонь.
 
 const Art := preload("res://core/art.gd")
-const IconAtlas := preload("res://assets/upgrade_icons.svg")
+const Upgrades := preload("res://weapons/upgrades.gd")
 
 const RADIUS := 84.0
 const HIT_SLACK := 14.0  # палец промахивается мимо круга: принимаем чуть шире рисунка
@@ -24,9 +24,9 @@ func _ready() -> void:
 	size = Vector2.ONE * (RADIUS + HIT_SLACK) * 2.0
 
 
-## Иконка стартового оружия: номер в атласе upgrade_icons.svg (6 в ряд по 128 px).
+## Иконка стартового оружия: номер на листе вещей (upgrades.gd).
 func set_icon(index: int) -> void:
-	icon_region = Rect2((index % 6) * 128, int(index / 6) * 128, 128, 128)
+	icon_region = Upgrades.icon_region(index)
 	queue_redraw()
 
 
@@ -77,9 +77,11 @@ func _draw() -> void:
 		var dir := Vector2.from_angle(a)
 		draw_line(c + dir * (r - 20.0), c + dir * (r - 11.0), Color(Art.WHITE, 0.35 + 0.5 * _press), 3.0)
 	if icon_region.size != Vector2.ZERO:
-		var icon := 70.0 * (1.0 + 0.08 * _press)
+		var icon := 88.0 * (1.0 + 0.08 * _press)
 		var tint := Art.WHITE if held else Color(Art.WHITE, 0.9)
-		draw_texture_rect_region(IconAtlas, Rect2(c - Vector2.ONE * icon / 2.0, Vector2.ONE * icon), icon_region, tint)
+		draw_texture_rect_region(
+			Upgrades.SHEET, Rect2(c - Vector2.ONE * icon / 2.0, Vector2.ONE * icon), icon_region, tint
+		)
 	if _press > 0.01:  # отдача: короткие вспышки по кругу, пока палец держит огонь
 		var flash := fposmod(_time * 8.0, 1.0)
 		draw_arc(c, r + 6.0 + flash * 16.0, 0.0, TAU, 72, Color(Art.YELLOW, (1.0 - flash) * 0.7 * _press), 4.0, true)

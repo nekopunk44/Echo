@@ -6,7 +6,6 @@ signal focus_requested
 
 const UpgradesScript := preload("res://weapons/upgrades.gd")
 const Art := preload("res://core/art.gd")
-const UpgradeIconAtlas := preload("res://assets/upgrade_icons.svg")
 const TokenTexture := preload("res://assets/pickup_rewind_token.png")
 const FireButtonScript := preload("res://ui/fire_button.gd")
 const FocusButtonScript := preload("res://ui/focus_button.gd")

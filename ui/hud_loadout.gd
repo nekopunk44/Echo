@@ -6,12 +6,11 @@ extends Control
 
 const Upgrades := preload("res://weapons/upgrades.gd")
 const Art := preload("res://core/art.gd")
-const IconAtlas := preload("res://assets/upgrade_icons.svg")
 
 const TILE := 58.0
 const GAP := 8.0
 const DIVIDER := 22.0  # между оружием и плёнками
-const ICON := 40.0
+const ICON := 46.0
 const BG := Color(0.06, 0.03, 0.12, 0.85)
 const LILAC := Color("b69cff")
 
@@ -65,10 +64,8 @@ func _draw_slot(pos: Vector2, entry: Array) -> void:
 	_sb.border_color = accent
 	_sb.set_border_width_all(2)
 	draw_style_box(_sb, rect)
-	var icon_index := int(def.get("icon", 21))
-	var region := Rect2((icon_index % 6) * 128, int(icon_index / 6) * 128, 128, 128)
-	var icon_rect := Rect2(pos + Vector2((TILE - ICON) / 2.0, 5.0), Vector2.ONE * ICON)
-	draw_texture_rect_region(IconAtlas, icon_rect, region)
+	var icon_rect := Rect2(pos + Vector2((TILE - ICON) / 2.0, 2.0), Vector2.ONE * ICON)
+	draw_texture_rect_region(Upgrades.SHEET, icon_rect, Upgrades.icon_of(id))
 	var max_level := int(def.get("max", 1))
 	if max_level <= 1:
 		return

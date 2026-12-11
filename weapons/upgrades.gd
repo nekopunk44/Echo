@@ -4,6 +4,11 @@ extends RefCounted
 ## Для плёнок: stat + per_level (прирост за уровень). Для оружия: lvl_desc (что даёт каждый уровень),
 ## числа по уровням лежат в weapons.gd.
 
+## Картинки вещей: клетки 256 на 256, 6 в ряд, номер клетки — поле icon. Рисует их tools/art/item_icons.py.
+const SHEET := preload("res://assets/upgrades.webp")
+const SHEET_CELL := 256
+const SHEET_COLUMNS := 6
+
 const MAX_WEAPON_SLOTS := 4
 const MAX_FILM_SLOTS := 4
 
@@ -124,7 +129,7 @@ const CATALOG := {
 		"parts": ["cassette", "magnet"],
 		"lvl_desc":
 		[
-			"Кассета-бумеранг + Магнит: 2 кассеты, возвращаясь, тянут врагов к тебе.",
+			"2 кассеты: возвращаясь, они тянут врагов к тебе.",
 			"Урон и притягивание сильнее.",
 			"3 кассеты, возврат бьёт вдвое сильнее.",
 		]
@@ -138,7 +143,7 @@ const CATALOG := {
 		"parts": ["bat", "flash"],
 		"lvl_desc":
 		[
-			"Бита + Вспышка: удар с ослепляющим взрывом.",
+			"Удар биты с ослепляющим взрывом.",
 			"Урон и радиус взрыва выше.",
 			"Удар по кругу, ослепление дольше.",
 		]
@@ -152,7 +157,7 @@ const CATALOG := {
 		"parts": ["remote", "flashlight"],
 		"lvl_desc":
 		[
-			"Пульт + Фонарь: волна паузы, затем луч сжигает замороженных.",
+			"Волна паузы, затем луч сжигает замороженных.",
 			"Радиус, пауза и ожог сильнее.",
 			"Урон выше, перезарядка короче.",
 		]
@@ -166,7 +171,7 @@ const CATALOG := {
 		"parts": ["pricetags", "popgun"],
 		"lvl_desc":
 		[
-			"Ценники + Попкорн-пушка: метки, взрыв попкорном при попадании и при смерти.",
+			"Метки взрываются попкорном при попадании и при смерти врага.",
 			"+1 метка и радиус взрыва больше.",
 			"Взрывы мощнее, метки живут дольше.",
 		]
@@ -177,7 +182,7 @@ const CATALOG := {
 		"kind": "film",
 		"icon": 11,
 		"name": "Яркость",
-		"desc": "Урон +12% за уровень.",
+		"desc": "Всё оружие бьёт сильнее.",
 		"stat": "damage",
 		"per_level": 0.12,
 		"max": 5
@@ -187,7 +192,7 @@ const CATALOG := {
 		"kind": "film",
 		"icon": 12,
 		"name": "Скоростная съёмка",
-		"desc": "Скорострельность и перезарядка оружия: +10% за уровень.",
+		"desc": "Оружие стреляет и перезаряжается чаще.",
 		"stat": "fire_rate",
 		"per_level": 0.10,
 		"max": 5
@@ -197,7 +202,7 @@ const CATALOG := {
 		"kind": "film",
 		"icon": 13,
 		"name": "Широкий угол",
-		"desc": "Размер снарядов и областей +12% за уровень.",
+		"desc": "Снаряды, лучи и взрывы крупнее.",
 		"stat": "size",
 		"per_level": 0.12,
 		"max": 5
@@ -207,7 +212,7 @@ const CATALOG := {
 		"kind": "film",
 		"icon": 14,
 		"name": "Быстрая перемотка",
-		"desc": "Скорость движения +6% за уровень.",
+		"desc": "Герой бегает быстрее.",
 		"stat": "speed",
 		"per_level": 0.06,
 		"max": 5
@@ -217,7 +222,7 @@ const CATALOG := {
 		"kind": "film",
 		"icon": 15,
 		"name": "Магнит",
-		"desc": "Радиус сбора осколков +25% за уровень.",
+		"desc": "Осколки опыта летят к тебе издалека.",
 		"stat": "magnet",
 		"per_level": 0.25,
 		"max": 5
@@ -227,7 +232,7 @@ const CATALOG := {
 		"kind": "film",
 		"icon": 16,
 		"name": "Бронежилет из проката",
-		"desc": "+1 защитный удар: отбрасывает врагов, 1.5 с неуязвимости. Между дублями восстанавливается.",
+		"desc": "Отбросит врагов и ненадолго спасёт от урона.",
 		"stat": "armor",
 		"per_level": 1.0,
 		"max": 2
@@ -239,7 +244,7 @@ const CATALOG := {
 		"icon": 17,
 		"echo": true,
 		"name": "Синхро-режим",
-		"desc": "Синхро-удар: окно +0.1 с и множитель урона +0.25 за уровень.",
+		"desc": "Синхро-удар легче поймать, и бьёт он сильнее.",
 		"stats": {"sync_window": 0.10, "sync_mult": 0.25},
 		"max": 3
 	},
@@ -249,7 +254,7 @@ const CATALOG := {
 		"icon": 18,
 		"echo": true,
 		"name": "Эхо-усилитель",
-		"desc": "Урон всех копий +15% за уровень.",
+		"desc": "Копии из прошлых дублей бьют сильнее.",
 		"stats": {"ghost_dmg": 0.15},
 		"max": 5
 	},
@@ -259,7 +264,7 @@ const CATALOG := {
 		"icon": 19,
 		"echo": true,
 		"name": "Резонанс",
-		"desc": "Пока копия ближе 200 px, вы оба стреляете на 10% быстрее за уровень.",
+		"desc": "Рядом с копией вы оба стреляете чаще.",
 		"stats": {"resonance": 0.10},
 		"max": 5
 	},
@@ -269,7 +274,7 @@ const CATALOG := {
 		"kind": "special",
 		"icon": 21,
 		"name": "Антракт",
-		"desc": "Всё собрано. Восстановить защитные удары.",
+		"desc": "Всё собрано. Защитные удары восстановятся.",
 		"stat": "none",
 		"per_level": 0.0,
 		"max": 1
@@ -280,7 +285,7 @@ const CATALOG := {
 		"endless": true,
 		"icon": 20,
 		"name": "Стабилизатор камеры",
-		"desc": "Скорость передвижения +5% за уровень.",
+		"desc": "Герой бегает чуть быстрее.",
 		"stat": "speed",
 		"per_level": 0.05,
 		"max": 9999
@@ -291,7 +296,7 @@ const CATALOG := {
 		"endless": true,
 		"icon": 22,
 		"name": "Форсаж эмульсии",
-		"desc": "Урон оружия +5% за уровень.",
+		"desc": "Оружие бьёт чуть сильнее.",
 		"stat": "damage",
 		"per_level": 0.05,
 		"max": 9999
@@ -302,7 +307,7 @@ const CATALOG := {
 		"endless": true,
 		"icon": 23,
 		"name": "Разгон проектора",
-		"desc": "Скорострельность +5% за уровень.",
+		"desc": "Оружие стреляет чуть чаще.",
 		"stat": "fire_rate",
 		"per_level": 0.05,
 		"max": 9999
@@ -359,57 +364,60 @@ static func start_weapon(hero: String) -> String:
 	return id if CATALOG.has(id) else "cassette"
 
 
-static func card_description(id: String, lvl: int, loadout = null) -> String:
+## Клетка листа с картинкой вещи.
+static func icon_region(index: int) -> Rect2:
+	var row := floori(float(index) / SHEET_COLUMNS)
+	return Rect2(index % SHEET_COLUMNS * SHEET_CELL, row * SHEET_CELL, SHEET_CELL, SHEET_CELL)
+
+
+static func icon_of(id: String) -> Rect2:
+	return icon_region(int(CATALOG[id]["icon"]))
+
+
+## С чем эта вещь сливается в Монтаж; пусто — ни с чем или такой Монтаж уже собран.
+static func partner(id: String, loadout) -> String:
+	for montage in CATALOG:
+		var parts: Array = CATALOG[montage].get("parts", [])
+		if parts.has(id) and loadout.level(montage) == 0:
+			return parts[1] if parts[0] == id else parts[0]
+	return ""
+
+
+## Что даст карточка на этом уровне, словами.
+static func card_text(id: String, lvl: int) -> String:
 	var def: Dictionary = CATALOG[id]
-	if def.has("lvl_desc"):
-		return def["lvl_desc"][lvl]
-	var preview: Array[String] = []
-	if def.has("stats"):
-		for stat in def["stats"]:
-			var unit := float(def["stats"][stat])
-			var current := float(loadout.bonus(stat)) if loadout != null else unit * lvl
-			preview.append(_format_preview(stat, current, current + unit))
-	elif def.has("stat") and def["stat"] != "none":
-		var unit := float(def["per_level"])
-		var current := float(loadout.bonus(def["stat"])) if loadout != null else unit * lvl
-		preview.append(_format_preview(def["stat"], current, current + unit))
-	if preview.is_empty():
-		return def["desc"]
-	return "%s\n%s" % [def["desc"], " · ".join(PackedStringArray(preview))]
+	return def["lvl_desc"][lvl] if def.has("lvl_desc") else def["desc"]
 
 
-static func _format_preview(stat: String, current: float, next_value: float) -> String:
-	var labels := {
-		"damage": "УРОН",
-		"fire_rate": "СКОРОСТРЕЛЬНОСТЬ",
-		"size": "РАЗМЕР АТАК",
-		"speed": "СКОРОСТЬ",
-		"magnet": "РАДИУС СБОРА",
-		"armor": "ЗАРЯДЫ ЗАЩИТЫ",
-		"sync_window": "ОКНО СИНХРО-УДАРА",
-		"sync_mult": "МНОЖИТЕЛЬ СИНХРО-УДАРА",
-		"ghost_dmg": "УРОН КОПИЙ",
-		"resonance": "БОНУС СКОРОСТРЕЛЬНОСТИ",
-	}
-	var label: String = labels.get(stat, stat.to_upper())
+## Число до и после выбора; [] — у карточки числа нет, пустое «до» — раньше ничего не было.
+static func card_value(id: String, loadout) -> Array:
+	var def: Dictionary = CATALOG[id]
+	var stats: Dictionary = def.get("stats", {})
+	if def.get("stat", "none") != "none":
+		stats = {def["stat"]: def["per_level"]}
+	if stats.is_empty():
+		return []
+	var stat: String = stats.keys().back()  # у синхро-режима их два, понятнее второй: сила удара
+	var now := float(loadout.bonus(stat))
+	var then := now + float(stats[stat])
 	if stat == "armor":
-		return "%s: %.0f → %.0f" % [label, current, next_value]
-	if stat == "sync_window":
-		return "%s: %.2f → %.2f с" % [label, 0.30 + current, 0.30 + next_value]
+		return ["%d" % roundi(now) if now > 0.0 else "", "%d" % roundi(then)]
 	if stat == "sync_mult":
-		return "%s: ×%.2f → ×%.2f" % [label, 2.0 + current, 2.0 + next_value]
-	return "%s: +%.0f%% → +%.0f%%" % [label, current * 100.0, next_value * 100.0]
+		return ["×%.2f" % (2.0 + now), "×%.2f" % (2.0 + then)]
+	return ["+%d%%" % roundi(now * 100.0) if now > 0.0 else "", "+%d%%" % roundi(then * 100.0)]
 
 
 ## Три (или меньше) карточки. Детерминированно по ключу: откат (REWIND) не даёт накрутить выбор заново.
 ## force_weapon: гарантировать оружие в тройке (страховка после нескольких выборов подряд без оружия).
+## avoid — что игрок только что перебросил: оно вернётся, только если больше предложить нечего.
 static func roll(
 	loadout,
 	key: String,
 	count: int = 3,
 	force_weapon: bool = false,
 	has_ghosts: bool = false,
-	endless_mode: bool = false
+	endless_mode: bool = false,
+	avoid: Array = []
 ) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(key)
@@ -431,6 +439,8 @@ static func roll(
 		if def.has("parts") and lvl == 0:
 			continue  # Монтаж предлагается отдельно, золотой карточкой
 		if lvl == 0:
+			if def["kind"] == "weapon" and _is_spliced(id, loadout):
+				continue  # это оружие уже ушло в Монтаж: второе такое же ни к чему
 			if def["kind"] == "weapon" and owned_w >= MAX_WEAPON_SLOTS:
 				continue
 			if def["kind"] == "film" and owned_f >= MAX_FILM_SLOTS:
@@ -445,8 +455,17 @@ static func roll(
 			if lvl < CATALOG[id]["max"]:
 				pool.append(id)
 				weights.append(1.5 if lvl > 0 else 1.0)
-	var all_pool: Array = pool.duplicate()
+	var all_pool: Array = pool.filter(func(id: String) -> bool: return not avoid.has(id))
+	if all_pool.is_empty():
+		all_pool = pool.duplicate()
+	var old: Array = []
+	var old_weights: Array = []
+	for i in range(pool.size() - 1, -1, -1):
+		if avoid.has(pool[i]):
+			old.append(pool.pop_at(i))
+			old_weights.append(weights.pop_at(i))
 	var result: Array = _pick_weighted(rng, pool, weights, count)
+	result.append_array(_pick_weighted(rng, old, old_weights, count - result.size()))
 
 	if force_weapon and result.size() > 0:
 		var has_weapon := false
@@ -470,6 +489,13 @@ static func roll(
 		elif not result.has(mid):
 			result[result.size() - 1] = mid
 	return result
+
+
+static func _is_spliced(id: String, loadout) -> bool:
+	for montage in CATALOG:
+		if loadout.level(montage) > 0 and CATALOG[montage].get("parts", []).has(id):
+			return true
+	return false
 
 
 static func _pick_weighted(rng: RandomNumberGenerator, pool: Array, weights: Array, count: int) -> Array:

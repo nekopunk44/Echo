@@ -4,11 +4,8 @@ extends RefCounted
 const Art := preload("res://core/art.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
 const UpgradesScript := preload("res://weapons/upgrades.gd")
-const IconAtlas := preload("res://assets/upgrade_icons.svg")
 
 const MAX_SLOTS := 6
-const ATLAS_CELL := 128
-const ATLAS_COLS := 6
 const FLASH_SIZE := 36.0
 const FLASH_DIST := 40.0
 const FLASH_DRIFT := 12.0
@@ -124,7 +121,7 @@ func _draw_held(ci: CanvasItem, alpha: float, hand_ofs: Vector2) -> void:
 	var sy := -1.0 if cos(_held_angle) < 0.0 else 1.0
 	ci.draw_set_transform(pos, _held_angle, Vector2(1.0, sy))
 	var rect := Rect2(-HELD_SIZE * 0.5, -HELD_SIZE * 0.5, HELD_SIZE, HELD_SIZE)
-	ci.draw_texture_rect_region(IconAtlas, rect, _icon_region(_held_id), Color(1.0, 1.0, 1.0, alpha))
+	ci.draw_texture_rect_region(UpgradesScript.SHEET, rect, _icon_region(_held_id), Color(1.0, 1.0, 1.0, alpha))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -146,15 +143,13 @@ func _draw_flash(ci: CanvasItem, slot: int, alpha: float) -> void:
 	FxKit.glow(ci, pos, FLASH_GLOW_R * scale, Color(col, 0.55 * fade * alpha))
 	var side := FLASH_SIZE * scale
 	var rect := Rect2(pos - Vector2(side * 0.5, side * 0.5), Vector2(side, side))
-	ci.draw_texture_rect_region(IconAtlas, rect, _icon_region(_ids[slot]), Color(1.0, 1.0, 1.0, fade * alpha))
+	ci.draw_texture_rect_region(
+		UpgradesScript.SHEET, rect, _icon_region(_ids[slot]), Color(1.0, 1.0, 1.0, fade * alpha)
+	)
 
 
 func _icon_region(id: String) -> Rect2:
-	var def: Dictionary = UpgradesScript.CATALOG.get(id, {})
-	var icon_index := int(def.get("icon", 21))
-	var col := icon_index % ATLAS_COLS
-	var row := floori(float(icon_index) / float(ATLAS_COLS))
-	return Rect2(col * ATLAS_CELL, row * ATLAS_CELL, ATLAS_CELL, ATLAS_CELL)
+	return UpgradesScript.icon_of(id if UpgradesScript.CATALOG.has(id) else "intermission")
 
 
 func _weapon_color(id: String) -> Color:
