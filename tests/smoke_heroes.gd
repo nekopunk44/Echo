@@ -9,6 +9,7 @@ const LeftCells := preload("res://actors/left_cells.gd")
 const HeroSprite := preload("res://actors/hero_sprite.gd")
 const PauseFx := preload("res://weapons/pause_fx.gd")
 const Ground := preload("res://fx/ground.gd")
+const Loadout := preload("res://weapons/loadout.gd")
 const ROWS := {"walk": 8, "idle": 6, "toss": 4, "dash": 8, "hurt": 3}
 const BAT_ROWS := {"walk": 8, "idle": 6, "toss": 8, "hurt": 3}  # кто бьёт битой, на ходу бьёт так же
 # кто бросает и ловит
@@ -25,6 +26,16 @@ const LEFT_ROWS := {  # жесты левой руки: у героя и у пр
 	"tags": {"throw": 8, "winddash": 16, "gain": 3},
 	"tape": {"throw": 8, "winddash": 16, "gain": 3},
 	"bat": {"hit": 11, "hitwind": 16, "hitdash": 16, "gain": 3},
+	"rewind": {"throw": 8, "winddash": 16, "gain": 3},
+	"clearance": {"throw": 8, "winddash": 16, "gain": 3},
+	"homerun": {"hit": 11, "hitwind": 16, "hitdash": 16, "gain": 3},
+	"stopframe": {"aim": 7, "aimdash": 16, "gain": 3},
+}
+const OWN_ITEMS := {  # своё оружие всегда в правой: левых кадров у него нет
+	"clerk": ["tape", "rewind"],
+	"courier": ["bat", "homerun", "hit"],
+	"guard": ["torch", "stopframe"],
+	"projectionist": ["remote", "stopframe"]
 }
 const TICK := 1.0 / 60.0
 
@@ -45,13 +56,16 @@ func run() -> void:
 			_check_moves(hero)
 		_check_turns(hero)
 		_check_left(hero)
+		_check_montage(hero)
 	for hero in t.HEROES:  # и у тех, кто пока нарисован одним спрайтом, есть чем умирать
 		t._expect(HeroSprite.new(hero).still()["tex"] != null, "герой %s: нет кадра для смерти" % hero)
 	_check_ground()
 	await _check_lamp_fire()
 	await _check_remote_fire()
 	await _check_left_fire()
-	await _check_left_beam()
+	for hero in Cells.CELLS:
+		await _check_left_beam(hero, "stopframe")
+	await _check_left_beam("courier", "flashlight")
 
 
 ## Земля под углом: вбок овал дальше круга, вверх и вниз — ближе, а площадь почти та же.
@@ -122,12 +136,13 @@ func _check_remote_fire() -> void:
 	main._on_menu_requested()
 
 
-## Чужой фонарь: герой держит его левой, пока луч горит, и поднимает снова, если отвлёкся на удар правой.
-func _check_left_beam() -> void:
+## Фонарь и «Стоп-кадр»: пока луч горит, он выходит из предмета в руке — левой, если оружие чужое; после удара правой
+## левая поднимает его снова.
+func _check_left_beam(hero: String, id: String) -> void:
 	var main = t.main
-	main.run_menu.campaign_requested.emit("courier")
+	main.run_menu.campaign_requested.emit(hero)
 	await t._frames(3)
-	main._apply_pick("flashlight")
+	main._apply_pick(id)
 	main.auto_fire = true
 	main.invuln = 99.0
 	var enemy = main.spawner.spawn_enemy(0, main.player.position + Vector2(90, 0))
@@ -139,8 +154,8 @@ func _check_left_beam() -> void:
 		await t._frames(1)
 		if not _beams().is_empty():
 			lit += 1
-			held += 1 if main.player.sprite.left_spot("torch") != Vector2.ZERO else 0
-	t._expect(lit > 100 and held > lit * 0.5, "чужой фонарь: горел %d, в руке %d" % [lit, held])
+			held += 1 if main.player.sprite.light_spot(id, Vector2.RIGHT) != Vector2.ZERO else 0
+	t._expect(lit > 100 and held > lit * 0.5, "%s у %s: горел %d, в руке %d" % [id, hero, lit, held])
 	enemy.queue_free()
 	main.auto_fire = false
 	main.invuln = 0.0
@@ -269,16 +284,12 @@ func _check_moves(hero: String) -> void:
 ## Левая рука: кадры внутри листов, точки на месте, испуг и занятая рука не дают поднять оружие.
 func _check_left(hero: String) -> void:
 	for part: String in LEFT_ROWS:
-		if (
-			part
-			in {"clerk": ["tape"], "courier": ["bat", "hit"], "guard": ["torch"], "projectionist": ["remote"]}[hero]
-		):
-			continue  # своё оружие всегда в правой
+		if part in OWN_ITEMS[hero]:
+			continue
 		var whose := hero + "_" + part
 		var sheet: Texture2D = load("res://assets/heroes/%s.webp" % whose)
-		var mark: String = {"left": "", "tags": "", "tape": "", "bat": "", "throw": "hand", "hit": "hand"}.get(
-			part, "muzzle"
-		)
+		var is_aimed: bool = not HeroSprite.LeftHand.STROKES.has(part) and part != "left"
+		var mark := "hand" if part in ["throw", "hit"] else "muzzle" if is_aimed else ""
 		for row: String in LEFT_ROWS[part]:
 			for turn in 9:
 				var side := "%s_v%d" % [row, turn]
@@ -295,7 +306,7 @@ func _check_left(hero: String) -> void:
 	for ratio: float in [0.0, 1.0]:
 		var sprite := HeroSprite.new(hero)
 		_run_for(sprite, ratio, 10)
-		for id: String in ["flash", "pricetags", "bat", "cassette"]:
+		for id: String in ["flash", "pricetags", "bat", "cassette", "rewind", "homerun", "stopframe", "clearance"]:
 			if sprite.throws(id):
 				continue
 			sprite.raise(id)
@@ -307,6 +318,34 @@ func _check_left(hero: String) -> void:
 			t._expect(sprite._move == "", "герой %s не опустил %s" % [hero, id])
 		sprite.hurt()
 		t._expect(not sprite.fire_left("flash"), "герой %s: снимает с испугу" % hero)
+
+
+## Своё оружие после монтажа: слой лежит внутри листов, виден в руке на бегу и стоя, а до монтажа не рисуется.
+func _check_montage(hero: String) -> void:
+	var cells: Dictionary = HeroSprite.LeftHand.OwnCells.CELLS
+	for part: String in HeroSprite.LeftHand.OWN_PARTS:
+		var whose := hero + "_" + part
+		if not cells.has(whose):  # у Лео в жестах левой кассеты в руке нет, Искра битой левой не бьёт
+			t._expect(hero == "clerk" or part == "own_hit", "нет листа %s" % whose)
+			continue
+		var size: Vector2 = load("res://assets/heroes/%s.webp" % whose).get_size()
+		var mask: Texture2D = load("res://assets/heroes/%s_mask.png" % whose)
+		t._expect(mask.get_size() * 2.0 == size, "%s: маска не вдвое мельче листа" % whose)
+		for row: String in cells[whose]:
+			for c: Array in cells[whose][row]:
+				var is_inside := c.is_empty() or Rect2(Vector2.ZERO, size).encloses(Rect2(c[0], c[1], c[2], c[3]))
+				t._expect(is_inside, "%s: кадр %s вне листа" % [whose, c])
+	var sprite := HeroSprite.new(hero)
+	var loadout := Loadout.new()
+	for is_worn: bool in [false, true]:
+		if is_worn:
+			loadout.levels = {HeroSprite.LeftHand.OWN[hero]: 1}
+		sprite.left.wear(loadout)
+		for ratio: float in [0.0] if hero == "clerk" else [0.0, 1.0]:  # на бегу кассета у Лео не в руке
+			for i in 30:
+				_run_for(sprite, ratio, 1)
+				sprite._cell()
+				t._expect(sprite._own_cell().is_empty() != is_worn, "герой %s: монтаж в руке не тот" % hero)
 
 
 ## Замах, бросок и поимка — на месте и на бегу: каждый кадр из своего ряда, а занятая броском рука не ловит.
@@ -331,19 +370,19 @@ func _check_lamp(hero: String) -> void:
 	var sprite := HeroSprite.new(hero)
 	for ratio: float in [0.0, 1.0]:
 		for i in 40:
-			sprite.shine()
+			sprite.shine("flashlight")
 			_run_for(sprite, ratio, 1)
 			var row := _frames(hero, ("toss" if ratio == 0.0 else "dash") + "_v4")
 			var cell: Array = sprite._cell()
 			t._expect(cell in row, "герой %s: фонарь опустился, пока луч горит" % hero)
 			var frame := Rect2(cell[4], cell[5], cell[2], cell[3]).grow(4.0)
-			var glass := (sprite.lamp() - Vector2(0.0, HeroSprite.FEET)) / HeroSprite.SCALE
+			var glass := (sprite._lamp() - Vector2(0.0, HeroSprite.FEET)) / HeroSprite.SCALE
 			t._expect(frame.has_point(glass), "герой %s: стекло %s не на фонаре" % [hero, glass])
 	_run_for(sprite, 1.0, 12)
 	t._expect(sprite._move == "", "герой %s: луч погас, а фонарь поднят" % hero)
-	sprite.shine()
+	sprite.shine("flashlight")
 	sprite.hurt()
-	sprite.shine()
+	sprite.shine("flashlight")
 	t._expect(sprite._move == "hurt", "герой %s: свет перебил испуг" % hero)
 
 

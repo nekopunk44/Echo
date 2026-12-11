@@ -114,6 +114,7 @@ func _physics_process(delta: float) -> void:
 	if aim_hold <= 0.0 and velocity.length() > 10.0:
 		facing_target = velocity.angle()
 	facing = lerp_angle(facing, facing_target, minf(1.0, 15.0 * delta))
+	sprite.left.wear(lo)
 	sprite.tick(ratio, Vector2.from_angle(facing_target), velocity.normalized(), delta)
 	var held_id := _manual_weapon_id(lo) if firing else ""
 	var held_dir := manual_aim_dir if manual_aim_t > 0.0 else Vector2.from_angle(facing)
@@ -201,7 +202,7 @@ func catch_tape(way: Vector2) -> void:
 ## Кронид жмёт на пульт и тогда, когда останавливать некого.
 func _click_remote(lo) -> void:
 	var id := _manual_weapon_id(lo)
-	if id == "remote" and sprite.throws(id) and aim_hold <= 0.0 and cds.get(id, 0.0) <= 0.1:
+	if id in ["remote", "stopframe"] and sprite.throws(id) and aim_hold <= 0.0 and cds.get(id, 0.0) <= 0.1:
 		sprite.toss()
 		main.weapon_fire.click_remote(self)
 		aim_hold = sprite.toss_time()
@@ -218,8 +219,8 @@ func _search_around(lo) -> void:
 
 ## Пока луч фонаря горит, герой держит фонарь и смотрит туда, куда он светит.
 ## При поиске, наоборот, луч идёт за взглядом.
-func hold_lamp(dir: Vector2, is_search: bool) -> void:
-	if sprite.shine() and not is_search:
+func hold_lamp(id: String, dir: Vector2, is_search: bool) -> void:
+	if sprite.shine(id) and not is_search:
 		facing_target = dir.angle()
 		aim_hold = 0.1
 

@@ -187,6 +187,8 @@ func fire_remote(prm: Dictionary, actor: Node2D, source: String, dmg: float, siz
 	fx.bearer = actor
 	fx.radius = radius
 	fx.color = Color("fff44f") if source == "player" else Color("00f0ff")
+	if prm.has("bdmg"):
+		fx.held = "stopframe"
 	main.add_child(fx)
 	return dir
 
@@ -291,6 +293,7 @@ func fire_stopframe(prm: Dictionary, actor: Node2D, source: String, dmg: float, 
 	b.width = float(prm["w"]) * size
 	b.duration = float(prm["dur"])
 	b.ramp = float(prm["ramp"])
+	b.held = "stopframe"
 	b.position = actor.position
 	main.add_child(b)
 	return dir
@@ -302,6 +305,7 @@ func search_lamp(actor: Node2D, prm: Dictionary, size: float) -> Node2D:
 	b.owner_node = actor
 	b.main = main
 	b.is_search = true
+	b.held = actor._manual_weapon_id(main.loadout)
 	b.dir = Vector2.from_angle(actor.facing)
 	b.length = float(prm["len"]) * size
 	b.width = float(prm["w"]) * size

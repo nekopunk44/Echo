@@ -77,7 +77,9 @@ func _start_return() -> void:
 
 
 func _shell() -> Color:
-	return Color("ffd23a") if source == "player" else Color("7af0ff")
+	if source == "player":
+		return Color("7a3df0") if pull_r > 0.0 else Color("ffd23a")  # «Перемотка» — лиловая, как у героя в руке
+	return Color("7af0ff")
 
 
 func _puff(kind: TapeFx.Kind, spot: Vector2) -> void:
@@ -86,7 +88,7 @@ func _puff(kind: TapeFx.Kind, spot: Vector2) -> void:
 	var fx := TapeFx.new()
 	fx.kind = kind
 	fx.way = dir
-	fx.color = _shell()
+	fx.color = Color("ffd23a") if source == "player" else _shell()
 	fx.position = spot
 	get_parent().add_child(fx)
 
@@ -167,7 +169,7 @@ func _hit_around() -> void:
 func _lag() -> Vector2:
 	if not returning and _age < LEAVE:
 		if _age < 0.04 and is_instance_valid(owner_node):
-			_palm = owner_node.sprite.left_spot("tape")
+			_palm = owner_node.sprite.left_spot("rewind" if pull_r > 0.0 else "tape")
 		return _palm / scale.x * (1.0 - smoothstep(0.0, LEAVE, _age))
 	if not returning or _since_turn >= LINGER:
 		return Vector2.ZERO
@@ -194,6 +196,9 @@ func _draw() -> void:
 	var shell := _shell()
 	if lag == Vector2.ZERO:
 		_draw_rush(grown, shell)
+	if pull_r > 0.0:  # кассета лежит в подкове магнита
+		var horseshoe := FxKit.shape("tape_magnet", _magnet_parts)
+		draw_mesh(horseshoe, null, Transform2D(spin, Vector2.ONE * grown, 0.0, lag))
 	var body := FxKit.shape("tape" + shell.to_html(), _body_parts.bind(shell))
 	draw_mesh(body, null, Transform2D(spin, Vector2.ONE * grown, 0.0, lag))
 
@@ -209,6 +214,31 @@ func _body_parts(shell: Color) -> Array:
 		[FxKit.disc(Vector2(7.0, -1.0), 3.0), Color("fff0d2")],
 		[FxKit.box(Rect2(-14, 9, 28, 4)), shell.darkened(0.25)],
 	]
+
+
+## Подкова: красная дуга под кассетой, стальные концы торчат над ней.
+func _magnet_parts() -> Array:
+	var parts: Array = []
+	for layer in 2:
+		var half := 9.5 if layer == 0 else 6.0
+		var bend := PackedVector2Array()
+		for i in 13:
+			var a := PI * i / 12.0
+			bend.append(Vector2(cos(a) * 26.0, 2.0 + sin(a) * 19.0))
+		for i in 12:
+			var from := bend[i] + (bend[i] - bend[i + 1]).normalized()
+			var to := bend[i + 1] + (bend[i + 1] - bend[i]).normalized()
+			var aside := (to - from).normalized().orthogonal() * half
+			var piece := PackedVector2Array([from + aside, to + aside, to - aside, from - aside])
+			parts.append([piece, INK if layer == 0 else Color("ff2f3e")])
+		for side: float in [-1.0, 1.0]:
+			var leg := Rect2(
+				side * 26.0 - half, -20.0 if layer == 1 else -23.5, half * 2.0, 23.0 if layer == 1 else 26.0
+			)
+			parts.append([FxKit.box(leg), INK if layer == 0 else Color("ff2f3e")])
+			if layer == 1:
+				parts.append([FxKit.box(Rect2(leg.position, Vector2(half * 2.0, 10.0))), Color("dfe6ff")])
+	return parts
 
 
 ## Скорость: смазанные отпечатки корпуса и штрихи в туши по бокам.

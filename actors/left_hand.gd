@@ -4,6 +4,7 @@ extends RefCounted
 ## Оружие, которого здесь нет, пока срабатывает само рядом с героем (weapons/weapon_props.gd).
 
 const Cells := preload("res://actors/left_cells.gd")
+const OwnCells := preload("res://actors/own_cells.gd")
 
 const ITEMS := {
 	"flash": "camera",
@@ -12,14 +13,24 @@ const ITEMS := {
 	"remote": "remote",
 	"flashlight": "torch",
 	"cassette": "tape",
-	"rewind": "tape",
 	"bat": "bat",
+	"rewind": "rewind",
+	"homerun": "homerun",
+	"stopframe": "stopframe",
+	"clearance": "clearance",
 }  # каким предметом бьёт оружие
 # Что бросают и чем бьют, а не наводят: у этих жестов свой лист героя. Ряды: стоя, замах на бегу, удар на бегу.
-const STROKES := {"tags": "throw", "tape": "throw", "bat": "hit"}
+const STROKES := {
+	"tags": "throw", "tape": "throw", "rewind": "throw", "clearance": "throw", "bat": "hit", "homerun": "hit"
+}
+const LAMPS := ["torch", "stopframe"]  # этим светят: рука держит предмет, пока горит луч
+# Чем становится своё оружие героя после монтажа. Оно лежит отдельным листом поверх правой руки, на каждый лист героя —
+# свой: own_fight, own_between, own_left…
+const OWN := {"clerk": "rewind", "courier": "homerun", "guard": "stopframe", "projectionist": "stopframe"}
+const OWN_PARTS := ["own_fight", "own_between", "own_left", "own_throw", "own_hit"]
 const ROWS := {"throw": ["throw", "winddash", "throwdash"], "hit": ["hit", "hitwind", "hitdash"]}
 # Докуда ищет цель, если не по своему радиусу.
-const REACH := {"popgun": 520.0, "pricetags": 520.0, "cassette": 600.0, "rewind": 600.0}
+const REACH := {"popgun": 520.0, "pricetags": 520.0, "clearance": 520.0, "cassette": 600.0, "rewind": 600.0}
 # Стоя: какие кадры идут, пока рука замахивается, с какого начинается сам бросок и какой последний.
 const WINDS := {"throw": [7, 0, 1], "hit": [0, 1, 2, 3, 4]}
 const BLOWS := {"throw": [2, 6], "hit": [5, 10]}
@@ -33,10 +44,16 @@ static var _sheets := {}  # листы нужны не каждому забег
 
 var hero := ""
 var item := ""
+var is_worn := false  # своё оружие собрано монтажом: поверх правой руки рисуется новое
 
 
 func _init(whose: String) -> void:
 	hero = whose
+
+
+## Какое оружие сейчас в наборе: собранное монтажом из своего выглядит иначе.
+func wear(loadout: RefCounted) -> void:
+	is_worn = loadout.level(OWN.get(hero, "")) > 0
 
 
 ## Нарисован ли у этого героя предмет для оружия id.
@@ -76,9 +93,12 @@ static func _file(whose: String, part: String, is_mask: bool) -> String:
 ## остановка на полсекунды. with_masks — ещё и силуэты для копий.
 static func prepare(whose: String, ids: Array, with_masks: bool) -> void:
 	for id: String in ids:
-		if not ITEMS.has(id) or not Cells.CELLS.has("%s_%s" % [whose, ITEMS[id]]):
-			continue
-		for part: String in ["left", ITEMS[id], STROKES.get(ITEMS[id], "left")]:
+		var parts: Array = []
+		if OWN.get(whose, "") == id:
+			parts = OWN_PARTS.filter(func(part: String) -> bool: return OwnCells.CELLS.has("%s_%s" % [whose, part]))
+		elif ITEMS.has(id) and Cells.CELLS.has("%s_%s" % [whose, ITEMS[id]]):
+			parts = ["left", ITEMS[id], STROKES.get(ITEMS[id], "left")]
+		for part: String in parts:
 			for is_mask: bool in [false, true] if with_masks else [false]:
 				var file := _file(whose, part, is_mask)
 				if not _sheets.has(file) and not _asked.has(file):
@@ -122,6 +142,12 @@ func cell(place: Array, view: int) -> Array:
 func item_cell(place: Array, view: int, what: String = item) -> Array:
 	var row: Array = Cells.CELLS[hero + "_" + what].get("%s_v%d" % [place[0], view], [])
 	return row[place[1]] if place[1] < row.size() else []
+
+
+## Кадр своего оружия после монтажа для листа part; пусто — в руке его нет или его не видно за героем.
+func own_cell(part: String, row: String, number: int) -> Array:
+	var cells: Array = OwnCells.CELLS.get("%s_%s" % [hero, part], {}).get(row, [])
+	return cells[number] if number < cells.size() else []
 
 
 ## Откуда вылетает выстрел: у предмета, который наводят, — его дуло, у брошенного и у биты — ладонь.

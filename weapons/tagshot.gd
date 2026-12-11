@@ -50,10 +50,11 @@ func _physics_process(delta: float) -> void:
 ## Бирка вертится вокруг своей длины, поэтому то лицом, то ребром; следом вьётся верёвочка.
 func _draw() -> void:
 	if _age < 0.04 and is_instance_valid(bearer):
-		_palm = bearer.sprite.left_spot("tags").rotated(-rotation)
+		_palm = bearer.sprite.left_spot("clearance" if pop_r > 0.0 else "tags").rotated(-rotation)
 	var spot := (_palm - Vector2(minf(_flown, _palm.length()), 0.0)) * (1.0 - smoothstep(0.0, LEAVE, _age))
 	var is_ghost := source != "player"
-	var col := Color("00f0ff") if is_ghost else Color("ff2e88")
+	var is_sale := pop_r > 0.0  # «Распродажа»: золотая бирка с прилипшим попкорном
+	var col := Color("00f0ff") if is_ghost else Color("ffc21a") if is_sale else Color("ff2e88")
 	for side: float in [-1.0, 1.0]:  # штрихи скорости
 		draw_line(spot + Vector2(-24.0, side * 9.0), spot + Vector2(-46.0, side * 9.0), Color(1, 1, 1, 0.55), 2.0)
 	var cord := PackedVector2Array()
@@ -66,12 +67,25 @@ func _draw() -> void:
 	var paint := col if face > 0.0 else col.darkened(0.3)
 	var tag := FxKit.shape("tag" + paint.to_html(), _tag_parts.bind(paint))
 	draw_mesh(tag, null, Transform2D(0.0, Vector2(1.15, flat * 1.15), 0.0, spot))
+	if is_sale:
+		draw_mesh(FxKit.shape("tag_corn", _corn_parts), null, Transform2D(_age * 9.0, spot + Vector2(17.0, 0.0)))
+
+
+## Зерно попкорна: три пышных лепестка.
+func _corn_parts() -> Array:
+	var parts: Array = []
+	for layer in 2:
+		for i in 3:
+			var petal := Vector2.from_angle(i * TAU / 3.0) * 5.0
+			parts.append([FxKit.disc(petal, 8.0 if layer == 0 else 5.6), INK if layer == 0 else Color("fff3cf")])
+	parts.append([FxKit.disc(Vector2.ZERO, 3.2), Color("ffb84a")])
+	return parts
 
 
 func _tag_parts(paint: Color) -> Array:
 	var tag := PackedVector2Array([Vector2(16, -9), Vector2(-9, -9), Vector2(-17, 0), Vector2(-9, 9), Vector2(16, 9)])
 	var aside := (Vector2(9, -5) - Vector2(0, 5)).normalized().orthogonal() * 1.3
-	var sun := Color("fff44f")
+	var sun := Color("fff44f") if pop_r <= 0.0 else Color("ff2f3e")
 	return [
 		[FxKit.grown(tag, 1.5), INK],
 		[FxKit.grown(tag, -1.5), paint],

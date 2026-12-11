@@ -6,6 +6,7 @@ const INK := Color("120a26")
 const SIGN := Vector2(0.0, -82.0)  # знак паузы над героем
 const BAR := Vector2(9.0, 27.0)
 
+var held := "remote"  # чем нажали: пультом или «Стоп-кадром»
 var bearer: Node2D  # кто нажал: знак едет за ним, а волна остаётся там, где время встало
 
 
@@ -17,7 +18,7 @@ func _init() -> void:
 func _draw_click() -> void:
 	if time > 0.18 or not is_instance_valid(bearer):
 		return
-	var tip: Vector2 = bearer.sprite.left_spot("remote")
+	var tip: Vector2 = bearer.sprite.left_spot(held)
 	if tip == Vector2.ZERO:
 		return
 	tip += bearer.position - position

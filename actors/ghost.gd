@@ -78,6 +78,7 @@ func _physics_process(delta: float) -> void:
 	if aim_hold <= 0.0 and step.length() > 0.5:
 		facing_target = step.angle()
 	facing = lerp_angle(facing, facing_target, minf(1.0, 15.0 * delta))
+	sprite.left.wear(lo)
 	sprite.tick(ratio, Vector2.from_angle(facing_target), step.normalized(), delta)
 
 	jitter = maxf(0.0, jitter - delta)
@@ -109,8 +110,8 @@ func catch_tape(way: Vector2) -> void:
 
 
 ## Пока луч фонаря горит, копия держит фонарь и смотрит туда, куда он светит.
-func hold_lamp(dir: Vector2, _is_search: bool) -> void:
-	if sprite.shine():
+func hold_lamp(id: String, dir: Vector2, _is_search: bool) -> void:
+	if sprite.shine(id):
 		facing_target = dir.angle()
 		aim_hold = 0.1
 

@@ -81,6 +81,10 @@ var _bob := 0.0
 var _bob_clock := 0.0
 var _lean := 0.0
 var _breath := 0.0
+var _was_lit := false  # светил правой рукой: после дела левой луч снова в ней
+var _row := ""  # какой кадр тела показан последним: по нему ищут кадр оружия поверх
+var _number := 0
+var _is_mid := false
 
 
 func _init(hero: String) -> void:
@@ -118,7 +122,7 @@ func tick(speed_ratio: float, look: Vector2, way: Vector2, delta: float) -> void
 		_is_walking = walking
 		_clock = 0.0
 	if _move != "":
-		if _move == "aim" and left.item == "torch" and _move_clock >= 2.0:
+		if _move == "aim" and left.item in LeftHand.LAMPS and _move_clock >= 2.0:
 			_move_clock = maxf(_move_clock, 3.0)  # у фонаря нет отдачи: погас — и опустил
 		_move_clock += delta * (_toss_fps if _move == "toss" else MOVE_FPS[_move])
 		if _move in ["wind", "shine", "raise"]:
@@ -139,7 +143,7 @@ func tick(speed_ratio: float, look: Vector2, way: Vector2, delta: float) -> void
 ## Движение кончилось. Потап опускает левую руку, а фонарь в правой, если луч ещё горит, держит как держал.
 func _after_move() -> void:
 	var was_left := _move in LeftHand.MOVES
-	_move = "shine" if was_left and has_lamp() else ""
+	_move = "shine" if was_left and _was_lit else ""
 	_move_clock = RAISE
 	_wind_left = 0.04
 
@@ -202,16 +206,17 @@ func _pick_stride() -> void:
 	_stride = 4 if step % 8 >= 2 and step % 8 < 6 else 0
 
 
-## Светит фонарём: своим в правой руке или чужим в левой; повторять каждый кадр, пока луч горит.
+## Светит оружием id: своим в правой руке или чужим в левой; повторять каждый кадр, пока луч горит.
 ## Ложь — руки заняты другим.
-func shine() -> bool:
-	if _glass.is_empty():
-		return _hold_left("flashlight")
+func shine(id: String) -> bool:
+	if not throws(id):
+		return _hold_left(id)
+	_was_lit = true
 	if _move == "hurt" or _move in LeftHand.MOVES:
 		return true
 	if _move != "shine":
+		_move_clock = float(RAISE) if _move == "toss" else 0.0  # Кронид уже протянул пульт, когда жал на паузу
 		_move = "shine"
-		_move_clock = 0.0
 	_wind_left = WIND_TIME
 	return true
 
@@ -303,7 +308,7 @@ func has_lamp() -> bool:
 
 
 ## Где сейчас стекло фонаря относительно середины героя; фонаря в руках нет — ноль.
-func lamp() -> Vector2:
+func _lamp() -> Vector2:
 	if _glass.is_empty():
 		return Vector2.ZERO
 	if _is_left():
@@ -320,9 +325,26 @@ func lamp() -> Vector2:
 	return _on_body(from.lerp(Vector2(row[next][0], row[next][1]), now - i))
 
 
+## Откуда светит оружие id, от середины героя: стекло фонаря, а у пульта с фонарём — его край в сторону луча.
+func light_spot(id: String, way: Vector2) -> Vector2:
+	if not throws(id):
+		return left_spot(LeftHand.ITEMS[id])
+	if has_lamp():
+		return _lamp()
+	_cell()
+	var held := _own_cell()
+	if held.is_empty():
+		return Vector2.ZERO
+	var half := Vector2(held[2], held[3]) / 2.0
+	var middle := Vector2(held[4], held[5]) + half
+	return _on_body((middle + Vector2(-way.x if flip else way.x, way.y) * half * 0.8) * SCALE)
+
+
 ## Кадр света стоя: вскинул фонарь — и дальше по кругу.
 func _shine_frame(count: int) -> float:
 	var now := _half(_move_clock) if _move == "shine" else float(RAISE)
+	if not has_lamp():
+		return minf(now, RAISE)  # пульт Кронид просто держит
 	return now if now < RAISE else RAISE + fmod(now - RAISE, count - RAISE)
 
 
@@ -385,9 +407,24 @@ func _half(time: float) -> float:
 ## Кадр ряда в миг time (в кадрах основного листа).
 func _at(row: String, time: float) -> Array:
 	var i := int(time)
-	if time - i >= 0.5 and _between.has(row) and i < _between[row].size() and not _between[row][i].is_empty():
-		return _between[row][i]
-	return _cells[row][i]
+	_row = row
+	_number = i
+	_is_mid = time - i >= 0.5 and _between.has(row) and i < _between[row].size() and not _between[row][i].is_empty()
+	return _between[row][i] if _is_mid else _cells[row][i]
+
+
+## Лист и кадр собранного оружия для кадра героя, который только что выбрал _cell(). Пусто — рисовать нечего.
+func _own_part() -> String:
+	return "own_" + left.body(_left_frame()) if _is_left() else "own_between" if _is_mid else "own_fight"
+
+
+func _own_cell() -> Array:
+	if not left.is_worn:
+		return []
+	if _is_left():
+		var place := _left_frame()
+		return left.own_cell(_own_part(), "%s_v%d" % [place[0], _view], place[1])
+	return left.own_cell(_own_part(), _row, _number)
 
 
 func _body_cell() -> Array:
@@ -438,6 +475,9 @@ func draw(ci: CanvasItem, ofs: Vector2, tint: Color) -> void:
 	_put(
 		ci, left.sheet(left.body(_left_frame())) if _is_left() else _sheet_of(cell), 1.0, ofs, tint, 0.0, cell[3], cell
 	)
+	var held := _own_cell()
+	if not held.is_empty():
+		_put(ci, left.sheet(_own_part()), 1.0, ofs, tint, 0.0, held[3], held)
 	if _is_left() and left.item != "":
 		cell = left.item_cell(_left_frame(), _view)
 		if cell.is_empty():
@@ -457,16 +497,20 @@ func draw_copy(ci: CanvasItem, ofs: Vector2, strength: float, time: float) -> vo
 		Art.sprite(ci, _mask, SPRITE_H, flip, _bob, cyan, ofs + apart, _lean, _breath)
 		Art.sprite(ci, _sheet, SPRITE_H, flip, _bob, pale, ofs, _lean, _breath)
 		return
-	if not _is_left():
-		var cell := _cell()
-		_slit(ci, _sheet_of(cell), _sheet_of(cell, true), cell, ofs, [red, cyan, pale], time)
-		return
-	var body := left.body(_left_frame())
-	_slit(ci, left.sheet(body), left.sheet(body, true), _cell(), ofs, [red, cyan, pale], time)
-	if left.item != "":
-		var held := left.item_cell(_left_frame(), _view)
+	var tints := [red, cyan, pale]
+	var cell := _cell()
+	if _is_left():
+		var body := left.body(_left_frame())
+		_slit(ci, left.sheet(body), left.sheet(body, true), cell, ofs, tints, time)
+	else:
+		_slit(ci, _sheet_of(cell), _sheet_of(cell, true), cell, ofs, tints, time)
+	var held := _own_cell()
+	if not held.is_empty():
+		_slit(ci, left.sheet(_own_part()), left.sheet(_own_part(), true), held, ofs, tints, time)
+	if _is_left() and left.item != "":
+		held = left.item_cell(_left_frame(), _view)
 		if not held.is_empty():
-			_slit(ci, left.sheet(left.item), left.sheet(left.item, true), held, ofs, [red, cyan, pale], time)
+			_slit(ci, left.sheet(left.item), left.sheet(left.item, true), held, ofs, tints, time)
 
 
 ## Кадр копии в прорезях: слой красный, слой голубой, бледный рисунок.

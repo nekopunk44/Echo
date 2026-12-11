@@ -25,6 +25,7 @@ var width := 36.0
 var duration := 1.2
 var ramp := 0.0
 var is_search := false
+var held := "flashlight"  # чем светят: фонарём или пультом с фонарём («Стоп-кадр»)
 
 var t := 0.0
 var tick_t := 0.0
@@ -45,7 +46,7 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	position = owner_node.position
-	owner_node.hold_lamp(dir, is_search)
+	owner_node.hold_lamp(held, dir, is_search)
 	if is_search:
 		dir = Vector2.from_angle(owner_node.facing)
 		if not owner_node.firing:
@@ -112,7 +113,7 @@ func _draw() -> void:
 	var flicker := 0.85 + 0.15 * sin(t * 61.0)  # лампа фонаря дрожит
 	var glass := Vector2.ZERO
 	if is_instance_valid(owner_node):
-		glass = owner_node.sprite.lamp() if owner_node.sprite.has_lamp() else owner_node.sprite.left_spot("torch")
+		glass = owner_node.sprite.light_spot(held, dir)
 	var tip := dir * length
 	var way := (tip - glass).normalized()
 	var side := way.orthogonal()
