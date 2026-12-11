@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dyhnty13boo6s"
-path="res://.godot/imported/censor_arm_1.png-93b3ba8fa22fb4f686f2b093130e2f4d.ctex"
+uid="uid://cx8b0urgx0v7v"
+path="res://.godot/imported/censor_arm_4.webp-be5b91ac734b551106ba014347319585.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cut/censor_arm_1.png"
-dest_files=["res://.godot/imported/censor_arm_1.png-93b3ba8fa22fb4f686f2b093130e2f4d.ctex"]
+source_file="res://assets/cut/censor_arm_4.webp"
+dest_files=["res://.godot/imported/censor_arm_4.webp-be5b91ac734b551106ba014347319585.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

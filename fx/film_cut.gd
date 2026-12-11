@@ -1,46 +1,68 @@
 extends CanvasLayer
-## «Заново»: рука Цензора режет вертикальную плёнку.
+## «Заново»: рука Цензора отрезает от рвущейся ленты обгоревший конец, лента срывается назад — мимо летят кадры
+## снятых дублей, счётчик бежит к нулю — и тормозит на первом кадре. Камера ныряет в него, а там уже новый забег.
+## Начинается с того же места, где лента висела на экране смерти (torn_film.gd). Касание пропускает перемотку.
 
-signal covered  # экран полностью тёмный: пора подменить картинку под ним
+signal covered  # экран белый: пора подменить картинку под ним
 
 const Art := preload("res://core/art.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
-const CUT_AT := 0.85
-const FALL := 0.8
-const FADE_AT := 1.5
-const END := 1.9
-const REVEAL := 0.45
-const ARRIVE := 0.5  # рука подъезжает справа
-const OPEN_AT := 0.32  # ножницы раскрываются на подлёте
-const CLOSE_AT := 0.79  # лезвия начинают смыкаться
-const LEAVE_AT := 1.15  # рука уходит с ускорением
-const ARM_SCALE := 1.6
-const STILL_W := 340  # отпечаток мира на кадрах плёнки, px по ширине (кадр на экране ~170 px — запас на чёткость)
-const STILL_ASPECT := 170.0 / 108.0  # как у окна кадра: FILM_W - 54 на FRAME_H - 20
-const FILM_BASE := Color(0.09, 0.05, 0.05)  # плёнка тёмно-янтарная, а не чёрная — так она выглядит на просвет
-const PRINT_TINT := Color(1.0, 0.86, 0.72, 0.92)  # тёплый отпечаток, как позитив под лампой проектора
-const HEAT := Color(1.0, 0.55, 0.2)
-const ARM_PIVOT := Vector2(130.0, 72.0)  # винт ножниц в кадрах руки (px исходника)
-const ARM_FRAMES := [
-	preload("res://assets/cut/censor_arm_0.png"),
-	preload("res://assets/cut/censor_arm_1.png"),
-	preload("res://assets/cut/censor_arm_2.png"),
-]
-const FILM_W := 224.0
-const FRAME_H := 128.0
-const HOLE_STEP := 30.0
+const TornFilm := preload("res://ui/torn_film.gd")
+const FILM := "res://assets/menu/props/death_film.webp"
+const ARM := "res://assets/cut/censor_arm_%d.webp"  # от раскрытых ножниц до сомкнутых: пальцы едут вместе с кольцами
+const ARM_COUNT := 7
+
+const SETTLE := 0.30  # лента отъезжает, рука подъезжает
+const OPEN_AT := 0.06
+const CLOSE_AT := 0.34
+const CUT_AT := 0.42
+const LEAVE_AT := 0.52
+const LEAVE_TIME := 0.24
+const RUN_AT := 0.56  # лента пошла назад
+const RUN_TIME := 1.05
+const DIVE_AT := 1.74
+const END := 2.06  # экран белый, под ним начинается новый забег
+const REVEAL := 0.35
+const SKIP_AFTER := 0.25  # раньше касание не считается: это ещё то, которым нажали «Заново»
+
+const CUT_SCALE := 0.80  # пока режут, лента чуть меньше и левее: справа видна рука
+const CUT_ASIDE := -98.0
+const RUN_SCALE := 0.95  # на перемотке — почти во всю ширину экрана
+const DIVE_SCALE := 3.4
+const PITCH := 660.0
+const CUT_Y := -118.0  # разрез выше обгоревшего края
+const ARM_PIVOT := Vector2(564.0, 245.0)  # винт ножниц в кадрах руки (px исходника)
+const ARM_SCALE := 0.76
+const ARM_X := 208.0  # винт правее середины ленты: лезвия накрывают её целиком
+const FRAMES_PER_TAKE := 3
+const FRAMES_MIN := 7
+const FRAMES_MAX := 18
+const SHOT_SHARE := 0.6  # какая доля ширины экрана попадает на снимок дубля
+const SHOT_W := 240
+const SHOTS_MAX := 30  # в бесконечном режиме дублей сколько угодно, память — нет
+const PORTRAIT_SHARE := 0.38  # какую долю ширины экрана занимает крупный кадр
+const ASPECT := 628.0 / 480.0  # как у окна кадра (WINDOW в torn_film.gd)
 const NIGHT := Color("0b0416")
-const LILAC := Color("b69cff")
-const OUTLINE := Color("28143e")
+const INK := Color("120a26")
+const CREAM := Color("fff4e0")
+const LINE := Color("cdb48c")
+const BLANK := Color("6b3a4c")
 
 var root: Control
-var take := 1
+var portrait: Texture2D  # мир в миг смерти: последний кадр ленты
+var shots: Array = []  # по снимку с каждого снятого дубля: они мелькают при перемотке
 var _t := -1.0
-var _snipped := false
-var _covered := false
+var _take := 1
+var _seconds := 0.0
+var _frames := FRAMES_MIN
+var _is_cut := false
+var _is_running := false
+var _is_covered := false
+var _start := Vector2.ZERO
 var _sparks: Array = []
-var _still: Texture2D  # мир в момент смерти: он отпечатан на кадрах плёнки, которую режут
-var _dust := RandomNumberGenerator.new()
+var _film: Texture2D
+var _arm: Array = []  # кадры руки: в памяти, только пока идёт показ
+var _torn := TornFilm.new()  # только ради формы разрыва, на экран не выводится
 
 
 func _ready() -> void:
@@ -51,37 +73,69 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.visible = false
 	root.draw.connect(_draw)
+	root.gui_input.connect(_on_input)
 	add_child(root)
 
 
-## Номер дубля остаётся на кадрах плёнки.
-func play(_texture: Texture2D, take_no: int) -> void:
-	take = take_no
+func _exit_tree() -> void:
+	_torn.free()
+
+
+func new_run() -> void:
+	shots.clear()
+
+
+## take — на каком дубле оборвалось, seconds — сколько шёл забег: столько счётчик и отмотает.
+func play(take: int, seconds: float) -> void:
+	_take = take
+	_seconds = seconds
+	_frames = clampi(take * FRAMES_PER_TAKE, FRAMES_MIN, FRAMES_MAX)
+	_film = load(FILM)
+	_arm.clear()
+	for i in ARM_COUNT:
+		_arm.append(load(ARM % i))
 	_t = 0.0
-	_snipped = false
-	_covered = false
-	_sparks = FxKit.spray(16, 70.0, 200.0)
+	_is_cut = false
+	_is_running = false
+	_is_covered = false
+	_sparks = FxKit.spray(16, 90.0, 240.0)
+	var spare := maxf(0.0, root.size.y - 1280.0)
+	_start = Vector2(root.size.x / 2.0, 556.0 + spare * 0.68)  # как на экране смерти (rewind_ui.gd)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.visible = true
 	root.queue_redraw()
-	Sound.play("switch")
+	Sound.play("clap")
 
 
-## Запомнить мир в момент смерти (main зовёт из player_died): этот кадр и отпечатается на плёнке.
-## Без экрана (дымовой прогон) снимать нечего — кадры плёнки останутся пустыми.
+## Мир в миг смерти (main зовёт из player_died). Без экрана (дымовой прогон) снимать нечего.
 func snapshot() -> void:
-	_still = null
+	for i in ARM_COUNT:  # пока игрок смотрит на экран смерти, рука успеет загрузиться
+		ResourceLoader.load_threaded_request(ARM % i)
+	portrait = _shoot(PORTRAIT_SHARE, 0)
+
+
+## Снимок на память о снятом дубле: под хлопушкой, поэтому заминки от него не видно.
+func remember_take() -> void:
+	if shots.size() >= SHOTS_MAX:
+		return
+	var shot := _shoot(SHOT_SHARE, SHOT_W)
+	if shot != null:
+		shots.append(shot)
+
+
+func _shoot(share: float, width: int) -> Texture2D:
 	if DisplayServer.get_name() == "headless":
-		return
-	var img := get_viewport().get_texture().get_image()
-	if img == null or img.is_empty():
-		return
-	var w := img.get_width()
-	var h := img.get_height()
-	var cw := int(w * 0.45)  # крупно, вокруг героя: на кадре плёнки ~170 px его должно быть видно
-	var ch := int(cw / STILL_ASPECT)
-	var crop := img.get_region(Rect2i(int((w - cw) * 0.5), int((h - ch) * 0.5), cw, ch))
-	crop.resize(STILL_W, int(STILL_W / STILL_ASPECT), Image.INTERPOLATE_BILINEAR)
-	_still = ImageTexture.create_from_image(crop)
+		return null
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.is_empty():
+		return null
+	var w := int(image.get_width() * share)
+	var h := mini(int(w * ASPECT), image.get_height())
+	var corner := Vector2i((image.get_width() - w) / 2, (image.get_height() - h) / 2)
+	var part := image.get_region(Rect2i(corner, Vector2i(w, h)))
+	if width > 0:
+		part.resize(width, int(width * ASPECT), Image.INTERPOLATE_BILINEAR)
+	return ImageTexture.create_from_image(part)
 
 
 func is_playing() -> bool:
@@ -91,18 +145,33 @@ func is_playing() -> bool:
 func stop() -> void:
 	_t = -1.0
 	root.visible = false
+	_film = null
+	_arm = []
+
+
+func _on_input(event: InputEvent) -> void:
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and _t > SKIP_AFTER and _t < DIVE_AT:
+		_is_cut = true
+		_is_running = true
+		_t = DIVE_AT
 
 
 func _process(delta: float) -> void:
 	if _t < 0.0:
 		return
 	_t += minf(delta, 0.05)
-	if not _snipped and _t >= CUT_AT:
-		_snipped = true
+	if not _is_cut and _t >= CUT_AT:
+		_is_cut = true
 		Sound.play("snip")
 		Settings.buzz(40)
-	if not _covered and _t >= END:
-		_covered = true
+	if not _is_running and _t >= RUN_AT:
+		_is_running = true
+		Sound.play("rewind")
+	if not _is_covered and _t >= END:
+		_is_covered = true
+		root.mouse_filter = Control.MOUSE_FILTER_IGNORE  # забег уже идёт: касания — игре
+		Sound.play("start")
 		covered.emit()
 	if _t >= END + REVEAL:
 		stop()
@@ -112,188 +181,241 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var s := root.size
-	var dark := clampf((_t - FADE_AT) / (END - FADE_AT), 0.0, 1.0)
-	if _t < END:
-		var entrance := clampf(_t / 0.24, 0.0, 1.0)
-		root.draw_rect(Rect2(Vector2.ZERO, s), Color(NIGHT, 0.82 * entrance))
-		var cut_y := s.y * 0.51
-		_draw_film(s, entrance)
-		_draw_cut_mark(s, cut_y)
-		_draw_arm(s, cut_y)
-		_draw_snap(s, cut_y)
+	if _t >= END:
+		var left := 1.0 - clampf((_t - END) / REVEAL, 0.0, 1.0)
+		root.draw_rect(Rect2(Vector2.ZERO, s), Color(1.0, 0.98, 0.92, left * left))
+		return
+	root.draw_rect(Rect2(Vector2.ZERO, s), NIGHT)
+	var settle := smoothstep(0.0, SETTLE, _t)
+	var dive := clampf((_t - DIVE_AT) / (END - DIVE_AT), 0.0, 1.0)
+	var run := smoothstep(RUN_AT, RUN_AT + 0.24, _t)
+	var grown := lerpf(lerpf(1.0, CUT_SCALE, settle), RUN_SCALE, run)
+	grown += (DIVE_SCALE - RUN_SCALE) * dive * dive * dive
+	var middle := _start.lerp(s / 2.0 + Vector2(CUT_ASIDE, 0), settle) - Vector2(CUT_ASIDE * run, 0)
+	var hold := Transform2D(-0.035 * (1.0 - settle), Vector2.ONE * grown, 0.0, middle)
+	FxKit.glow(root, middle, s.y * 0.55, Color(1.0, 0.72, 0.42, 0.20))
+	if _t < RUN_AT:
+		_draw_torn(hold, settle)
 	else:
-		dark = 1.0 - clampf((_t - END) / REVEAL, 0.0, 1.0)
-	if dark > 0.0:
-		root.draw_rect(Rect2(Vector2.ZERO, s), Color(NIGHT, dark))
+		_draw_run(hold)
+	root.draw_set_transform_matrix(Transform2D.IDENTITY)
+	if _t < LEAVE_AT + LEAVE_TIME:
+		_draw_arm(s, middle + Vector2(0, CUT_Y * CUT_SCALE))
+	_draw_snap(middle + Vector2(0, CUT_Y * CUT_SCALE))
+	if _t >= RUN_AT and dive <= 0.0:
+		_draw_counter(s)
+	if dive > 0.4:
+		root.draw_rect(Rect2(Vector2.ZERO, s), Color(1.0, 0.98, 0.92, smoothstep(0.4, 1.0, dive)))
 
 
-## Плёнка движется вниз, а после щелчка части падают в стороны.
-func _draw_film(s: Vector2, entrance: float) -> void:
-	var cx := s.x * 0.5
-	var slide := s.y * pow(1.0 - entrance, 3.0)
-	var scroll := 210.0 * (1.0 - pow(1.0 - clampf(_t / CUT_AT, 0.0, 1.0), 2.0))
-	var fall := clampf((_t - CUT_AT) / FALL, 0.0, 1.0) if _snipped else 0.0
-	var f2 := fall * fall
-	FxKit.glow(root, Vector2(cx, s.y * 0.5), s.y * 0.55, Color(1.0, 0.8, 0.6, 0.12 * entrance))
-	if fall < 0.01:
-		_draw_film_section(cx, s, -s.y, s.y, -slide, 0.0, scroll)
-		_draw_scratches(cx, s)
+# ---------------------------------------------------------------- разрез
+
+
+## Нижняя половина падает сразу, обгоревший край верхней — после щелчка.
+func _draw_torn(hold: Transform2D, settle: float) -> void:
+	var fall := clampf(_t / 0.5, 0.0, 1.0)
+	var lower := TornFilm.half_place(1.0, hold, 1.0)
+	_draw_part(_torn.halves[1], _dropped(lower, fall, 0.35), Rect2(-400, -200, 800, 1400))
+	var upper := TornFilm.half_place(-1.0, hold, 1.0 - settle)
+	_draw_part(_torn.halves[0], upper, Rect2(-400, -1200, 800, 1200 + CUT_Y))
+	for i in range(2, 6):  # половина кончается за краем экрана смерти, а здесь лента мельче — продолжить её вверх
+		var middle := Vector2(0, -i * PITCH)
+		_draw_shot(Rect2(middle + TornFilm.WINDOW.position, TornFilm.WINDOW.size), portrait, 1.0)
+		var tile := Vector2(TornFilm.FILM_W, PITCH)
+		root.draw_texture_rect(_film, Rect2(middle - tile / 2.0, tile), false)
+	var off := clampf((_t - CUT_AT) / 0.34, 0.0, 1.0)
+	_draw_part(_torn.halves[0], _dropped(upper, off, -0.7), Rect2(-400, CUT_Y, 800, 400))
+
+
+func _dropped(place: Transform2D, k: float, turn: float) -> Transform2D:
+	var down := Transform2D(0.0, Vector2(turn * 160.0 * k, 1500.0 * k * k))
+	return down * place * Transform2D(turn * k, Vector2.ZERO)
+
+
+## Кусок половины ленты, попавший в прямоугольник only.
+func _draw_part(half: Dictionary, place: Transform2D, only: Rect2) -> void:
+	root.draw_set_transform_matrix(place)
+	var corners := PackedVector2Array(
+		[only.position, Vector2(only.end.x, only.position.y), only.end, Vector2(only.position.x, only.end.y)]
+	)
+	for piece: Array in half["pieces"]:
+		var area: Rect2 = piece[3]
+		for part: PackedVector2Array in Geometry2D.intersect_polygons(piece[0], corners):
+			var spots := PackedVector2Array()
+			for point: Vector2 in part:
+				spots.append((point - area.position) / area.size)
+			if piece[2] == "film":
+				root.draw_colored_polygon(part, Color.WHITE, spots, _film)
+			elif piece[2] == "photo" and portrait != null:
+				root.draw_colored_polygon(part, Color.WHITE, spots, portrait)
+			else:
+				root.draw_colored_polygon(part, BLANK)
+	if only.has_point(Vector2(0, -20)) or half["way"] > 0.0:  # обгоревший край ещё тлеет
+		var edge: PackedVector2Array = half["edge"]
+		root.draw_polyline(edge, Color("1c0a10"), 18.0)
+		root.draw_polyline(edge, Color("ff8a2a"), 7.0)
+		root.draw_polyline(edge, Color(1.0, 0.93, 0.62), 3.0)
+
+
+## Насколько раскрыты ножницы, 0..1: рука раскрывает их на подъезде, медлит, щёлкает, и они чуть отскакивают.
+func _gape() -> float:
+	if _t < CLOSE_AT:
+		return smoothstep(OPEN_AT, OPEN_AT + 0.18, _t) - 0.08 * smoothstep(CLOSE_AT - 0.08, CLOSE_AT, _t)
+	if _t < CUT_AT:
+		var k := (_t - CLOSE_AT) / (CUT_AT - CLOSE_AT)
+		return 0.92 * (1.0 - k * k)
+	var since := _t - CUT_AT
+	return 0.34 * smoothstep(0.05, 0.13, since) * (1.0 - smoothstep(0.16, 0.30, since))
+
+
+## Рука в белом рукаве: подъехала, раскрыла ножницы, щёлкнула и отдёрнулась.
+func _draw_arm(s: Vector2, cut: Vector2) -> void:
+	var frame := clampi(roundi((1.0 - _gape()) * (ARM_COUNT - 1)), 0, ARM_COUNT - 1)
+	var come := 1.0 - _back_out(clampf(_t / SETTLE, 0.0, 1.0))
+	var leave := clampf((_t - LEAVE_AT) / LEAVE_TIME, 0.0, 1.0)
+	var shift := (s.x * 0.5 + 460.0) * come + (s.x * 0.5 + 560.0) * leave * leave
+	# Замах: перед щелчком рука приподнимает ножницы и подаётся вперёд.
+	var wind := smoothstep(0.20, CLOSE_AT, _t) * (1.0 - smoothstep(CLOSE_AT, CUT_AT, _t))
+	shift += 20.0 * wind
+	var tilt := -0.05 * wind + 0.12 * come
+	if _is_cut:  # отдача от щелчка
+		var k := clampf((_t - CUT_AT) / 0.18, 0.0, 1.0)
+		shift -= 22.0 * sin(k * PI)
+		tilt += 0.07 * sin(k * PI)
+	root.draw_set_transform(cut + Vector2(ARM_X + shift, 0), tilt, Vector2.ONE * ARM_SCALE)
+	root.draw_texture(_arm[frame], -ARM_PIVOT)
+	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_snap(at: Vector2) -> void:
+	if not _is_cut or _t > CUT_AT + 0.35:
 		return
-	_draw_film_section(cx, s, -s.y, 0.0, -slide - 300.0 * f2, -0.16 * f2, scroll)
-	_draw_film_section(cx, s, 0.0, s.y, -slide + 380.0 * f2, 0.19 * f2, scroll)
+	var k := clampf((_t - CUT_AT) / 0.35, 0.0, 1.0)
+	if k < 0.25:
+		root.draw_rect(Rect2(Vector2.ZERO, root.size), Color(1, 1, 1, 0.35 * (1.0 - k / 0.25)))
+	FxKit.glow(root, at, 60.0 + 180.0 * (1.0 - k), Color(Art.YELLOW, 0.7 * (1.0 - k)))
+	root.draw_set_transform(at, 0.0, Vector2.ONE)
+	FxKit.streaks(root, _sparks, k, Art.YELLOW, 5.0)
+	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## Рисует одну часть ленты вокруг линии разреза.
-func _draw_film_section(
-	cx: float, s: Vector2, y0: float, y1: float, shift_y: float, angle: float, scroll: float
-) -> void:
-	var pivot := Vector2(cx, s.y * 0.51 + shift_y)
-	root.draw_set_transform(pivot, angle, Vector2.ONE)
-	var left := -FILM_W * 0.5
-	var right := FILM_W * 0.5
-	root.draw_rect(Rect2(left + 10.0, y0 + 12.0, FILM_W, y1 - y0), Color(0, 0, 0, 0.35))  # тень под лентой
-	root.draw_rect(Rect2(left, y0, FILM_W, y1 - y0), FILM_BASE)
-	var frame_y := floorf((y0 - scroll) / FRAME_H) * FRAME_H + scroll
-	while frame_y < y1:
-		var top := maxf(frame_y + 10.0, y0)
-		var bottom := minf(frame_y + FRAME_H - 10.0, y1)
-		if bottom > top:
-			var cell := Rect2(left + 27.0, top, FILM_W - 54.0, bottom - top)
-			_draw_cell(cell, frame_y, int(roundf((frame_y - scroll) / FRAME_H)))
-		frame_y += FRAME_H
-	var hole_y := floorf((y0 - scroll) / HOLE_STEP) * HOLE_STEP + scroll
-	while hole_y < y1:
-		if hole_y >= y0 and hole_y + 12.0 <= y1:
-			for hx in [left + 7.0, right - 21.0]:  # перфорация: насквозь тёмная, по краю светлый обод
-				root.draw_rect(Rect2(hx, hole_y, 14.0, 12.0), Color(0, 0, 0, 0.8))
-				root.draw_rect(Rect2(hx, hole_y, 14.0, 12.0), Color(1.0, 0.85, 0.7, 0.22), false, 1.5)
-		hole_y += HOLE_STEP
-	root.draw_line(Vector2(left, y0), Vector2(right, y0), OUTLINE, 4.0)
-	root.draw_line(Vector2(left + 3.0, y0), Vector2(left + 3.0, y1), Color(1, 1, 1, 0.12), 2.0)  # блик глянца
-	if _snipped and _t < CUT_AT + 0.6:  # край разреза ещё горячий: рваная тлеющая кромка
-		var heat := 1.0 - (_t - CUT_AT) / 0.6
-		var side := 1.0 if y0 >= 0.0 else -1.0
-		var pts := PackedVector2Array()
+# ---------------------------------------------------------------- перемотка
+
+
+## Сколько ленты отмотано, 0..1: рывок, разгон, мягкий тормоз с маленьким перелётом.
+func _wound() -> float:
+	var u := clampf((_t - RUN_AT) / RUN_TIME, 0.0, 1.0)
+	var eased := u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+	return eased + 0.006 * sin(clampf((u - 0.86) / 0.14, 0.0, 1.0) * PI)
+
+
+func _draw_run(hold: Transform2D) -> void:
+	var scroll := _wound() * _frames * PITCH
+	var u := clampf((_t - RUN_AT) / RUN_TIME, 0.0, 1.0)
+	var speed := 30.0 * u * u * (1.0 - u) * (1.0 - u) / 1.875  # 0 на месте, 1 на полном ходу
+	var shake := Vector2(sin(_t * 91.0) * 5.0, 0) * speed
+	var place := hold * Transform2D(0.0, shake)
+	# На ходу каждый кадр тянет за собой бледные копии — глаз видит полосы, а не мигание.
+	var tail := 1 + roundi(3.0 * speed)
+	for copy in range(tail - 1, -1, -1):
+		var clear := 1.0 if copy == 0 else 0.30 / copy
+		_draw_tiles(place, scroll - copy * 120.0 * speed, clear)
+	root.draw_set_transform_matrix(place)
+	if speed > 0.05:
 		for i in 9:
-			pts.append(Vector2(left + FILM_W * i / 8.0, side * (5.0 if i % 2 == 0 else 1.0)))
-		root.draw_polyline(pts, Color(HEAT, heat), 3.0, true)
-	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var x := -270.0 + 67.0 * i + 14.0 * sin(i * 5.1)
+			var y := fposmod(_t * 5200.0 + i * 611.0, 3000.0) - 1500.0
+			root.draw_line(
+				Vector2(x, y), Vector2(x, y + 620.0), Color(1, 0.96, 0.86, 0.30 * speed), 3.0 + 3.0 * (i % 3)
+			)
 
 
-## Кадр плёнки: отпечаток мира в момент смерти. У каждого кадра свой небольшой сдвиг — будто снято на ходу.
-## Без отпечатка — пустой лиловый кадр. cell — видимая часть кадра (у краёв ленты кадр обрезан).
-func _draw_cell(cell: Rect2, frame_y: float, n: int) -> void:
-	if _still == null:
-		root.draw_rect(cell, Color(LILAC, 0.16))
-		root.draw_rect(cell, Color(LILAC, 0.34), false, 1.5)
+func _draw_tiles(place: Transform2D, scroll: float, clear: float) -> void:
+	root.draw_set_transform_matrix(place)
+	var reach := root.size.y / 2.0 / place.get_scale().y + PITCH
+	var first := floori((-reach - scroll) / PITCH)
+	for i in range(first, 1):
+		var y := i * PITCH + scroll
+		if y > reach:
+			break
+		var window := Rect2(TornFilm.WINDOW.position + Vector2(0, y), TornFilm.WINDOW.size)
+		var tile := Rect2(-TornFilm.FILM_W / 2.0, y - PITCH / 2.0, TornFilm.FILM_W, PITCH)
+		if i == 0:  # от последнего кадра остался кусок выше разреза
+			var share := (CUT_Y + PITCH / 2.0) / PITCH
+			var inner := (CUT_Y - TornFilm.WINDOW.position.y) / TornFilm.WINDOW.size.y
+			_draw_shot(Rect2(window.position, Vector2(window.size.x, window.size.y * inner)), portrait, clear, inner)
+			var size := _film.get_size()
+			root.draw_texture_rect_region(
+				_film,
+				Rect2(tile.position, Vector2(tile.size.x, tile.size.y * share)),
+				Rect2(0, 0, size.x, size.y * share),
+				Color(1, 1, 1, clear)
+			)
+			continue
+		if -i < _frames:
+			_draw_shot(window, _shot_at(-i), clear)
+		elif -i == _frames:
+			_draw_first(window, clear)
+		else:
+			root.draw_rect(window, Color(BLANK, clear))
+		root.draw_texture_rect(_film, tile, false, Color(1, 1, 1, clear))
+
+
+## Кадр номер n от конца: снимок того дубля, на который он приходится.
+func _shot_at(n: int) -> Texture2D:
+	var take := _take - 1 - int(float(n) * _take / _frames)
+	if take >= 0 and take < shots.size():
+		return shots[take]
+	return portrait
+
+
+func _draw_shot(area: Rect2, shot: Texture2D, clear: float, share: float = 1.0) -> void:
+	if shot == null:
+		root.draw_rect(area, Color(BLANK, clear))
 		return
-	var full_y := frame_y + 10.0
-	var full_h := FRAME_H - 20.0
-	var ts := _still.get_size()
-	var src := Rect2(12.0 + float(posmod(n, 5)) * 5.0, 0.0, ts.x - 36.0, ts.y)
-	src.position.y += ts.y * (cell.position.y - full_y) / full_h
-	src.size.y = ts.y * cell.size.y / full_h
-	root.draw_texture_rect_region(_still, cell, src, PRINT_TINT)
-	root.draw_rect(cell, Color(0, 0, 0, 0.4), false, 3.0)
+	var size := shot.get_size()
+	root.draw_texture_rect_region(shot, area, Rect2(0, 0, size.x, size.y * share), Color(1, 1, 1, clear))
 
 
-## Царапины и пыль на ленте: мигают с частотой кадров проектора (24 в секунду).
-func _draw_scratches(cx: float, s: Vector2) -> void:
-	_dust.seed = int(_t * 24.0)
-	for i in 3:
-		if _dust.randf() < 0.6:
-			var x := cx + _dust.randf_range(-FILM_W * 0.35, FILM_W * 0.35)
-			var y := _dust.randf_range(0.0, s.y)
-			var to := Vector2(x + _dust.randf_range(-3.0, 3.0), y + _dust.randf_range(60.0, 260.0))
-			root.draw_line(Vector2(x, y), to, Color(1, 0.95, 0.85, 0.18), 1.5)
-	for i in 6:
-		var p := Vector2(cx + _dust.randf_range(-FILM_W * 0.45, FILM_W * 0.45), _dust.randf_range(0.0, s.y))
-		root.draw_circle(p, _dust.randf_range(1.0, 2.5), Color(0.05, 0.03, 0.03, 0.5))
-
-
-## Рука в белом рукаве сжимает ножницы и отдёргивается вправо.
-## Метка мигает на плёнке, пока ножницы наводятся на линию разреза.
-func _draw_cut_mark(s: Vector2, cut_y: float) -> void:
-	if _snipped or _t < 0.24 or fposmod(_t, 0.28) > 0.2:
-		return
-	var cx := s.x * 0.5
-	var left := cx - FILM_W * 0.5 + 4.0
-	var right := cx + FILM_W * 0.5 - 4.0
-	var x := left
-	while x < right:
-		root.draw_line(Vector2(x, cut_y), Vector2(minf(x + 12.0, right), cut_y), Art.PINK, 4.0, true)
-		x += 20.0
-	(
-		root
-		. draw_colored_polygon(
-			PackedVector2Array(
-				[
-					Vector2(left, cut_y),
-					Vector2(left + 12.0, cut_y - 10.0),
-					Vector2(left + 12.0, cut_y + 10.0),
-				]
-			),
-			Art.PINK
-		)
+## Первый кадр: ракорд с цифрой 1, стрелка обегает круг, пока лента встаёт.
+func _draw_first(area: Rect2, clear: float) -> void:
+	var c := area.get_center()
+	root.draw_rect(area, Color(CREAM, clear))
+	root.draw_rect(Rect2(area.position.x, c.y - 2, area.size.x, 4), Color(LINE, clear))
+	root.draw_rect(Rect2(c.x - 2, area.position.y, 4, area.size.y), Color(LINE, clear))
+	var turn := clampf((_t - RUN_AT - RUN_TIME * 0.8) / (DIVE_AT - RUN_AT - RUN_TIME * 0.8), 0.0, 1.0)
+	if turn > 0.03 and turn < 0.99:
+		var wedge := PackedVector2Array([c])
+		for i in 33:
+			wedge.append(c + Vector2.from_angle(-PI / 2.0 + TAU * turn * i / 32.0) * 188.0)
+		root.draw_colored_polygon(wedge, Color("e8a51e", 0.55 * clear))
+	for radius: float in [188.0, 160.0]:
+		root.draw_arc(c, radius, 0.0, TAU, 72, Color(INK, clear), 7.0, true)
+	root.draw_string(
+		Art.BOLD_FONT, c + Vector2(-150, 82), "1", HORIZONTAL_ALIGNMENT_CENTER, 300, 230, Color(INK, clear)
 	)
-	(
-		root
-		. draw_colored_polygon(
-			PackedVector2Array(
-				[
-					Vector2(right, cut_y),
-					Vector2(right - 12.0, cut_y - 10.0),
-					Vector2(right - 12.0, cut_y + 10.0),
-				]
-			),
-			Art.PINK
-		)
+	root.draw_string(
+		Art.BOLD_FONT, c + Vector2(-240, 268), "ДУБЛЬ", HORIZONTAL_ALIGNMENT_CENTER, 480, 60, Color(INK, clear)
 	)
 
 
-func _draw_arm(s: Vector2, cut_y: float) -> void:
-	var frame := 2  # ножницы сомкнуты: рука въезжает остриём вперёд
-	if _t >= CUT_AT:
-		frame = 2
-	elif _t >= CLOSE_AT:
-		frame = 1  # смыкаются за два кадра: щелчок быстрый, но читается
-	elif _t >= OPEN_AT + 0.08:
-		frame = 0
-	elif _t >= OPEN_AT:
-		frame = 1
-	var tex: Texture2D = ARM_FRAMES[frame]
-	var pivot := Vector2(s.x * 0.5 + 62.0, cut_y)  # винт ножниц: лезвия накрывают плёнку целиком
-	var come := 1.0 - _back_out(clampf(_t / ARRIVE, 0.0, 1.0))
-	var leave := clampf((_t - LEAVE_AT) / (END - 0.3 - LEAVE_AT), 0.0, 1.0)
-	var ofs := Vector2((s.x * 0.5 + 120.0) * come + (s.x * 0.6) * leave * leave, 0.0)
-	var tilt := 0.0
-	# Замах перед щелчком: рука чуть отходит и приподнимает ножницы, потом рывком подаётся вперёд.
-	var wind := smoothstep(OPEN_AT + 0.1, CLOSE_AT, _t) * (1.0 - smoothstep(CLOSE_AT, CUT_AT, _t))
-	ofs.x += 14.0 * wind
-	tilt -= 0.05 * wind
-	if _snipped:  # отдача от щелчка: короткий рывок и дрожь, которая быстро гаснет
-		var k := clampf((_t - CUT_AT) / 0.25, 0.0, 1.0)
-		ofs.x -= 16.0 * sin(k * PI)
-		tilt += 0.06 * sin(k * PI) + 0.02 * sin(_t * 70.0) * (1.0 - k)
-	root.draw_set_transform(pivot + ofs, tilt, Vector2.ONE * ARM_SCALE)
-	root.draw_texture(tex, -ARM_PIVOT)
-	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+## Счётчик магнитофона бежит к нулю.
+func _draw_counter(s: Vector2) -> void:
+	var left := ceili(_seconds * (1.0 - clampf(_wound(), 0.0, 1.0)))
+	var line := "%02d:%02d" % [int(left / 60.0), left % 60]
+	var base := Vector2(s.x / 2.0 - 70.0, s.y * 0.5 - 500.0)
+	root.draw_rect(Rect2(base + Vector2(-156, -62), Vector2(396, 84)), Color("ff2e88"))
+	root.draw_rect(Rect2(base + Vector2(-151, -57), Vector2(386, 74)), INK)
+	for shift: float in [-128.0, -92.0]:
+		var tip := base + Vector2(shift, -20)
+		root.draw_colored_polygon(
+			PackedVector2Array([tip, tip + Vector2(32, -20), tip + Vector2(32, 20)]), Color("6af4ff")
+		)
+	root.draw_string_outline(Art.OSD_FONT, base, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, 12, INK)
+	root.draw_string(Art.OSD_FONT, base, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Color("6af4ff"))
 
 
-## Выход с перелётом: 0 → чуть больше 1 → 1, как у руки, которая подъезжает с разгону и тормозит.
+## Выход с перелётом: рука подъезжает с разгону и тормозит.
 static func _back_out(x: float) -> float:
 	var c := 1.6
 	return 1.0 + (c + 1.0) * pow(x - 1.0, 3.0) + c * pow(x - 1.0, 2.0)
-
-
-func _draw_snap(s: Vector2, cut_y: float) -> void:
-	if not _snipped or _t > CUT_AT + 0.4:
-		return
-	var k := clampf((_t - CUT_AT) / 0.4, 0.0, 1.0)
-	var at := Vector2(s.x * 0.5, cut_y)
-	if k < 0.25:
-		root.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, 0.3 * (1.0 - k / 0.25)))
-	FxKit.glow(root, at, 40.0 + 140.0 * (1.0 - k), Color(Art.YELLOW, 0.7 * (1.0 - k)))
-	root.draw_set_transform(at, 0.0, Vector2.ONE)
-	FxKit.streaks(root, _sparks, k, Art.YELLOW, 4.0)
-	root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -79,8 +79,7 @@ func open_panel() -> void:
 	main.player.reset_input()  # отпускание пальца придёт на паузе, и стик залип бы до следующего касания
 	main.get_tree().paused = true
 	Sound.play("burn")
-	var origin: Vector2 = main.player.get_global_transform_with_canvas().origin
-	ui.open(main.rewind_tokens, can_revive(), main.rewind_tokens <= 0, origin)
+	ui.open(main.rewind_tokens, can_revive(), main.rewind_tokens <= 0, main.film_cut.portrait)
 
 
 ## Выбор «вернуться»: жетон списывается здесь, в момент выбора, а не при открытии экрана.
@@ -110,8 +109,8 @@ func _on_ad_done(rewarded: bool) -> void:
 	apply()
 
 
-## «Заново»: герой ножницами отрезает неудачный дубль, и забег начинается заново с выбора героя.
-## Пауза не снимается: пока режут плёнку, мир за ней стоит.
+## «Заново»: неудачный дубль отрезают, лента мотается к началу, и забег сразу идёт сначала.
+## Пауза не снимается: пока мотают плёнку, мир за ней стоит.
 func request_restart() -> void:
 	if _leave(false):
 		main.cut_take()

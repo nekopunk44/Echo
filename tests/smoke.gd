@@ -18,6 +18,7 @@ const PauseChecks := preload("res://tests/smoke_pause.gd")
 const EnemyChecks := preload("res://tests/smoke_enemies.gd")
 const BiomeChecks := preload("res://tests/smoke_biomes.gd")
 const MenuChecks := preload("res://tests/smoke_menu.gd")
+const PickChecks := preload("res://tests/smoke_picks.gd")
 const HeroChecks := preload("res://tests/smoke_heroes.gd")
 
 const HEROES := ["clerk", "courier", "guard", "projectionist"]
@@ -28,7 +29,7 @@ const MAX_FRAMES := 250000
 const PROGRESS_PATH := "user://smoke_progress.cfg"
 const SHOW_FRAMES := 75  # показ экрана смерти (rewind_ui.SHOW_TIME) в кадрах, с запасом
 const BEAT_FRAMES := 150  # такт смерти в замедлении с хитстопом укладывается в ~80 кадров
-const CUT_FRAMES := 200  # «заново»: ножницы и раскрытие выбора героя (film_cut.gd) — ~140 кадров
+const CUT_FRAMES := 200  # «заново»: ножницы и перемотка к началу (film_cut.gd) — ~145 кадров
 
 var main
 var frames := 0
@@ -61,6 +62,7 @@ func _run() -> void:
 		_expect(Recorder.ghosts.size() == TAKES_PER_HERO, "%s: записалось копий %d" % [hero, Recorder.ghosts.size()])
 	cassette_checks.after_play()
 	await _check_montages()
+	await PickChecks.new(self).run()
 	await _check_ad_reroll()
 	await _check_hit_fx()
 	await _check_death()
@@ -401,6 +403,7 @@ func _check_rewind_early() -> void:
 	_expect(Recorder.current.size() >= 50, "запись не растёт после раннего отката: %d" % Recorder.current.size())
 	await _to_panel()
 	await _press(KEY_R)
+	await _until_spliced()
 	_expect(main.state == main.State.PLAY and main.rewinds_used == 2, "REWIND с клавиатуры не сработал")
 	_expect(main.rewind_tokens == 0, "жетонов %d после двух откатов" % main.rewind_tokens)
 
@@ -703,6 +706,8 @@ func _check_panel_taps() -> void:
 	await _to_panel()
 	n = Recorder.current.size()
 	await _tap(_center(ui.rewind_button))
+	await _tap(_center(ui.menu_button))  # пока клеят ленту, другие клавиши молчат
+	await _until_spliced()
 	_expect(main.state == main.State.PLAY and not get_tree().paused, "тап по «вернуться» не вернул в игру")
 	_expect(main.rewind_tokens == 0 and main.rewinds_used == 1, "тап по «вернуться»: жетонов %d" % main.rewind_tokens)
 	var tail := Recorder.current.size() - (n - 300)  # после отпускания пальца _tap() прокрутил пару кадров
@@ -804,8 +809,20 @@ func _to_panel() -> void:
 	_expect(not main.rewind_ui.is_locked(), "показ экрана смерти не закончился")
 
 
-## «Заново»: экран смерти закрыт, мир стоит на паузе, пока герой режет плёнку; потом — выбор героя без паузы.
+## Возврат за жетон: сначала на станке клеят ленту, потом время откатывается.
+func _until_spliced() -> void:
+	_expect(main.state == main.State.LAST_CHANCE, "«вернуться» сработало раньше, чем склеили ленту")
+	var guard := 0
+	while main.state == main.State.LAST_CHANCE and guard < 60:
+		await _step()
+		guard += 1
+
+
+## «Заново»: экран смерти закрыт, мир стоит на паузе, пока мотают плёнку; потом сразу бой — первый дубль тем же
+## героем и на той же кассете.
 func _until_cut() -> void:
+	var hero: String = Recorder.hero
+	var film: int = main.run_genre
 	_expect(main.film_cut.is_playing() and get_tree().paused, "«заново» не запустило ножницы")
 	_expect(not main.rewind_ui.is_open(), "экран смерти остался под ножницами")
 	_expect(main.state == main.State.LAST_CHANCE, "пока режут плёнку, забег уже сменился: state=%d" % main.state)
@@ -814,8 +831,9 @@ func _until_cut() -> void:
 		await _step()
 		guard += 1
 	_expect(not main.film_cut.is_playing(), "ножницы не закончились за %d кадров" % CUT_FRAMES)
-	_expect(main.state == main.State.MENU and not get_tree().paused, "после ножниц нет меню: state=%d" % main.state)
-	_expect(main.run_menu.select_page.visible, "после ножниц открылась не страница выбора героя")
+	_expect(main.state == main.State.PLAY and not get_tree().paused, "после «заново» нет боя: state=%d" % main.state)
+	_expect(main.take == 1 and main.level == 1 and main.kills == 0, "«заново» не начало забег сначала")
+	_expect(Recorder.hero == hero and main.run_genre == film, "«заново» сменило героя или кассету")
 
 
 ## Враги прошлого забега доживают до конца кадра, в котором их убрали: нового героя они трогать не должны

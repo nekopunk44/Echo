@@ -254,16 +254,16 @@ func _ad_panel_shots() -> void:
 	await _film_cut_shots()
 
 
-## «Заново»: герой подносит ножницы к метке, щелчок, половины плёнки падают, под темнотой — выбор героя.
-## Ножницы идут по своему времени (_t), поэтому ждём по нему, а не по настенным часам.
+## «Заново»: ножницы у ленты, щелчок, перемотка, первый кадр, новый забег.
+## Перемотка идёт по своему времени (_t), поэтому ждём по нему, а не по настенным часам.
 func _film_cut_shots() -> void:
-	for pair in [[0.35, "18a_cut_walk"], [0.72, "18b_cut_aim"], [0.9, "18c_cut_snap"], [1.25, "18d_cut_fall"]]:
+	for pair in [[0.3, "18a_cut_aim"], [0.46, "18b_cut_snap"], [1.05, "18c_cut_run"], [1.7, "18d_cut_first"]]:
 		while main.film_cut.is_playing() and main.film_cut._t < pair[0]:
 			await get_tree().process_frame
 		await _shot(pair[1])
 	while main.film_cut.is_playing():
 		await get_tree().process_frame
-	await _shot("18e_cut_select")
+	await _shot("18e_cut_again")
 
 
 ## Цензура кадра: рамка в начале, контур следующей, сжатый кадр и полосы, уезжающие после гибели Цензора.

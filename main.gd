@@ -279,7 +279,8 @@ func magnet_radius() -> float:
 # ---------- цикл забега ----------
 
 
-func _start_run(mode: String = "campaign") -> void:
+## start_genre — с какого фильма начать; меньше нуля — с выбранной кассеты.
+func _start_run(mode: String = "campaign", start_genre: int = -1) -> void:
 	finale.stop()
 	take_fx.clear()
 	_rewind_after_pick = false
@@ -305,7 +306,10 @@ func _start_run(mode: String = "campaign") -> void:
 	run_seed = randi()
 	take = 1
 	kills = 0
-	run_genre = forced_genre if forced_genre >= 0 else cassettes.pick_genre()
+	run_genre = start_genre if start_genre >= 0 else cassettes.pick_genre()
+	if forced_genre >= 0:
+		run_genre = forced_genre
+	film_cut.new_run()
 	genre = run_genre
 	cassettes.new_run()
 	hud.reset_loadout()
@@ -369,6 +373,7 @@ func _clear_world() -> void:
 
 
 func finish_take() -> void:
+	film_cut.remember_take()
 	state = State.BANKING
 	bank_timer = 3.0
 	player.active = false
@@ -483,14 +488,14 @@ func go_to_menu() -> void:
 	_on_menu_requested()
 
 
-## «Заново» с экрана смерти: герой отрезает дубль ножницами (film_cut.gd), под темнотой — выбор героя.
+## «Заново» с экрана смерти: лента отматывается к первому кадру (film_cut.gd), и забег сразу идёт сначала —
+## тем же героем, на той же кассете.
 func cut_take() -> void:
-	film_cut.play(Art.hero_texture(Recorder.hero), take)
+	film_cut.play(take, (take - 1) * ROUND_TIME + take_time)
 
 
 func _on_cut_covered() -> void:
-	_on_menu_requested()
-	run_menu.open_select(false)
+	_start_run(run_mode, run_genre)
 
 
 func player_died() -> void:
@@ -512,7 +517,7 @@ func player_died() -> void:
 		cam.shake(0.5)
 		cam.hitstop(0.06)
 		return
-	film_cut.snapshot()  # кадр мира до вспышки смерти: его отпечатают на плёнке «заново»
+	film_cut.snapshot()  # кадр мира до вспышки смерти: он станет кадром на ленте
 	state = State.DEAD
 	dead_time = 0.0
 	Sound.play("death")
@@ -584,7 +589,13 @@ func _roll_choices() -> void:
 	if reroll_idx > 0:
 		key += "_r%d" % reroll_idx
 	choices = UpgradesScript.roll(
-		loadout, key, 3, picks_no_weapon >= 3, Recorder.ghosts.size() > 0, run_mode == "endless"
+		loadout,
+		key,
+		3,
+		picks_no_weapon >= 3,
+		Recorder.ghosts.size() > 0,
+		run_mode == "endless",
+		choices if reroll_idx > 0 else []
 	)
 	if choices.is_empty():
 		choices = ["intermission"]
@@ -757,7 +768,10 @@ func tick_weapons(actor: Node2D, source: String, lo, cds: Dictionary, delta: flo
 				dir = weapon_fire.fire_pricetags(prm, actor, source, dmg, size, lo)
 		if dir != Vector2.ZERO:
 			if source == "player":  # копии стреляют молча: их выстрелы утонули бы в общем шуме
-				Sound.play(SHOT_SOUNDS.get(id, "shot_cassette"))
+				var is_montage: bool = UpgradesScript.CATALOG[id].has("parts")  # собранное из двух звучит ниже и тяжелее
+				Sound.play(
+					SHOT_SOUNDS.get(id, "shot_cassette"), 0.82 if is_montage else 1.0, 1.5 if is_montage else 0.0
+				)
 			if actor.has_method("weapon_fired"):
 				actor.weapon_fired(id, dir)
 			var cd: float = float(prm["cd"]) / (lo.mult("fire_rate") * _resonance_factor(actor, source))
