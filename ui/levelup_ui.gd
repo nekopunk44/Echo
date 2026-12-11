@@ -23,6 +23,10 @@ const TICKET_STEP := 260.0
 const ROLL_AT := Vector2(174, 968)
 const ROLL_SIZE := Vector2(372, 96)
 const KIT_AT := Vector2(35, 1106)
+# На вытянутом телефоне лишняя высота (сверх 1280) делится между частями экрана: доля до шапки, до билетов, между
+# билетами, до рулона и до собранных вещей. Остаток — снизу, под большим пальцем.
+const SPREAD := {"header": 0.20, "tickets": 0.32, "gap": 0.11, "roll": 0.66, "kit": 0.80}
+const SPARE_MAX := 460.0
 const LOCK_TIME := 0.50  # билеты на местах, палец успел отойти от кнопки огня
 const RIP_STEP := 0.06  # билеты рвутся сверху вниз один за другим
 const SWAP_TIME := 0.40  # старые улетели, из рулона пошли новые
@@ -34,7 +38,7 @@ const INK := Color("1c1030")
 const HUB := Vector2(46, 46)  # ось рулона
 
 var root: Control
-var frame: Control  # вёрстка 720×1280 посреди экрана
+var frame: Control  # ширина 720, отсчёт от верха экрана; по высоте всё расставляет _spread()
 var cards: Array = []
 var ids: Array = []
 var reroll_btn: Button
@@ -52,6 +56,7 @@ var _loadout
 var _swap := -1.0  # сколько осталось до новых билетов; меньше нуля — переброса нет
 var _spin := 0.0  # скорость рулона
 var _turn := 0.0
+var _roll_at := ROLL_AT
 
 
 func _ready() -> void:
@@ -65,7 +70,7 @@ func _ready() -> void:
 	_dim.color = DIM_COLOR
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(_dim)
-	frame = Art.frame(root)
+	frame = Art.frame(root, 0.0)
 	_kit = KitScript.new()
 	_kit.position = KIT_AT
 	frame.add_child(_kit)
@@ -78,6 +83,16 @@ func _ready() -> void:
 		cards.append(ticket)
 	_header = HeaderScript.new()
 	frame.add_child(_header)
+
+
+## Расставить части экрана по его настоящей высоте.
+func _spread() -> void:
+	var spare := clampf(root.size.y - 1280.0, 0.0, SPARE_MAX)
+	_header.position.y = spare * SPREAD["header"]
+	for i in cards.size():
+		cards[i].rest = TICKET_AT + Vector2(0, spare * SPREAD["tickets"] + (TICKET_STEP + spare * SPREAD["gap"]) * i)
+	_roll_at = ROLL_AT + Vector2(0, spare * SPREAD["roll"])
+	_kit.position.y = KIT_AT.y + spare * SPREAD["kit"]
 
 
 func _build_roll() -> void:
@@ -146,7 +161,7 @@ func _deal(is_from_roll: bool) -> void:
 			continue
 		cards[i].show_item(ids[i], _loadout)
 		if is_from_roll:
-			cards[i].feed(i * FEED_STEP, ROLL_AT + HUB)
+			cards[i].feed(i * FEED_STEP, _roll_at + HUB)
 		else:
 			cards[i].enter(0.05 + i * TICKET_DELAY)
 	_kit.show_kit(_loadout, ids)
@@ -188,6 +203,7 @@ func _process(delta: float) -> void:
 
 
 func _layout(delta: float) -> void:
+	_spread()
 	_dim.modulate.a = clampf(_time / 0.15, 0.0, 1.0)
 	_header.tick(delta)
 	for i in ids.size():
@@ -199,7 +215,7 @@ func _layout(delta: float) -> void:
 	_turn += _spin * delta
 	_spin *= exp(-delta * 2.6)
 	var rattle := clampf(_spin / 26.0, 0.0, 1.0)
-	reroll_btn.position = ROLL_AT + Vector2(sin(_time * 90.0), cos(_time * 77.0)) * 3.0 * rattle
+	reroll_btn.position = _roll_at + Vector2(sin(_time * 90.0), cos(_time * 77.0)) * 3.0 * rattle
 	reroll_btn.scale = Vector2.ONE * (0.96 if reroll_btn.is_pressed() else 1.0 + 0.05 * rattle)
 	reroll_btn.queue_redraw()
 
