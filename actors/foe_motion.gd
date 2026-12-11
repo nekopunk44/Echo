@@ -3,28 +3,57 @@ extends RefCounted
 ## здесь только вид: походка, замах, когда герой рядом, удар в упор, испуг от попадания. Кадры есть у врагов
 ## нынешнего фильма, остальные пока покачиваются одной картинкой (crowd.gdshader).
 
-const FILMS := {"horror": preload("res://actors/foes_horror.gd"), "action": preload("res://actors/foes_action.gd")}
+const FILMS := {
+	"horror": preload("res://actors/foes_horror.gd"),
+	"action": preload("res://actors/foes_action.gd"),
+	"western": preload("res://actors/foes_western.gd"),
+}
 const NAMES := {
-	0: "butcher", 1: "phantom", 2: "drone", 4: "extra", 7: "stalker", 8: "doll", 9: "grenadier", 10: "biker"
+	0: "butcher",
+	1: "phantom",
+	2: "drone",
+	3: "bandit",
+	4: "extra",
+	7: "stalker",
+	8: "doll",
+	9: "grenadier",
+	10: "biker",
+	11: "gunslinger",
+	12: "tumbleweed",
 }
 # Единиц игры в метре: рост врага в бою. Байкер мельче пеших: с мотоциклом он длинный и закрывал бы соседей.
-const UNITS := {0: 45.0, 1: 44.0, 2: 56.0, 4: 47.0, 7: 48.0, 8: 54.0, 9: 46.0, 10: 43.0}
+const UNITS := {0: 45.0, 1: 44.0, 2: 56.0, 3: 46.0, 4: 47.0, 7: 48.0, 8: 54.0, 9: 46.0, 10: 43.0, 11: 46.0, 12: 60.0}
 # Кругов походки на единицу пути (быстрый перебирает ногами чаще) и пределы, кругов в секунду.
-const GAIT := {0: 0.0145, 1: 0.0185, 2: 0.0110, 4: 0.0165, 7: 0.0098, 8: 0.0190, 9: 0.0180, 10: 0.0090}
+const GAIT := {
+	0: 0.0145,
+	1: 0.0185,
+	2: 0.0110,
+	3: 0.0165,
+	4: 0.0165,
+	7: 0.0098,
+	8: 0.0190,
+	9: 0.0180,
+	10: 0.0090,
+	11: 0.0130,
+	12: 0.0062,
+}
 const PACE := {
 	0: Vector2(1.1, 2.1),
 	1: Vector2(1.3, 2.7),
 	2: Vector2(1.1, 1.7),
+	3: Vector2(1.2, 2.4),
 	4: Vector2(1.2, 2.4),
 	7: Vector2(2.6, 3.4),
 	8: Vector2(1.0, 2.0),
 	9: Vector2(1.1, 2.1),
 	10: Vector2(2.2, 2.9),
+	11: Vector2(0.9, 1.6),
+	12: Vector2(1.2, 2.0),
 }
 const RUSH := {7: 3.0, 10: 2.5}  # во сколько раз быстрее на рывке: как в enemy.gd
-const WAIT_PACE := {7: 0.9, 9: 0.8, 10: 1.6}  # стоит на месте: кругов в секунду
+const WAIT_PACE := {7: 0.9, 9: 0.8, 10: 1.6, 11: 0.85}  # стоит на месте: кругов в секунду
 const CHOPS := {9: 8}  # кадров в ударе, у остальных шесть: Гренадёр после броска достаёт новый ананас
-const THROW_EVERY := 3.5  # как в enemy.gd
+const SHOOTS := {9: 3.5, 11: 3.0}  # кто бьёт издалека и раз во сколько секунд: как в enemy.gd
 const WINDUP := 0.55  # с: за столько до броска Гренадёр замахивается
 const NEAR := 78.0  # ближе этого сверх касания — замахивается
 const FAR := 40.0  # на столько дальше отпускает замах
@@ -60,9 +89,9 @@ static func tick(e: Node2D, delta: float) -> void:
 	e.pose_t += delta
 	e.hurt_rest -= delta
 	var length: int = CHOPS.get(kind, 6)
-	if e.threw:  # бросил — что бы ни показывал до этого; за кадром враг не рисуется, старый бросок уже не показываем
+	if e.threw:  # бросил или выстрелил, что бы ни показывал до этого; за кадром враг не рисуется, старое не показываем
 		e.threw = false
-		if e.action_cd > THROW_EVERY - 0.2:
+		if e.action_cd > SHOOTS[kind] - 0.2:
 			_start(e, "chop")
 	if e.hit_flash > 0.0 and e.hurt_rest <= 0.0 and e.pose != "chop":
 		e.hurt_rest = HURT_REST
@@ -76,6 +105,12 @@ static func tick(e: Node2D, delta: float) -> void:
 		return
 	if kind == 9:  # бьёт только ананасом, поэтому замах не от близости, а от скорого броска
 		_start(e, "raise" if e.action_cd < WINDUP else "")
+		return
+	if kind == 11:  # Скелет только стреляет: ружьё вскинуто, пока целится
+		_start(e, "raise" if e.aim_t > 0.0 else "")
+		return
+	if kind == 12 and e.dash_dir.dot(e.look) < 0.3:  # прокатился мимо: бодать уже некого
+		_start(e, "")
 		return
 	var gap: float = e.position.distance_to(e.target.position) - e.touch_r
 	if gap < STRIKE and (e.pose != "raise" or e.pose_t > 0.18):
@@ -102,7 +137,8 @@ static func frame_of(e: Node2D, film: GDScript) -> int:
 	match e.pose:
 		"raise":
 			row = "raise"
-			at = mini(int(e.pose_t * RAISE_FPS), 3)
+			at = int(e.pose_t * RAISE_FPS)
+			at = at % 4 if e.kind == 12 else mini(at, 3)  # Перекати-поле не замахивается, а бежит на своих ногах
 		"chop":
 			row = "chop"
 			at = mini(int(e.pose_t * CHOP_FPS), rows[row][1] - 1)
@@ -136,7 +172,7 @@ static func _side(e: Node2D) -> int:
 		way = e.wander
 	elif e.kind == 7 and e.dashing:
 		way = e.way
-	elif e.kind == 10 and e.dashing:
+	elif e.kind == 12 or (e.kind == 10 and e.dashing):
 		way = e.dash_dir
 	var want := (PI / 2.0 - Vector2(way.x, way.y / 0.6).angle()) / (PI / 4.0)
 	if absf(wrapf(want - e.side, -4.0, 4.0)) > TURN_SLACK:

@@ -74,6 +74,8 @@ const GRENADE_R := 70.0
 const GRENADE_FUSE := 1.0
 const AIM_CD := 3.0
 const AIM_TIME := 0.8
+const MUZZLE := 38.0  # от стрелка до дула ружья: отсюда линия прицела
+const GUN_UP := Vector2(0.0, -12.0)
 const SCAN_CD := 4.0
 const SCAN_R := 60.0
 const SCAN_FUSE := 1.2
@@ -132,7 +134,6 @@ var aim_t := 0.0  # время прицеливания стрелка до вы
 var life_t := 0.0  # время жизни перекати-поля до исчезновения вдалеке
 var dashing := false
 var dash_dir := Vector2.ZERO
-var roll_angle := 0.0
 var minions: Array = []  # живые дроны, вызванные хакером
 var pose := ""  # движение поверх походки: замах, удар, испуг (foe_motion.gd)
 var pose_t := 0.0
@@ -140,7 +141,7 @@ var gait := 0.0  # круги походки
 var hurt_rest := 0.0
 var stood := 0.0  # с: сколько стоит на месте тот, кто держит расстояние
 var backs_off := false  # пятится от героя
-var threw := false  # граната только что ушла: броску пора начаться (foe_motion.gd)
+var threw := false  # граната или пуля только что ушла: броску пора начаться (foe_motion.gd)
 var side := 0  # ракурс: 0 — лицом, минус — отражён
 var _marks_drawn := false
 
@@ -359,6 +360,7 @@ func _tick_gunslinger(dist: float, delta: float) -> void:
 		if aim_t <= 0.0:
 			aim_t = 0.0
 			action_cd = AIM_CD
+			threw = true
 			_spawn_bullet(look)
 			if _is_audible(dist):
 				Sound.play("gun_shot")
@@ -377,10 +379,7 @@ func _tick_tumbleweed(delta: float) -> bool:
 		dash_dir = look
 	var turn := clampf(dash_dir.angle_to(look), -ROLL_TURN_RATE * delta, ROLL_TURN_RATE * delta)
 	dash_dir = dash_dir.rotated(turn).normalized()
-	var step := dash_dir * speed * delta
-	position += step
-	var r := h * 0.5 if h > 0.0 else 30.0
-	roll_angle += (step.length() / r) * (1.0 if step.x >= 0.0 else -1.0)
+	position += dash_dir * speed * delta
 	if life_t >= DESPAWN_TIME and position.distance_to(target.position) > DESPAWN_DIST:
 		dead = true
 		queue_free()
@@ -530,7 +529,7 @@ func _flush_number() -> void:
 	number_cd = NUMBER_INTERVAL
 
 
-## Стоит на месте: сталкер и байкер между рывками, гренадёр на своём расстоянии, стрелок, пока целится.
+## Стоит на месте: сталкер и байкер между рывками, гренадёр и стрелок на своём расстоянии.
 func stands() -> bool:
 	match kind:
 		7, 10:
@@ -538,7 +537,7 @@ func stands() -> bool:
 		9:
 			return stood > 0.25
 		11:
-			return aim_t > 0.0
+			return aim_t > 0.0 or stood > 0.25
 	return false
 
 
@@ -553,7 +552,7 @@ func _refresh_marks() -> void:
 func _draw() -> void:
 	if aim_t > 0.0 and freeze_t <= 0.0 and blind_t <= 0.0 and is_instance_valid(target):
 		var alpha := 0.35 + 0.65 * (1.0 - aim_t / AIM_TIME)
-		draw_line(Vector2.ZERO, to_local(target.position), Color(_base_color(), alpha), 1.5)
+		draw_line(look * MUZZLE + GUN_UP, to_local(target.position), Color(_base_color(), alpha), 1.5)
 	_draw_status(-h / 2.0 - 6.0)
 
 

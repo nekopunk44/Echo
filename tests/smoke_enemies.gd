@@ -99,7 +99,8 @@ func _check_foe(kind: int) -> void:
 	await t._frames(2)
 	t._expect(enemy.pose == "hurt", "враг kind=%d не испугался попадания" % kind)
 	enemy.position = main.player.position + Vector2(-90.0, 0.0)
-	enemy.action_cd = 0.45  # Гренадёр замахивается не от близости, а перед броском
+	# Гренадёр и Скелет замахиваются не от близости, а перед броском и выстрелом.
+	enemy.action_cd = 0.45 if kind == 9 else 0.1
 	await t._frames(24)
 	t._expect(enemy.pose in ["raise", "chop"], "враг kind=%d рядом, а не замахнулся" % kind)
 	t._expect(enemy.side > 0, "враг kind=%d смотрит не на героя: ракурс %d" % [kind, enemy.side])

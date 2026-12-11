@@ -39,7 +39,6 @@ const HIT_POP := 0.12  # коэффициент вздутия спрайта п
 const NO_FLASH := Color(0, 0, 0, 0)
 const FROZEN := Color(0.55, 0.9, 1.0, 0.4)
 const BLINDED := Color(1.0, 1.0, 0.7, 0.3)
-const TUMBLEWEED := 12
 const BOSS := 6
 const SHARD := 15
 const SHARD_H := 30.0
@@ -305,18 +304,13 @@ func _put_enemy(e: Enemy, closest: float) -> void:
 	var tall: float = e.h
 	if e.hit_flash > 0.0:
 		tall *= 1.0 + (HIT_POP * 0.5 if kind == BOSS else HIT_POP) * e.hit_flash / Enemy.HIT_FLASH
-	var turn := 0.0
 	var flags := LOOKS_LEFT if e.flip else 0
 	var lean := 0.0
 	var phase: float = e.phase
-	if kind == TUMBLEWEED:
-		turn = e.roll_angle
-		flags = 0
-		phase = 0.0
-	elif e.freeze_t <= 0.0:
+	if e.freeze_t <= 0.0:
 		lean = snappedf(e.lean * LEAN_TURN, LEAN_GRAIN)
 		flags += BREATHES if e.stands() else BREATHES + STEPS
-	var where := Transform2D(turn, Vector2(tall * _aspect[kind], tall), 0.0, e.position)
+	var where := Transform2D(0.0, Vector2(tall * _aspect[kind], tall), 0.0, e.position)
 	if e.position.y + e.h / 2.0 < closest:
 		_back.put(where, Color(kind, phase, lean, flags), _flash_of(e))
 		return
