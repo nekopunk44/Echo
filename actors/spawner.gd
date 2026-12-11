@@ -8,7 +8,7 @@ const SPAWN_MARGIN := 60.0  # враги появляются сразу за к
 # Кольцо: раз в WAVE_EVERY секунд враги встают кругом вокруг героя и сходятся. Стоять на месте нельзя —
 # окружат; из кольца надо прорываться.
 # Темп появления: в первых дублях толпа собиралась слишком быстро (~65 врагов за 30 с), теперь ~35.
-const SPAWN_START := 1.4  # интервал между врагами в начале дубля, с
+const SPAWN_START := 1.5  # интервал между врагами в начале дубля, с
 const SPAWN_RAMP := 0.012  # на сколько интервал короче с каждой секундой дубля
 const SPAWN_PER_TAKE := 0.06  # и с каждым следующим дублем
 const SPAWN_MIN := 0.35  # предел темпа к концу кампании: толпа плотная, но не сплошная
@@ -17,8 +17,15 @@ const WAVE_EVERY := 14.0
 const WAVE_RADIUS := 640.0  # чуть за краем кадра по бокам: кольцо видно, но враги не появляются вплотную
 const WAVE_BASE := 6
 const WAVE_PER_TAKE := 2
-const WAVE_MAX := 18
+const WAVE_MAX := 16
 const LEVEL_HP := 0.05  # враги крепнут вместе с уровнем героя: сильная сборка не выкашивает всё на подходе
+const HP_START := 2.5
+const HP_PER_TAKE := 1.05
+const HP_GROWTH := 0.045  # и ещё множитель за каждый дубль
+const SPEED_RANGE := Vector2(85.0, 133.0)
+const SPEED_PER_TAKE := 5.0
+const BOSS_HP := 45.0
+const BOSS_HP_PER_TAKE := 14.0
 
 var main
 
@@ -62,9 +69,12 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 		main.vhs.pulse(0.6)
 		main.cam.shake(0.35)
 	e.position = p
-	var difficulty_mult: float = (1.0 + 0.05 * (main.take - 1)) * float(main.ACT_RULES[main.act_index]["health"])
-	e.hp = (2.5 + 1.15 * (main.take - 1)) * difficulty_mult * (1.0 + LEVEL_HP * (main.level - 1))
-	e.speed = (randf_range(90.0, 140.0) + main.take * 6.0) * float(main.ACT_RULES[main.act_index]["speed"])
+	var difficulty_mult: float = (1.0 + HP_GROWTH * (main.take - 1)) * float(main.ACT_RULES[main.act_index]["health"])
+	e.hp = (HP_START + HP_PER_TAKE * (main.take - 1)) * difficulty_mult * (1.0 + LEVEL_HP * (main.level - 1))
+	e.speed = (
+		(randf_range(SPEED_RANGE.x, SPEED_RANGE.y) + main.take * SPEED_PER_TAKE)
+		* float(main.ACT_RULES[main.act_index]["speed"])
+	)
 	match e.kind:
 		1:  # призрак: медленнее, но крепче
 			e.speed *= 0.8
@@ -80,7 +90,7 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 			e.hp += 3.0
 		6:  # Цензор, босс
 			e.speed = 55.0
-			e.hp = (50.0 + 15.0 * (main.take - 1)) * difficulty_mult
+			e.hp = (BOSS_HP + BOSS_HP_PER_TAKE * (main.take - 1)) * difficulty_mult
 		7:  # сталкер: быстрые рывки, меньше здоровья
 			e.hp = maxf(1.0, e.hp - 0.5)
 		8:  # кукла: медленная, но живучая из-за глитча
