@@ -1,7 +1,7 @@
-"""Звуки и музыка ECHO: всё синтезируется здесь, без чужих сэмплов (лицензии чистые, правится числами).
+"""Музыка ECHO, заставка и гул проектора: всё синтезируется здесь. Остальные эффекты — в make_sfx.py.
 
 Запуск: python tools/audio/make_sounds.py
-Пишет assets/audio/sfx/*.wav (моно 22 050 Гц, 16 бит) и assets/audio/music/*.ogg (через ffmpeg, Vorbis).
+Пишет assets/audio/sfx/intro.wav и projector.wav (моно 22 050 Гц, 16 бит) и assets/audio/music/*.ogg (через ffmpeg, Vorbis).
 Музыка — петли: хвосты эха заворачиваются в начало, поэтому стык не слышен.
 Стиль — синтвейв с VHS-налётом: пилы и квадраты, фильтры, эхо, лёгкий шум плёнки.
 """
@@ -205,6 +205,9 @@ def rewind_sound():
     m = n_of(0.05)
     stop[-m:] = lowpass(noise(m), 1500) * decay(m, 0.02) * 0.5
     return fade(soft(clunk + body + stop, 1.3))
+
+
+KEPT = ("intro", "projector")  # остальное звучит из make_sfx.py
 
 
 def sfx():
@@ -435,6 +438,8 @@ def sfx():
     crackle = lowpass(noise(n), 900) * decay(n, 0.12) * 0.5
     s["thunder"] = fade(soft(room(roll * adsr(n, 0.05, 0.5, 0.6, 1.6) * 2.4 + crackle, 1.4, 0.4), 1.4), 0.02, 0.5)
     for name, x in s.items():
+        if name not in KEPT:  # считаются всё равно: общий генератор случайных чисел держит музыку прежней
+            continue
         peak = 0.6 if name == "projector" else 0.85
         write_wav(os.path.join(SFX_DIR, name + ".wav"), norm(x, peak))
     print("sfx:", len(s))
