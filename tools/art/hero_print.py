@@ -11,6 +11,12 @@ from PIL import Image, ImageFilter
 PINK = (255, 46, 136)
 CYAN = (0, 240, 255)
 INK = np.array([18.0, 10.0, 38.0])
+# Свет места. У героев и ночных фильмов он холодный (None); на закате тени бурые, блики медовые, а кант вместо голубого янтарный:
+# с голубым злодей выглядел наклейкой на тёплом песке. left и right — кант и ореол слева и справа, gain — чем залито всё.
+MOODS = {
+    None: {"shade": ((0.58, 0.36, 0.80), (0.05, 0.01, 0.11)), "gum": (0.78, 0.62, 0.86), "deep": (0.52, 0.42, 0.70), "glint": (1.0, 1.0, 1.0), "sink": (-0.02, -0.01, 0.045), "left": CYAN, "right": PINK, "gain": (1.0, 1.0, 1.0)},
+    "sunset": {"shade": ((0.60, 0.36, 0.50), (0.07, 0.02, 0.07)), "gum": (0.74, 0.54, 0.60), "deep": (0.56, 0.42, 0.56), "glint": (1.0, 0.90, 0.68), "sink": (0.01, -0.015, 0.005), "left": (255, 186, 104), "right": (214, 74, 78), "gain": (1.04, 0.95, 0.84)},
+}
 FLOW = 0.32  # метров в обороте карты течения, как в hero_kit.py
 PLAIN, SKIN, HAIR, SATIN, COTTON, RIB, DENIM, CANVAS, RUBBER, TAILOR, STEEL = range(11)
 
@@ -55,10 +61,12 @@ def blur(field, radius):
     return np.asarray(Image.fromarray(np.uint8(np.clip(field, 0, 1) * 255)).filter(ImageFilter.GaussianBlur(radius)), float) / 255.0
 
 
-def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box=None):
+def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box=None, mood=None):
     """Готовый кадр. px — точек в метре у карт (итог вдвое мельче); is_big — крупный рисунок меню: фактуры мельче и подробнее.
     is_solid — предмет, а не человек: объём важнее ткани, поэтому тени в три ступени и твёрдый блик.
-    box — рисовать только это место карт: предмет занимает в кадре немного."""
+    box — рисовать только это место карт: предмет занимает в кадре немного. mood — свет места, см. MOODS."""
+    air = MOODS[mood]
+    glint = np.array(air["glint"])
     flat = np.asarray(Image.open(ink_path).crop(box).convert("RGBA"), float)
     lit = np.asarray(Image.open(lit_path).crop(box).convert("RGBA"), float) / 255.0
     raw = np.asarray(Image.open(flow_path).crop(box).convert("RGBA"), float) / 255.0
@@ -76,11 +84,11 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box
     base = color / 255.0
     grey = base.mean(2, keepdims=True)
     lush = np.clip(grey + (base - grey) * 1.22, 0, 1)
-    shade = np.clip(lush * np.array([0.58, 0.36, 0.80]) + np.array([0.05, 0.01, 0.11]), 0, 1)
+    shade = np.clip(lush * np.array(air["shade"][0]) + np.array(air["shade"][1]), 0, 1)
     shade = np.where((kind == SKIN)[..., None], np.clip(lush * np.array([0.86, 0.52, 0.62]) + np.array([0.04, 0, 0.04]), 0, 1), shade)
     # Резина в тени остаётся своего цвета: иначе подошва на бегу сливается с тушью.
-    shade = np.where((kind == RUBBER)[..., None] & (not is_solid), np.clip(lush * np.array([0.78, 0.62, 0.86]), 0, 1), shade)
-    deep = np.clip(shade * np.array([0.52, 0.42, 0.70]), 0, 1)
+    shade = np.where((kind == RUBBER)[..., None] & (not is_solid), np.clip(lush * np.array(air["gum"]), 0, 1), shade)
+    deep = np.clip(shade * np.array(air["deep"]), 0, 1)
     bright = np.clip(lush * 1.06 + np.array([0.22, 0.18, 0.10]), 0, 1)
     out = lush.copy()
 
@@ -94,7 +102,7 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box
     yy, xx = np.mgrid[0:h, 0:w].astype(float)
     height = 1.0 - yy / h
     # Цвет вещи течёт: кверху теплее и светлее, книзу холоднее.
-    out = np.clip(out * (0.90 + 0.16 * height[..., None]) + (1 - height[..., None]) * np.array([-0.02, -0.01, 0.045]), 0, 1)
+    out = np.clip(out * (0.90 + 0.16 * height[..., None]) + (1 - height[..., None]) * np.array(air["sink"]), 0, 1)
 
     # ---------------------------------------------------------------- фактуры
     fold = cell_noise(u, v, 5, 4, 11)
@@ -124,13 +132,13 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box
     lay(shade, on(TAILOR) * soft(-np.abs(cell_noise(u, v, 3, 2, 17) - 0.5), -0.012, 0.010) * soft(0.74 - light, 0.0, 0.2) * 0.7)
     # Полированная сталь: длинные блики вдоль лезвия.
     lay(shade, on(STEEL) * soft(-np.abs(light - 0.60), -0.045, 0.03) * 0.75)
-    lay(np.array([1.0, 1.0, 1.0]), on(STEEL) * soft(-np.abs(light - 0.80), -0.050, 0.02) * 0.95)
+    lay(glint, on(STEEL) * soft(-np.abs(light - 0.80), -0.050, 0.02) * 0.95)
     # Волосы: пряди тёмными и светлыми штрихами вдоль локона.
     strand = cell_noise(u, v, 3, 34 // thin, 5) * 0.6 + cell_noise(u, v, 2, 13, 6) * 0.4
     lay(shade, on(HAIR) * soft(-strand, -0.36, 0.06) * 0.85)
     lay(np.array([1.0, 0.80, 0.34]), on(HAIR) * soft(strand + (light - 0.6) * 0.45, 0.70, 0.06) * 0.85)
     # Резина и пластик: один чистый блик.
-    lay(np.array([1.0, 1.0, 1.0]), on(RUBBER) * soft(light, 0.93, 0.03) * 0.75)
+    lay(glint, on(RUBBER) * soft(light, 0.93, 0.03) * 0.75)
 
     # ---------------------------------------------------------------- свет
     light = light + (smooth_noise((h, w), int(unit * 9), rng) - 0.5) * 0.07
@@ -162,9 +170,9 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box
     # Цветной кант держится у края: иначе плоский бок (пятка кеда, спина) заливало бы им целиком.
     near = soft(blur(np.maximum(ink, 1 - alpha), unit * 1.5), 0.13, 0.10)
     rim = soft(0.655 - face + rough - 0.05, 0.0, 0.03) * near
-    lay(np.array(PINK) / 255.0, rim * soft(side, 0.68, 0.04) * 0.95)
-    lay(np.array([0.45, 0.96, 1.0]), rim * soft(-side, -0.28, 0.04) * soft(light, 0.45, 0.08) * 0.85)
-    out = np.clip(out + rng.normal(size=(h, w, 1)) * 0.008, 0, 1)
+    lay(np.array(air["right"]) / 255.0, rim * soft(side, 0.68, 0.04) * 0.95)
+    lay(np.array([0.45, 0.96, 1.0]) if mood is None else np.array(air["left"]) / 255.0, rim * soft(-side, -0.28, 0.04) * soft(light, 0.45, 0.08) * 0.85)
+    out = np.clip(out * np.array(air["gain"]) + rng.normal(size=(h, w, 1)) * 0.008, 0, 1)
 
     # ---------------------------------------------------------------- печать
     slip = max(2, round(unit * 0.55))
@@ -184,7 +192,7 @@ def printed(ink_path, lit_path, flow_path, px, seed, is_big, is_solid=False, box
     spread = max(3, round(unit * 1.25))
     solid = np.uint8(wide(whole, 1) * 255)
     page = Image.new("RGBA", figure.size, (0, 0, 0, 0))
-    for tone, dx, dy in ((PINK, spread, 1), (CYAN, -spread, 0), (CYAN, 0, 1 - spread)):
+    for tone, dx, dy in ((air["right"], spread, 1), (air["left"], -spread, 0), (air["left"], 0, 1 - spread)):
         layer = Image.new("RGBA", figure.size, tone + (0,))
         layer.putalpha(Image.fromarray(moved(solid, dx, dy)))
         page.alpha_composite(layer)

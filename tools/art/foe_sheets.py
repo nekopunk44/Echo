@@ -38,7 +38,7 @@ def main():
         for action, count in game_of(foe):
             rows[foe][action] = [len(bases), count]
             bases += [os.path.join(folder, "%s_%s_%s_%02d" % (foe, action, view, i)) for view in foe_sets.views(action) for i in range(count)]
-    view = {"shot": foe_sets.SHOT, "stored": foe_sets.STORED, "low": foe_sets.LOW, "high": foe_sets.HIGH}
+    view = {"shot": foe_sets.SHOT, "stored": foe_sets.STORED, "low": foe_sets.LOW, "high": foe_sets.HIGH, "mood": foe_sets.MOODS.get(film)}
     frames, foot = hero_sheets.frames_of(bases, view)
     sheet, cells, _ = hero_sheets.pack(frames, foot, WIDTH)
     assert sheet.height <= 4096, "лист врагов выше предела: %d" % sheet.height
