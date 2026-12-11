@@ -37,16 +37,19 @@ func _settings_from_menu() -> void:
 
 	t._expect(Settings.vhs_level == 0 and Settings.shake and Settings.vibration, "настройки: не по умолчанию")
 	t._expect(Settings.music_volume == Settings.VOLUME_STEPS, "настройки: музыка не на полной громкости")
-	ui.rows["music"]["button"].pressed.emit()
+	var fader: Button = ui.rows["music"]["button"]
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(fader._mark(Settings.VOLUME_STEPS - 1) + 9.0, fader.SLOT_Y)  # мимо отметки, но ближе к ней
+	fader._gui_input(press)
 	var music_bus := AudioServer.get_bus_index("Music")
 	t._expect(Settings.music_volume == Settings.VOLUME_STEPS - 1, "настройки: громкость музыки не сменилась")
 	t._expect(
 		is_equal_approx(AudioServer.get_bus_volume_db(music_bus), linear_to_db(0.75)),
 		"настройки: громкость музыки не дошла до шины"
 	)
-	for i in Settings.VOLUME_STEPS - 1:
-		ui.rows["sfx"]["button"].pressed.emit()
-	ui.rows["sfx"]["button"].pressed.emit()
+	ui.rows["sfx"]["button"].slide_to(0)
 	t._expect(Settings.sfx_volume == 0, "настройки: звуки не выключились")
 	t._expect(AudioServer.is_bus_mute(AudioServer.get_bus_index("Sfx")), "настройки: выключенные звуки не заглушены")
 	ui.rows["vhs"]["button"].pressed.emit()

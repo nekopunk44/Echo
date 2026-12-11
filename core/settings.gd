@@ -63,14 +63,13 @@ func toggle_damage_numbers() -> void:
 	_save()
 
 
-## Громкость по кругу: полная → тише → … → выключено → полная.
-func cycle_music() -> void:
-	music_volume = (music_volume + VOLUME_STEPS) % (VOLUME_STEPS + 1)
+func set_music(level: int) -> void:
+	music_volume = clampi(level, 0, VOLUME_STEPS)
 	_save()
 
 
-func cycle_sfx() -> void:
-	sfx_volume = (sfx_volume + VOLUME_STEPS) % (VOLUME_STEPS + 1)
+func set_sfx(level: int) -> void:
+	sfx_volume = clampi(level, 0, VOLUME_STEPS)
 	_save()
 	Sound.play("click")  # сразу слышно, какая громкость
 

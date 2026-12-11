@@ -11,6 +11,7 @@ uniform float pan : hint_range(0.0, 1.0) = 0.0; // какая часть афи�
 uniform float window = 0.385; // высота видимой части афиши: у экрана и афиши разные пропорции
 uniform float snow : hint_range(0.0, 1.0) = 0.0;
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
+uniform vec2 shift = vec2(0.0); // рывок картинки: тряска на пульте настроек
 uniform vec4 tint : source_color = vec4(1.0);
 
 const float COLUMNS = 6.0;
@@ -40,6 +41,7 @@ void fragment() {
 	float tear = (hash(vec2(row, beat)) - 0.5) * snow * 0.16;
 	float roll = smoothstep(0.07, 0.0, abs(fract(uv.y + TIME * 0.23) - 0.5));
 	uv.x += tear + roll * 0.010 * sin(TIME * 40.0);
+	uv += shift;
 	float apart = 0.0035 + 0.010 * snow;
 	vec3 color = vec3(picture(uv + vec2(apart, 0.0)).r, picture(uv).g, picture(uv - vec2(apart, 0.0)).b);
 
