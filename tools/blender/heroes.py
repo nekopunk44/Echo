@@ -14,6 +14,7 @@ import mathutils
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+import arrival  # noqa: E402
 import bpy  # noqa: E402
 import between_frames  # noqa: E402
 import kit  # noqa: E402
@@ -43,13 +44,14 @@ from set_kit import outline_material  # noqa: E402
 GAME_UNITS = 51.6  # единиц игры в метре: SCALE в actors/hero_sprite.gd
 WALK = 8
 IDLE = 6
-ASIDE = {"jam": 0.26, "pull": -0.32}  # на сколько метров вправо сдвинут кадр: Лео уходит от кресла к проектору
+ASIDE = {"jam": 0.26, "pull": -0.32, "arrive": 0.90}  # на сколько метров вправо сдвинут кадр: Лео уходит от кресла к проектору
 GAME = (("walk", WALK), ("idle", IDLE), ("toss", 6), ("dash", WALK), ("catch", 5), ("snatch", WALK), ("hurt", 3))  # что герой делает в бою и сколько в этом кадров
 VIEWS = {  # разворот героя, высота камеры (тангенс), точек на метр (вдвое больше итоговых), кадр в метрах: ширина, низ, верх
     "menu": (-1.12, 0.06, 800, 2.0, -0.16, 2.10),
     "booth": (math.radians(-135), 0.622, 800, 2.0, -0.70, 1.50),
     "jam": (math.radians(-135), 0.622, 800, 2.7, -0.70, 1.60),
     "pull": (-1.12, 0.06, 800, 2.5, -0.42, 2.36),
+    "arrive": (-1.12, 0.40, 440, 4.3, -0.62, 3.05),
     "tall": (-1.12, 0.06, 800, 1.9, -0.16, 2.88),
     "side": (0.0, 0.06, 800, 1.9, -0.16, 2.88),
     "back": (1.95, 0.06, 800, 1.9, -0.16, 2.88),
@@ -432,6 +434,11 @@ def shoot(name, action, view, frame, count, folder, ink, rough=False):
         body, acts = OWN[name][0], PULLS[name]
         moving(lambda f, *_: body.build(f, _[-1]), figure, acts.hero(float(frame)))
         censor.build(figure, acts.cen(float(frame)))
+    elif action == "arrive":
+        build = OWN[name][0].build if name in OWN else lambda f, p: HEROES[name](f, False, 0.0, False, p)
+        if frame < arrival.FREE:
+            moving(lambda f, *_: build(f, _[-1]), figure, arrival.hero(name, float(frame)))
+        censor.build(figure, arrival.cen(float(frame)))
     elif action in ("pull", "hunt"):  # hunt — тот же Цензор без Лео: для остальных героев
         if action == "pull":
             moving(HEROES[name], figure, leo_pull.leo(float(frame)))
@@ -612,7 +619,7 @@ def main():
         glasses(args[1])
         return
     names = [args[1]] if len(args) > 1 and args[1] in {**HEROES, **MEET} else list(ACTS)
-    part = args[-1] if args[-1] in ("game", "between", *LEFT, *left_sets.WORN, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt") else "all"
+    part = args[-1] if args[-1] in ("game", "between", *LEFT, *left_sets.WORN, "menu", "menu2", "movie", "photo", "test", "rough", "draft", "sketch", "jam", "jamdraft", "censor", "censordraft", "pull", "pulldraft", "hunt", "arrive", "arrivedraft") else "all"
     share = [int(n) for n in args[-2].split("/")] if "/" in args[-2] else (0, 1)  # 0/3 — каждый третий кадр: сценку снимают вразбивку
     ink = outline_material()
     for name in names:
@@ -647,6 +654,10 @@ def main():
             jobs = [(action, view, i, count) for action, count in fight for view in TURNS for i in between_frames.moments(name, action, count)]
             for action, view, frame, count in jobs[share[0] :: share[1]]:
                 shoot(name, action, view, frame, count, folder, ink, os.environ.get("ROUGH") == "1")
+            continue
+        if part in ("arrive", "arrivedraft"):  # Цензор вышвыривает героя на уровень
+            for frame in range(arrival.COUNT)[share[0] :: share[1]]:
+                shoot(name, "arrive", "arrive", frame, 0, folder, ink, part == "arrivedraft")
             continue
         if name in OWN:
             jobs = [(action, view, i, count) for action, count in OWN[name][1].GAME for view in TURNS for i in range(count)] if part in ("game", "draft") else []

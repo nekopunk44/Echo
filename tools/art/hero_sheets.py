@@ -1,6 +1,6 @@
 """Листы героя из съёмки tools/blender/heroes.py.
 
-    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|show2|fight|between|left|<предмет>|photo|movie|jam|pull
+    python tools/art/hero_sheets.py <герой> <папка с кадрами> show|show2|fight|between|left|<предмет>|photo|movie|jam|pull|arrive
 show — сценка для экрана выбора: assets/heroes/<герой>_show.webp, первый кадр <герой>.png (карточки, финал, нарезка
 плёнки) и ui/hero_shows.gd. fight — бой: assets/heroes/<герой>_fight.webp, белые силуэты вдвое мельче <герой>_mask.png для
 копий и actors/hero_cells.gd. left — жесты левой руки <герой>_left.webp, <предмет> (camera, popcorn) — что в ней, <герой>_<предмет>.webp: тоже с масками,
@@ -358,6 +358,31 @@ def pull(hero, folder, out):
         print(who, len(frames), sheet.size)
 
 
+ARRIVE = {"shot": 440, "stored": 165.0, "low": -0.62, "high": 3.05, "aside": 0.90}  # кадр «arrive» в heroes.py
+ARRIVE_SQUASH = 0.371  # наклон камеры боя
+
+
+def arrive(hero, folder, out):
+    """Прибытие на уровень: Цензор вышвыривает героя из портала, <герой>_arrive.webp."""
+    found = sorted(glob.glob(os.path.join(folder, hero + "_arrive_arrive_*_ink.png")))
+    metre = ARRIVE["stored"]
+    frames, foot = frames_of([p[: -len("_ink.png")] for p in found], ARRIVE)
+    foot = (foot[0] - ARRIVE["aside"] * metre, foot[1])
+    yy, xx = np.mgrid[0 : frames[0].height, 0 : frames[0].width]
+    side = np.abs(xx - foot[0]) / (PORTAL * metre)
+    front = foot[1] + PORTAL * metre * ARRIVE_SQUASH * np.sqrt(np.clip(1 - side**2, 0, None))
+    for i, frame in enumerate(frames):  # ниже переднего края портала — уже под полом
+        seen = np.asarray(frame).copy()
+        seen[(yy > front) & (side < 1)] = 0
+        seen[:3], seen[-3:], seen[:, :3], seen[:, -3:] = 0, 0, 0, 0
+        frames[i] = Image.fromarray(seen, "RGBA")
+    sheet, rows, _ = pack(frames, foot, 2560)
+    assert sheet.height <= 4096, "лист %s выше предела: %d" % (hero, sheet.height)
+    store(sheet, os.path.join(out, hero + "_arrive.webp"))
+    write(hero, rows, ARRIVE_FILE)
+    print(hero, len(frames), sheet.size)
+
+
 PHOTOS = {"projectionist": (0.80, 18)}  # ширина кадра в метрах и отступ сверху: у Кронида за головой бобина, она уходит за край
 
 
@@ -379,7 +404,7 @@ def main():
     hero, folder, part = sys.argv[1:4]
     out = os.path.join(ROOT, "assets", "heroes")
     os.makedirs(out, exist_ok=True)
-    parts = {"show": show, "show2": show2, "fight": fight, "between": between, "photo": photo, "movie": movie, "jam": jam, "pull": pull}
+    parts = {"show": show, "show2": show2, "fight": fight, "between": between, "photo": photo, "movie": movie, "jam": jam, "pull": pull, "arrive": arrive}
     if part in parts:
         parts[part](hero, folder, out)
     elif part in left_sets.WORN:
@@ -433,6 +458,13 @@ PULL_FILE = {
     "path": ("ui", "pull_cells.gd"), "name": "CELLS", "px": PULL["stored"],
     "about": "Затягивание в портал (tools/blender/leo_pull.py), 12 кадров в секунду. Пишет hero_sheets.py, руками не правится.\n"
     "## Кадр: место в листе (x, y, ширина, высота), сдвиг от середины портала (x, y)\n## и, если рисунок в листе мельче общего, во сколько раз его увеличить.",
+}
+
+
+ARRIVE_FILE = {
+    "path": ("fx", "arrival_cells.gd"), "name": "CELLS", "px": ARRIVE["stored"],
+    "about": "Прибытие на уровень (tools/blender/arrival.py), 12 кадров в секунду. Пишет hero_sheets.py, руками не правится.\n"
+    "## Кадр: место в листе (x, y, ширина, высота), сдвиг от середины портала (x, y).",
 }
 
 
