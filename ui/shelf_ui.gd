@@ -25,6 +25,10 @@ const SLIDE_SPEED := 11.0
 const SWIPE := 48.0  # короче — касание, а не листание
 const SWIPE_ZONE := Vector2(120.0, 940.0)
 const TV_AT := Vector2(10, 944)
+const TAG_AT := Vector2(210, 866)
+const BOARD_AT := Vector2(0, 822)
+const GROW := 0.22  # на сколько коробки крупнее на самом вытянутом телефоне
+const SPARE_FULL := 280.0  # лишняя высота, при которой они вырастают до конца
 
 var cassettes  # объект cassettes.gd, передаётся из run_menu до вызова add_child
 var root: Control
@@ -41,6 +45,10 @@ var _wall: TextureRect
 var _board: TextureRect
 var _insertion: InsertScript  # полёт кассеты из коробки в щель
 var _cut: CutScript  # афиша на весь экран: полка сменяется меню под ней
+var _down := 0.0  # на вытянутом экране полка и телевизор съезжают к низу, шапка — к верху
+var _grown := 1.0
+var _head: Control
+var _light: Control
 var _spot := 0.0  # где сейчас стоит ряд; к _goal подъезжает плавно
 var _goal := 0
 var _inserting := false
@@ -60,11 +68,28 @@ func _ready() -> void:
 	_wall.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_wall.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(_wall)
-	# Вёрстка полки рассчитана на 1280 по высоте: на вытянутом экране она встаёт по центру, фон — на весь экран.
+	# Вёрстка рассчитана на 1280 по высоте. На вытянутом экране середину растягивает _spread(), фон — на весь экран.
 	_frame = Art.frame(root)
+	_head = Control.new()
+	_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_shelf()
 	_build_header()
 	_build_tv()
+	_frame.add_child(_head)
+	root.resized.connect(_spread)
+
+
+## Занять всю высоту экрана: шапка вверх, полка с телевизором вниз, коробки крупнее.
+func _spread() -> void:
+	var spare := maxf(root.size.y - 1280.0, 0.0)
+	_down = spare / 2.0
+	_grown = 1.0 + GROW * minf(spare / SPARE_FULL, 1.0)
+	_head.position.y = -_down
+	_board.position = BOARD_AT + Vector2(0, _down)
+	_tag.position = TAG_AT + Vector2(0, _down)
+	_light.position.y = _down * 0.4
+	tv.position = TV_AT + Vector2(0, _down)
+	_arrange()
 
 
 ## Открыть полку на той кассете, что выбрана. Картинки большие, поэтому живут в памяти, только пока экран открыт.
@@ -76,7 +101,7 @@ func open() -> void:
 		_boxes[i].picture = load(PLACE % _cover_id(i))
 	_inserting = false
 	_insertion.stop()
-	tv.position = TV_AT
+	_spread()
 	root.visible = true
 	_goal = cassettes.selected if cassettes != null and cassettes.selected != cassettes.RANDOM else cover_buttons.size()
 	_spot = _goal
@@ -155,9 +180,9 @@ func _arrange() -> void:
 		var far := absf(off)
 		var box: Box = _boxes[i]
 		var near := minf(far, 1.0)
-		var x := signf(off) * (SIDE_STEP * near + FAR_STEP * maxf(0.0, far - 1.0))
-		box.scale = Vector2.ONE * (lerpf(1.0, SIDE_SCALE, near) - 0.12 * maxf(0.0, far - 1.0))
-		box.position = Vector2(360.0 + x - Box.SIZE.x / 2.0, FLOOR - Box.SIZE.y - 10.0 * near)
+		var x := _grown * signf(off) * (SIDE_STEP * near + FAR_STEP * maxf(0.0, far - 1.0))
+		box.scale = _grown * Vector2.ONE * (lerpf(1.0, SIDE_SCALE, near) - 0.12 * maxf(0.0, far - 1.0))
+		box.position = Vector2(360.0 + x - Box.SIZE.x / 2.0, FLOOR + _down - Box.SIZE.y - 10.0 * near)
 		box.z_index = 8 - roundi(far * 4.0)
 		box.visible = far < 1.7
 		var light := lerpf(1.0, 0.42, near)
@@ -206,7 +231,7 @@ func _insert() -> void:
 	_arrange()
 	var i := _current()
 	var tape: Texture2D = load("res://assets/covers/tape_%s.webp" % _cover_id(i))
-	_insertion.play(tape, _boxes[i].color, FLOOR - Box.SIZE.y, TV_AT + TvScript.SLOT)
+	_insertion.play(tape, _boxes[i].color, FLOOR + _down - Box.SIZE.y * _grown, tv.position + TvScript.SLOT)
 
 
 func _on_tape_loaded() -> void:
@@ -224,9 +249,9 @@ func _skip() -> void:
 ## Коробка пружинит, когда из неё выскакивает кассета, а магнитофон — когда та встаёт на место.
 func _follow_insertion() -> void:
 	var box: Box = _boxes[_current()]
-	box.scale = _insertion.box_scale()
+	box.scale = _grown * _insertion.box_scale()
 	box.rotation = _insertion.box_tilt()
-	tv.position = TV_AT + _insertion.deck_shake()
+	tv.position = TV_AT + Vector2(0, _down) + _insertion.deck_shake()
 
 
 func _input(event: InputEvent) -> void:
@@ -242,7 +267,7 @@ func _input(event: InputEvent) -> void:
 		var at := _frame.get_global_transform().affine_inverse() * button.position
 		if button.pressed:
 			_was_swipe = false
-			_press_x = at.x if at.y > SWIPE_ZONE.x and at.y < SWIPE_ZONE.y else INF
+			_press_x = at.x if at.y > SWIPE_ZONE.x and at.y < SWIPE_ZONE.y + _down else INF
 		elif _press_x != INF:
 			var way := at.x - _press_x
 			_press_x = INF
@@ -268,12 +293,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _build_shelf() -> void:
-	var light := Control.new()  # свет цвета выбранной афиши за коробкой
-	light.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	light.material = FxKit.additive()
-	light.draw.connect(_draw_light.bind(light))
-	_frame.add_child(light)
-	_board = _picture(Vector2(0, 822), Vector2(720, 115))
+	_light = Control.new()  # свет цвета выбранной афиши за коробкой
+	_light.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_light.material = FxKit.additive()
+	_light.draw.connect(_draw_light.bind(_light))
+	_frame.add_child(_light)
+	_board = _picture(BOARD_AT, Vector2(720, 115))
 	_frame.add_child(_board)
 	for i in CassettesScript.COVERS.size() + 1:
 		var box := Box.new()
@@ -287,7 +312,7 @@ func _build_shelf() -> void:
 		else:
 			cover_buttons.append(box)
 	_tag = Panel.new()
-	_tag.position = Vector2(210, 866)
+	_tag.position = TAG_AT
 	_tag.size = Vector2(300, 60)
 	_tag.rotation = -0.02
 	_tag.z_index = 10
@@ -318,7 +343,7 @@ func _build_header() -> void:
 	for shift: Array in [[Vector2(-4, 0), Art.CYAN], [Vector2(4, 0), Art.PINK], [Vector2.ZERO, Art.WHITE]]:
 		var title := _label("ВИДЕОПРОКАТ", Vector2(112, 40) + shift[0], Vector2(496, 56), 46, shift[1])
 		title.add_theme_font_override("font", Art.BOLD_FONT)
-		_frame.add_child(title)
+		_head.add_child(title)
 
 
 ## Две перекрещенные стрелки: в шрифтах игры такого значка нет.
@@ -391,7 +416,7 @@ func _button(at: Vector2) -> Button:
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", hover)
-	_frame.add_child(button)
+	_head.add_child(button)
 	return button
 
 
