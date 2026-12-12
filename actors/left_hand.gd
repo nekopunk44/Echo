@@ -92,6 +92,8 @@ static func _file(whose: String, part: String, is_mask: bool) -> String:
 ## Заранее загрузить листы для оружия ids в стороне от игры: лист весит мегабайты, и посреди боя его загрузка — это
 ## остановка на полсекунды. with_masks — ещё и силуэты для копий.
 static func prepare(whose: String, ids: Array, with_masks: bool) -> void:
+	if DisplayServer.get_name() == "headless":  # видеосервер без экрана путается, если картинки грузит поток
+		return
 	for id: String in ids:
 		var parts: Array = []
 		if OWN.get(whose, "") == id:

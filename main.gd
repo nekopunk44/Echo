@@ -39,6 +39,8 @@ const FilmCutScript := preload("res://fx/film_cut.gd")
 const IntroScript := preload("res://fx/intro.gd")
 const FocusScript := preload("res://core/focus.gd")
 const CensorFrameScript := preload("res://fx/censor_frame.gd")
+const CensorBodyScript := preload("res://actors/censor_body.gd")
+const CensorFallScript := preload("res://fx/censor_fall.gd")
 const Art := preload("res://core/art.gd")
 
 const BIOMES := ["horror", "action", "western", "cyber"]  # имена жанров в файлах: музыка, пол
@@ -62,6 +64,7 @@ const SHOT_SOUNDS := {  # звук выстрела по оружию; монт�
 const GHOST_DMG := 0.6  # урон копии относительно игрока
 const CAMPAIGN_TAKES := 12
 const BOSS_EVERY := 3
+const FAREWELL := 1.5  # с: Цензор побеждён — дубль ждёт, пока он провалится в портал
 const MAX_ACTIVE_GHOSTS := 5
 # Сколько взрывов разом рисуется: у копий полных — столько, дальше упрощённые, потом только звёзды. Пять копий
 # с попкорн-пушкой держали на экране сотню взрывов, и на третьей локации игра теряла половину кадров.
@@ -144,6 +147,7 @@ var boss_spawned := false
 var boss_defeated := false
 var auto_fire := false  # огонь без кнопки: для дымового прогона и снимков, в игре выключен
 
+var _farewell := 0.0  # сколько ещё ждать, пока побеждённый Цензор уйдёт
 var _rewind_after_pick := false  # дубль снят: после выбора плёнок начнётся перемотка
 var _fresh_for := 0  # для какого дубля свежая плёнка уже выдана в конце прошлого
 
@@ -369,6 +373,7 @@ func _start_take() -> void:
 	wave_timer = SpawnerScript.WAVE_FIRST
 	boss_spawned = false
 	boss_defeated = false
+	_farewell = 0.0
 	act_index = int((take - 1) / BOSS_EVERY) % ACT_RULES.size()
 	cassettes.sync_kills(genre, kills)  # до смены жанра: убийства прошлого дубля принадлежат его кассете
 	genre = (run_genre + int((take - 1) / BOSS_EVERY)) % GENRES.size()
@@ -378,6 +383,8 @@ func _start_take() -> void:
 	var rule: String = ACT_RULES[act_index]["name"]
 	hud.show_cassette(GENRES[genre]["name"], cover["color"], act_index + 1, is_boss_take(), rule)
 	state = State.PLAY
+	if is_boss_take():
+		CensorBodyScript.prepare()
 	Sound.music("boss" if is_boss_take() else "battle_" + BIOMES[genre % BIOMES.size()])
 	hud.show_focus(true, false, 0.0, focus.cooldown_remaining())
 	armor_charges = _armor_max()
@@ -448,6 +455,8 @@ func is_boss_take() -> bool:
 
 func boss_died(pos: Vector2 = Vector2.ZERO) -> void:
 	boss_defeated = true
+	_farewell = FAREWELL
+	invuln = maxf(invuln, FAREWELL)  # победителя не добивают, пока он смотрит
 	censor_frame.stop()
 	cassettes.add_censor(genre)
 	vhs.pulse(0.8)
@@ -713,12 +722,14 @@ func _physics_process(delta: float) -> void:
 				return
 			take_time += delta
 			invuln = maxf(0.0, invuln - delta)
+			_farewell -= delta
 			Recorder.record(player.position)
 			if not censor_frame.active:  # в сжатом кадре — поединок с Цензором: новых врагов нет
 				_tick_spawns(delta)
 			if take_time >= ROUND_TIME:
 				if not is_boss_take() or boss_defeated:
-					finish_take()
+					if _farewell <= 0.0:
+						finish_take()
 				elif boss_spawned and not censor_frame.active:
 					censor_frame.start(player.position)
 		State.REWIND:
@@ -855,6 +866,15 @@ func spawn_burst(pos: Vector2, col: Color) -> void:
 
 ## Убитый падает: только у врагов, нарисованных кадрами.
 func drop_foe(e: Node2D) -> void:
+	if e.brain != null:
+		e.brain.stop()
+		var beaten := CensorFallScript.new()
+		beaten.is_last = run_mode == "campaign" and take == CAMPAIGN_TAKES
+		beaten.film = cassettes.COVERS[genre]["cover"]
+		beaten.is_flipped = e.flip
+		beaten.position = e.brain.feet()
+		add_child(beaten)
+		return
 	if not crowd.is_drawn(e.kind) or FoeFallScript.alive >= FoeFallScript.CROWDED:
 		return
 	var body := FoeFallScript.new()

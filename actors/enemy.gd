@@ -8,6 +8,7 @@ const Art := preload("res://core/art.gd")
 const AttackScript := preload("res://actors/enemy_attack.gd")
 const BoomScript := preload("res://fx/boom.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
+const BrainScript := preload("res://actors/censor_brain.gd")
 const SPRITE_NAME := {
 	0: "maniac",
 	1: "phantom",
@@ -32,7 +33,7 @@ const SPRITE_H := {
 	3: 88.0,
 	4: 94.0,
 	5: 96.0,
-	6: 170.0,
+	6: 160.0,
 	7: 60.0,
 	8: 70.0,
 	9: 96.0,
@@ -142,6 +143,7 @@ var hurt_rest := 0.0
 var stood := 0.0  # с: сколько стоит на месте тот, кто держит расстояние
 var backs_off := false  # пятится от героя
 var threw := false  # граната или пуля только что ушла: броску пора начаться (foe_motion.gd)
+var brain  # censor_brain.gd: у Цензора свой бой; у остальных пусто
 var side := 0  # ракурс: 0 — лицом, минус — отражён
 var _marks_drawn := false
 
@@ -149,8 +151,9 @@ var _marks_drawn := false
 func _ready() -> void:
 	add_to_group("enemies")
 	if kind == 6:
-		hit_r = 80.0
-		touch_r = 70.0
+		hit_r = 60.0
+		h = SPRITE_H[kind]
+		brain = BrainScript.new(self)
 	match kind:
 		7:
 			phase_t = 0.8  # сталкер начинает с выжидания
@@ -211,6 +214,9 @@ func _physics_process(delta: float) -> void:
 		if wander_t <= 0.0:
 			wander_t = randf_range(0.3, 0.7)
 			wander = Vector2.from_angle(randf() * TAU)
+		if brain != null:  # Цензор слепым не бродит: замирает посреди своего приёма
+			_refresh_marks()
+			return
 		position += wander * speed * 0.7 * delta
 		if absf(wander.x) > 0.1:
 			flip = wander.x < 0.0
@@ -277,6 +283,9 @@ func _tick_ai(delta: float) -> void:
 	lean = lerpf(lean, look.x * (0.5 if kind == 6 else 1.0), 1.0 - exp(-12.0 * delta))
 	if absf(to.x) > 4.0:
 		flip = to.x < 0.0
+	if brain != null:  # Цензор бьёт и касается сам
+		brain.tick(delta)
+		return
 	match kind:
 		7:  # сталкер: стоит 0.8 с, затем 0.35 с несётся к герою ×3
 			phase_t -= delta
@@ -466,13 +475,15 @@ func freeze(dur: float) -> void:
 
 
 func hit(dmg: float, source: String) -> void:
-	if dead:
+	if dead or is_under():
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if freeze_t > 0.0:
 		dmg *= 1.3  # кадр держит: замороженный получает на 30% больше
 	if mark_t > 0.0:
 		dmg *= mark_mult
+	if brain != null:
+		dmg *= brain.weakness()
 	var other := "ghost" if source == "player" else "player"
 	var is_sync := false
 	# Синхро-удар: игрок и копия бьют одного врага почти одновременно -> x2 урон
@@ -515,8 +526,13 @@ func hit(dmg: float, source: String) -> void:
 		queue_free()
 
 
+## Цензор под полом: его не видно и не достать.
+func is_under() -> bool:
+	return brain != null and brain.is_under()
+
+
 func _head_pos() -> Vector2:
-	return position + Vector2(0.0, -h / 2.0)
+	return position + Vector2(0.0, -h / 2.0 - (44.0 if brain != null else 0.0))  # выше плёнки со здоровьем
 
 
 func _flush_number() -> void:

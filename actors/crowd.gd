@@ -243,7 +243,7 @@ func _put_by_depth(enemies: Array[Node], view: Rect2) -> void:
 	var top := view.position.y - 1000.0
 	for i in enemies.size():
 		var e: Enemy = enemies[i]
-		if view.has_point(e.position):
+		if e.brain == null and view.has_point(e.position):  # Цензор рисует себя сам
 			_order.append(_key(e.position.y + e.h / 2.0 - top, i))
 	actors_drawn += _order.size()
 	var pieces: Array = arena.pieces

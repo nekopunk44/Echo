@@ -24,6 +24,7 @@ const HP_PER_TAKE := 1.05
 const HP_GROWTH := 0.045  # и ещё множитель за каждый дубль
 const SPEED_RANGE := Vector2(85.0, 133.0)
 const SPEED_PER_TAKE := 5.0
+const BOSS_AWAY := Vector2(0.0, -230.0)  # Цензор выходит из портала на виду у героя
 const BOSS_HP := 45.0
 const BOSS_HP_PER_TAKE := 14.0
 
@@ -68,6 +69,9 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 		Sound.play("boss")
 		main.vhs.pulse(0.6)
 		main.cam.shake(0.35)
+	if e.kind == 6 and at == Vector2.INF:
+		var foot: Vector2 = main.player.position + BOSS_AWAY + Vector2(0.0, 80.0)
+		p = main.backdrop.arena_set.obstacles.outside(foot, 40.0) - Vector2(0.0, 80.0)
 	e.position = p
 	var difficulty_mult: float = (1.0 + HP_GROWTH * (main.take - 1)) * float(main.ACT_RULES[main.act_index]["health"])
 	e.hp = (HP_START + HP_PER_TAKE * (main.take - 1)) * difficulty_mult * (1.0 + LEVEL_HP * (main.level - 1))
@@ -116,6 +120,8 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 	e.target = main.player
 	e.main = main
 	main.add_child(e)
+	if e.kind == 6:  # герой виден поверх него, как поверх толпы
+		main.move_child(e, main.player.get_index())
 	return e
 
 

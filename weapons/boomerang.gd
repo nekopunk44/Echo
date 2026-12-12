@@ -151,7 +151,7 @@ func _physics_process(delta: float) -> void:
 func _hit_around() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var reach: float = e.hit_r * size_mult + 8.0
-		if position.distance_squared_to(e.position) >= reach * reach or e.dead:
+		if position.distance_squared_to(e.position) >= reach * reach or e.dead or e.is_under():
 			continue
 		var id: int = e.get_instance_id()
 		if hit_this_leg.has(id):

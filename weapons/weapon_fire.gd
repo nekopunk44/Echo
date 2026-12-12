@@ -31,7 +31,7 @@ func nearest_enemies(pos: Vector2, max_dist: float, count: int, on_ground: bool 
 	var found: Array = []
 	var gaps := PackedFloat32Array()
 	for e in main.get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
+		if e.dead or e.is_under():
 			continue
 		var way: Vector2 = e.position - pos
 		var d := Ground.far(way) if on_ground else way.length()

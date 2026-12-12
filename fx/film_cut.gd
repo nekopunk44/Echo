@@ -109,6 +109,8 @@ func play(take: int, seconds: float) -> void:
 
 ## Мир в миг смерти (main зовёт из player_died). Без экрана (дымовой прогон) снимать нечего.
 func snapshot() -> void:
+	if DisplayServer.get_name() == "headless":  # видеосервер без экрана путается, если картинки грузит поток
+		return
 	for i in ARM_COUNT:  # пока игрок смотрит на экран смерти, рука успеет загрузиться
 		ResourceLoader.load_threaded_request(ARM % i)
 	portrait = _shoot(PORTRAIT_SHARE, 0)

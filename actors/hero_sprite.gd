@@ -487,9 +487,13 @@ func draw(ci: CanvasItem, ofs: Vector2, tint: Color) -> void:
 
 ## Копия прошлого дубля: красный и голубой силуэты врозь и бледный рисунок. По ней бегут прорези, как строки на плохой
 ## кассете; time двигает их вниз. Прорези режут сам рисунок: полосы поверх торчали бы за силуэтом на светлой земле.
-func draw_copy(ci: CanvasItem, ofs: Vector2, strength: float, time: float) -> void:
+## is_stolen — копию украл Цензор (stolen_take.gd): вместо красного с голубым она вся розовая.
+func draw_copy(ci: CanvasItem, ofs: Vector2, strength: float, time: float, is_stolen := false) -> void:
 	var red := Color(1.0, 0.18, 0.45, 0.6 * strength)
 	var cyan := Color(0.0, 1.0, 1.0, 0.6 * strength)
+	if is_stolen:
+		red = Color(0.72, 0.04, 0.42, 0.95 * strength)
+		cyan = Color(1.0, 0.30, 0.66, 0.90 * strength)
 	var pale := Color(1.0, 1.0, 1.0, 0.45 * strength)
 	var apart := Vector2(3.0, 0.0)
 	if _cells.is_empty():

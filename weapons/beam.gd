@@ -58,7 +58,7 @@ func _physics_process(delta: float) -> void:
 	var best = null
 	var best_d := length * length * 1.6
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if e.dead:
+		if e.dead or e.is_under():
 			continue
 		var d := position.distance_squared_to(e.position)
 		if d < best_d:

@@ -207,6 +207,9 @@ func _ground_tokens() -> Array:
 func _push_enemies(center: Vector2) -> void:
 	for e in main.get_tree().get_nodes_in_group("enemies"):
 		var d: Vector2 = e.position - center
+		if e.brain != null:
+			e.brain.calm()
+			d = e.position - center
 		if Ground.far(d) >= REWIND_PUSH_RADIUS:
 			continue
 		# Враг ровно в точке героя: normalized() даёт нуль и его не сдвинет, поэтому направление случайное.
