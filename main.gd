@@ -2,7 +2,7 @@ extends Node2D
 ## Главная сцена: цикл дублей, спавн врагов, опыт и выбор плёнок, HUD в стиле VHS.
 
 # LAST_CHANCE — экран выбора после смерти с жетоном (REWIND или EJECT); REWIND — пауза между дублями
-enum State { MENU, PLAY, REWIND, DEAD, PICK, BANKING, VICTORY, LAST_CHANCE }
+enum State { MENU, PLAY, REWIND, DEAD, PICK, BANKING, VICTORY, LAST_CHANCE, ARRIVE }
 
 const PlayerScript := preload("res://actors/player.gd")
 const GhostScript := preload("res://actors/ghost.gd")
@@ -34,6 +34,7 @@ const WeaponFireScript := preload("res://weapons/weapon_fire.gd")
 const FinaleScript := preload("res://fx/finale.gd")
 const PauseScript := preload("res://ui/pause_ui.gd")
 const TakeFxScript := preload("res://fx/take_fx.gd")
+const ArrivalScript := preload("res://fx/arrival.gd")
 const FilmCutScript := preload("res://fx/film_cut.gd")
 const IntroScript := preload("res://fx/intro.gd")
 const FocusScript := preload("res://core/focus.gd")
@@ -131,6 +132,7 @@ var finale  # finale.gd: «СНЯТО!» и титры после последн
 var pause_ui  # pause_ui.gd: пауза, настройки, «Назад» и автопауза на телефоне
 var take_fx  # take_fx.gd: хлопушка в конце дубля и плёнка перемотки
 var censor_frame  # censor_frame.gd: время вышло, а Цензор жив — кадр сжимается
+var arrival  # arrival.gd: Цензор вышвыривает героя из портала; null — сцены нет
 var film_cut  # film_cut.gd: «заново» — герой отрезает дубль ножницами
 var play_intro := true  # заставка при запуске; дымовой прогон и снимки выключают
 var backdrop
@@ -185,6 +187,7 @@ func _ready() -> void:
 	run_menu.cassettes = cassettes
 	add_child(run_menu)
 	run_menu.campaign_requested.connect(_on_campaign_requested)
+	run_menu.landed.connect(_arrive)
 	run_menu.endless_requested.connect(_on_endless_requested)
 	run_menu.endless_continue_requested.connect(_on_endless_continue_requested)
 	run_menu.menu_requested.connect(_on_menu_requested)
@@ -279,6 +282,32 @@ func magnet_radius() -> float:
 # ---------- цикл забега ----------
 
 
+## Забег начат из меню, портал утащил героя: на уровне Цензор вышвыривает его из другого портала. Пока сцена не
+## дошла до приземления, время дубля стоит. «Заново» и следующие дубли обходятся без неё.
+func _arrive() -> void:
+	if state != State.PLAY or DisplayServer.get_name() == "headless":
+		return
+	state = State.ARRIVE
+	player.active = false
+	player.visible = false
+	arrival = ArrivalScript.new(Recorder.hero, cassettes.COVERS[genre]["cover"])
+	arrival.main = self
+	arrival.position = player.position + Vector2(0.0, player.sprite.FEET) - ArrivalScript.LANDS
+	arrival.landed.connect(_on_landed)
+	add_child(arrival)
+
+
+func _on_landed() -> void:
+	if state != State.ARRIVE:
+		return
+	state = State.PLAY
+	player.reset_input()
+	player.active = true
+	player.visible = true
+	cam.target = player
+	cam.zoom_to(1.0)
+
+
 ## start_genre — с какого фильма начать; меньше нуля — с выбранной кассеты.
 func _start_run(mode: String = "campaign", start_genre: int = -1) -> void:
 	finale.stop()
@@ -360,6 +389,8 @@ func _start_take() -> void:
 
 
 func _clear_world() -> void:
+	if is_instance_valid(arrival):
+		arrival.queue_free()
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.dead = true  # до конца кадра враг ещё в дереве: пусть уже никого не трогает
 	for group in ["enemies", "bullets", "ghosts", "fx", "pickups"]:
@@ -892,6 +923,11 @@ func _draw() -> void:
 
 ## F — «Фокус» на ПК. Всё остальное после смерти принимает экран выбора (rewind_ui.gd).
 func _input(event: InputEvent) -> void:
+	var touch := event as InputEventMouseButton
+	if state == State.ARRIVE and touch != null and touch.pressed:
+		arrival.skip()
+		get_viewport().set_input_as_handled()
+		return
 	if (
 		state == State.PLAY
 		and event is InputEventKey

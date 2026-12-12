@@ -7,6 +7,7 @@ signal campaign_requested(hero: String)
 signal endless_requested(hero: String)
 signal endless_continue_requested
 signal menu_requested
+signal landed  # портал проглотил экран, забег начат: пора показать прибытие на уровень
 signal settings_requested  # шестерёнка на стартовой сцене: экран настроек живёт в pause_ui.gd, общий с паузой
 
 const Upgrades := preload("res://weapons/upgrades.gd")
@@ -200,6 +201,7 @@ func _dive(run_signal: Signal) -> void:
 func _on_swallowed() -> void:
 	_run_signal.emit(selected_hero)
 	portal.release()
+	landed.emit()
 
 
 ## Во что утащит: выбранный фильм или, если кассета случайная, все сразу.

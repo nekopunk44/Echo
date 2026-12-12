@@ -32,6 +32,14 @@ func follow(node: Node2D) -> void:
 	position = _goal()
 
 
+## Крупный план сразу, без проезда: сцена начинается, пока экран закрыт порталом.
+func close_up(node: Node2D, amount: float) -> void:
+	target = node
+	_zoom_goal = amount
+	zoom = Vector2.ONE * BASE_ZOOM * amount
+	position = node.global_position
+
+
 ## Плавный наезд (amount > 1) или возврат к обычному кадру.
 func zoom_to(amount: float) -> void:
 	_zoom_goal = amount
@@ -75,4 +83,4 @@ func _process(delta: float) -> void:
 
 ## Центр кадра над героем: у карты нет краёв, упираться не во что.
 func _goal() -> Vector2:
-	return target.position if is_instance_valid(target) else position
+	return target.global_position if is_instance_valid(target) else position
