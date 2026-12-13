@@ -39,7 +39,7 @@ def main():
         for line in feet:
             name, x, y = line.split()
             items.append((name, Image.open(os.path.join(folder, name + ".png")).convert("RGBA"), float(x), float(y)))
-    for i, (name, tall) in enumerate(PROPS[biome]):
+    for i, (name, tall) in enumerate(PROPS.get(biome, [])):
         image = Image.open(os.path.join(ROOT, "assets", "biomes", "%s_prop_%d.png" % (biome, i + 1))).convert("RGBA")
         image = image.resize((round(tall * 2 * image.width / image.height), tall * 2), Image.LANCZOS)
         if biome in TINT:

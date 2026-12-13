@@ -171,6 +171,41 @@ def horror(out):
     dark.save(os.path.join(out, "tufts.png"), optimize=True)
 
 
+# ---------------------------------------------------------------- «Ужасы», замок: плиты зала и шахматный мрамор
+
+
+def castle(out):
+    index, edge, u, v = slabs(4, 3.0)
+    edge = edge + (cloud(SIZE, 1.6, 8) - 0.5) * 9.0  # края выщерблены
+    tone = rng.uniform(-0.15, 0.15, 16)[index]
+    worn = cloud(SIZE, 1.8, 5)
+    shade = 0.46 + tone + (worn - 0.5) * 0.44 + slope_light(np.clip(edge / 14.0, 0, 1) * 7.0) * 0.42
+    face = ramp(shade, [(0, "#1c1732"), (0.24, "#272040"), (0.4, "#322a4e"), (0.56, "#3d345c"), (0.78, "#524875")])
+    seam = np.clip((edge - 1.0) / 3.0, 0, 1)[..., None]
+    floor = rgb("#100b1e") * (1 - seam) + face * seam
+    crack = (np.abs(cloud(SIZE, 2.1, 4) - 0.5) < 0.006) & (rng.uniform(size=16)[index] < 0.5)
+    floor[crack & (edge > 6)] = rgb("#161028")
+    soot = np.clip((cloud(SIZE, 2.4, 3) - 0.72) / 0.1, 0, 1)[..., None]
+    save(floor * (1 - soot * 0.35), out, "ground_a.png")
+
+    index, edge, u, v = slabs(8, 1.5)
+    odd = ((index // 8 + index % 8) % 2)[..., None]
+    veins = np.abs(cloud(SIZE, 2.0, 5) - 0.5) < 0.012
+    tone = rng.uniform(-0.12, 0.12, 64)[index]
+    shade = 0.5 + tone + (cloud(SIZE, 1.7, 5) - 0.5) * 0.4 + slope_light(np.clip(edge / 7.0, 0, 1) * 5.0) * 0.35
+    dark = ramp(shade, [(0, "#17122b"), (0.3, "#1f1936"), (0.5, "#282042"), (0.72, "#33294f")])
+    pale = ramp(shade, [(0, "#352d50"), (0.3, "#42395f"), (0.5, "#50466e"), (0.72, "#625780")])
+    dark[veins], pale[veins] = rgb("#3a3058"), rgb("#453b62")
+    tile = dark * (1 - odd) + pale * odd
+    lost = (rng.uniform(size=64)[index] < 0.07) & (edge > 0)  # выбитые плитки: под ними земля
+    tile[lost] = (ramp(cloud(SIZE, 1.2, 12), [(0, "#120d20"), (0.45, "#1a142b"), (0.7, "#241c38")]))[lost]
+    seam = np.clip(edge / 2.0, 0, 1)[..., None]
+    save(rgb("#0e0a1a") * (1 - seam) + tile * seam, out, "ground_b.png")
+    litter = scraps(40, ["#4a4066ff", "#3a3156ff", "#574c74ff"], 9)
+    litter.alpha_composite(leaves(26, ["#5c1d3cff", "#46172fff"]))  # облетевшие лепестки
+    litter.save(os.path.join(out, "tufts.png"), optimize=True)
+
+
 # ---------------------------------------------------------------- «Боевик»: мокрый асфальт и тротуар
 
 
@@ -298,7 +333,7 @@ def cyber(out):
     Image.new("RGBA", (8, 8), (0, 0, 0, 0)).save(os.path.join(out, "tufts.png"))  # на крыше ничего не растёт
 
 
-BIOMES = {"horror": horror, "action": action, "western": western, "cyber": cyber}
+BIOMES = {"horror": horror, "castle": castle, "action": action, "western": western, "cyber": cyber}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or BIOMES:
