@@ -206,6 +206,82 @@ def castle(out):
     litter.save(os.path.join(out, "tufts.png"), optimize=True)
 
 
+# ---------------------------------------------------------------- «Ужасы», склеп: булыжник в воде и надгробные плиты
+
+
+def crypt(out):
+    index, near, far = cells(13, 0.34)
+    edge = far - near + (cloud(SIZE, 1.5, 8) - 0.5) * 7.0
+    tone = rng.uniform(-0.16, 0.16, 500)[index]
+    worn = cloud(SIZE, 1.8, 5)
+    shade = 0.46 + tone + (worn - 0.5) * 0.4 + slope_light(np.clip(edge / 15.0, 0, 1) * 8.0) * 0.46
+    face = ramp(shade, [(0, "#16232a"), (0.24, "#1f2f37"), (0.4, "#2a3d45"), (0.56, "#364b53"), (0.78, "#4c646b")])
+    seam = np.clip((edge - 3.0) / 3.0, 0, 1)[..., None]
+    wet = ramp(worn, [(0, "#0a1216"), (0.5, "#0d1a1e"), (0.7, "#123029")])
+    floor = wet * (1 - seam) + face * seam
+    slime = np.clip((cloud(SIZE, 2.3, 3) - 0.68) / 0.06, 0, 1)[..., None] * np.clip(1.3 - edge / 34.0, 0.15, 1)[..., None]
+    floor = floor * (1 - slime) + ramp(worn, [(0, "#1a3a34"), (0.55, "#245044")]) * slime
+    save(floor, out, "ground_a.png")
+
+    index, edge, u, v = slabs(8, 2.0)
+    edge = edge + (cloud(SIZE, 1.6, 8) - 0.5) * 7.0
+    tone = rng.uniform(-0.15, 0.15, 64)[index]
+    shade = 0.46 + tone + (cloud(SIZE, 1.7, 5) - 0.5) * 0.42 + slope_light(np.clip(edge / 9.0, 0, 1) * 6.0) * 0.4
+    face = ramp(shade, [(0, "#18262c"), (0.26, "#22343b"), (0.42, "#2d4148"), (0.58, "#3a5058"), (0.78, "#52696f")])
+    crack = np.abs(cloud(SIZE, 2.1, 4) - 0.5) < 0.006
+    face[crack & (edge > 5)] = rgb("#101a1f")
+    seam = np.clip(edge / 2.5, 0, 1)[..., None]
+    save(rgb("#0a1216") * (1 - seam) + face * seam, out, "ground_b.png")
+    litter = scraps(30, ["#8c8878ff", "#6c6a60ff", "#3c5058ff"], 8)
+    litter.alpha_composite(tufts(46, ["#1f4a3cff", "#2a5c48ff"], 17))
+    litter.save(os.path.join(out, "tufts.png"), optimize=True)
+
+
+# ---------------------------------------------------------------- «Ужасы», лаборатория: кафель и стальные листы
+
+
+def lab(out):
+    index, edge, u, v = slabs(16, 1.5)
+    edge = edge + (cloud(SIZE, 1.4, 12) - 0.5) * 2.5
+    tone = rng.uniform(-0.13, 0.13, 256)[index]
+    worn = cloud(SIZE, 1.9, 4)
+    shade = 0.5 + tone + (worn - 0.5) * 0.5 + slope_light(np.clip(edge / 5.0, 0, 1) * 4.0) * 0.38
+    face = ramp(shade, [(0, "#1f2738"), (0.24, "#2c364b"), (0.4, "#39455c"), (0.56, "#48566e"), (0.78, "#606f88")])
+    lost = (rng.uniform(size=256)[index] < 0.05) & (edge > 0)  # отбитый кафель, под ним бетон
+    face[lost] = ramp(cloud(SIZE, 1.2, 12), [(0, "#151b28"), (0.45, "#1c2433"), (0.7, "#252f40")])[lost]
+    crack = (np.abs(cloud(SIZE, 2.0, 5) - 0.5) < 0.005) & (edge > 2)
+    face[crack] = rgb("#161c2a")
+    grime = np.clip((cloud(SIZE, 2.3, 3) - 0.66) / 0.1, 0, 1)[..., None]
+    stain = np.clip((cloud(SIZE, 2.5, 3) - 0.78) / 0.04, 0, 1)[..., None]  # въевшаяся жижа
+    face = face * (1 - grime * 0.35)
+    face = face * (1 - stain * 0.6) + rgb("#3a5230") * stain * 0.6
+    seam = np.clip(edge / 1.6, 0, 1)[..., None]
+    save(rgb("#121724") * (1 - seam) + face * seam, out, "ground_a.png")
+
+    index, edge, u, v = slabs(4, 3.0)
+    tone = rng.uniform(-0.10, 0.10, 16)[index]
+    shade = 0.46 + tone + (cloud(SIZE, 1.7, 5) - 0.5) * 0.34 + slope_light(np.clip(edge / 9.0, 0, 1) * 7.0) * 0.44
+    steel = ramp(shade, [(0, "#1a2133"), (0.26, "#242d42"), (0.42, "#2f3a52"), (0.58, "#3c4964"), (0.8, "#566580")])
+    dash = (np.sin((u + v) * 26) > 0.66) & (np.sin((u - v) * 13) > 0) & (np.abs(u) < 0.82) & (np.abs(v) < 0.82)
+    steel[dash] = rgb("#465472")
+    steel[dash & (np.roll(dash, (3, 3), (0, 1)) == 0)] = rgb("#647492")
+    step = SIZE / 4
+    for sx in (-0.88, 0.88):
+        for sy in (-0.88, 0.88):
+            d = np.hypot((u - sx) * step / 2, (v - sy) * step / 2)
+            steel[d < 7] = rgb("#62718e")
+            steel[d < 3.2] = rgb("#1a2133")
+    row, col = index // 4, index % 4  # на одном листе из шестнадцати — полосатая кайма
+    band = (row == 1) & (col == 2) & (np.maximum(np.abs(u), np.abs(v)) > 0.80) & (edge > 0)
+    steel[band] = rgb("#8a7030")
+    steel[band & (np.sin((u + v) * 22) > 0)] = rgb("#1c2130")
+    seam = np.clip(edge / 2.0, 0, 1)[..., None]
+    save(rgb("#0e121e") * (1 - seam) + steel * seam, out, "ground_b.png")
+    litter = scraps(34, ["#8d99aeff", "#5d6a82ff", "#a8b2c2ff"], 7)
+    litter.alpha_composite(leaves(12, ["#6f9438ff", "#55742cff"]))
+    litter.save(os.path.join(out, "tufts.png"), optimize=True)
+
+
 # ---------------------------------------------------------------- «Боевик»: мокрый асфальт и тротуар
 
 
@@ -251,6 +327,85 @@ def action(out):
     walk = walk * (1 - wet * 0.7) + neon * wet * 0.6
     save(walk, out, "ground_b.png")
     litter = scraps(34, ["#8a90b8ff", "#6a7098ff", "#a86a50ff", "#4a5078ff"], 11)
+    litter.save(os.path.join(out, "tufts.png"), optimize=True)
+
+
+def parking(out):
+    """Парковка: стёртый крашеный бетон со следами шин и бетонные плиты с масляными пятнами."""
+    index, edge, u, v = slabs(4, 2.2)
+    grain = cloud(SIZE, 0.7, 30)
+    worn = cloud(SIZE, 2.1, 3)
+    tone = rng.uniform(-0.05, 0.05, 16)[index]
+    shade = 0.48 + tone + (worn - 0.5) * 0.46 + (grain - 0.5) * 0.20
+    floor = ramp(shade, [(0, "#1b212c"), (0.26, "#262e3a"), (0.42, "#313a46"), (0.58, "#3e4853"), (0.8, "#525c66")])
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    for shift, wave in ((60, 0.0), (104, 0.0), (300, 2.0), (346, 2.0)):  # следы шин парой
+        mid = shift + 15 * np.sin(xx / SIZE * 2 * np.pi + wave)
+        track = np.clip(1 - np.abs(((yy - mid + SIZE / 2) % SIZE) - SIZE / 2) / 9.0, 0, 1)
+        tread = 0.55 + 0.45 * (np.sin((xx + yy) * 2 * np.pi * 64 / SIZE) > 0)
+        k = (np.clip(track * 2.2, 0, 1) * tread * np.clip((cloud(SIZE, 1.9, 4) - 0.30) * 3, 0, 1) * 0.62)[..., None]
+        floor = floor * (1 - k) + rgb("#12151f") * k
+    oil = np.clip((cloud(SIZE, 2.4, 3) - 0.80) / 0.05, 0, 1)[..., None]
+    sheen = ramp(cloud(SIZE, 2.0, 5), [(0, "#15202c"), (0.4, "#243848"), (0.56, "#3a3450"), (0.72, "#4a4438")])
+    floor = floor * (1 - oil * 0.72) + sheen * oil * 0.72
+    crack = np.abs(cloud(SIZE, 2.0, 4) - 0.5) < 0.004
+    floor[crack] = rgb("#141923")
+    seam = np.clip(edge / 1.5, 0, 1)[..., None]
+    save(rgb("#12161f") * (1 - seam) + floor * seam, out, "ground_a.png")
+
+    index, edge, u, v = slabs(8, 2.5)
+    tone = rng.uniform(-0.12, 0.12, 64)[index]
+    shade = 0.48 + tone * 0.7 + (cloud(SIZE, 1.7, 5) - 0.5) * 0.40 + slope_light(np.clip(edge / 5.0, 0, 1) * 3.0) * 0.26
+    face = ramp(shade, [(0, "#222834"), (0.26, "#2f3742"), (0.42, "#3d4650"), (0.58, "#4d5660"), (0.78, "#656e76")])
+    row, col = index // 8, index % 8
+    paint = (col == 2) & (np.abs(u) < 0.34) & (cloud(SIZE, 1.3, 10) > 0.40)  # стёртая жёлтая полоса
+    face[paint] = face[paint] * 0.45 + rgb("#a88632") * 0.55
+    dirt = np.clip((cloud(SIZE, 2.2, 4) - 0.64) / 0.1, 0, 1)[..., None]
+    face = face * (1 - dirt * 0.34)
+    seam = np.clip(edge / 2.0, 0, 1)[..., None]
+    save(rgb("#11151d") * (1 - seam) + face * seam, out, "ground_b.png")
+    litter = scraps(26, ["#9aa0a8ff", "#6c737cff", "#a8884aff", "#4c5560ff"], 9)
+    litter.save(os.path.join(out, "tufts.png"), optimize=True)
+
+
+def port(out):
+    """Порт: мокрые бетонные плиты с лужами, в которых отражаются огни, и дощатый настил причала."""
+    index, edge, u, v = slabs(4, 2.4)
+    edge = edge + (cloud(SIZE, 1.4, 12) - 0.5) * 3.0
+    worn = cloud(SIZE, 2.0, 4)
+    grain = cloud(SIZE, 0.7, 30)
+    shade = 0.46 + rng.uniform(-0.07, 0.07, 16)[index] + (worn - 0.5) * 0.44 + (grain - 0.5) * 0.18
+    face = ramp(shade, [(0, "#172236"), (0.26, "#212e44"), (0.42, "#2c3b52"), (0.58, "#394a61"), (0.8, "#4d6076")])
+    crack = (np.abs(cloud(SIZE, 2.0, 5) - 0.5) < 0.005) & (edge > 2)
+    face[crack] = rgb("#111a2a")
+    wet = np.clip((cloud(SIZE, 2.7, 2) - 0.70) / 0.05, 0, 1)[..., None]
+    lights = ramp(cloud(SIZE, 2.6, 2), [(0, "#14283e"), (0.45, "#1c3c54"), (0.75, "#2a566a"), (1, "#3c6c7c")])
+    face = face * (1 - wet * 0.66) + lights * wet * 0.68
+    seam = np.clip(edge / 2.0, 0, 1)[..., None]
+    save(rgb("#0c1320") * (1 - seam) + face * seam, out, "ground_a.png")
+
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    wide = SIZE / 12
+    row = (yy // wide).astype(int) % 12
+    shift = np.array([0.0, 0.42, 0.18, 0.66, 0.30, 0.80, 0.12, 0.54, 0.90, 0.24, 0.72, 0.48])[row]
+    along = ((xx / SIZE * 2 + shift) % 2) % 1.0  # доски по две на ряд, стыки вразбежку
+    board = row * 2 + (((xx / SIZE * 2 + shift) % 2) >= 1.0)
+    gap = np.minimum(yy % wide, wide - yy % wide)
+    butt = np.minimum(along, 1 - along) * SIZE / 2
+    edge = np.minimum(gap, butt)
+    fibre = np.sin(yy * 2 * np.pi * 48 / SIZE + cloud(SIZE, 2.0, 3) * 16 + board * 1.7) * 0.5 + 0.5
+    shade = 0.44 + rng.uniform(-0.15, 0.15, 24)[board] + (cloud(SIZE, 1.9, 4) - 0.5) * 0.30 + (fibre - 0.5) * 0.06
+    plank = ramp(shade, [(0, "#1f2231"), (0.26, "#2e2f3e"), (0.42, "#3f3c48"), (0.58, "#524b52"), (0.8, "#6d6262")])
+    nail = (np.abs(butt - 9) < 2.4) & (np.abs(gap - wide * 0.28) < 2.4)
+    plank[nail] = rgb("#151826")
+    moss = np.clip((cloud(SIZE, 2.3, 4) - 0.72) / 0.06, 0, 1)[..., None]
+    plank = plank * (1 - moss * 0.5) + rgb("#2c4a44") * moss * 0.5
+    lit = np.clip(1 - np.abs((yy % wide) - 4) / 2.0, 0, 1)[..., None]
+    plank = plank * (1 + lit * 0.22)
+    seam = np.clip(edge / 2.0, 0, 1)[..., None]
+    save(rgb("#0b1019") * (1 - seam) + plank * seam, out, "ground_b.png")
+    litter = scraps(20, ["#7f8fa4ff", "#55677eff", "#a8b6c4ff"], 7)
+    litter.alpha_composite(leaves(14, ["#3c6a58ff", "#2c5046ff"]))  # водоросли
     litter.save(os.path.join(out, "tufts.png"), optimize=True)
 
 
@@ -333,7 +488,7 @@ def cyber(out):
     Image.new("RGBA", (8, 8), (0, 0, 0, 0)).save(os.path.join(out, "tufts.png"))  # на крыше ничего не растёт
 
 
-BIOMES = {"horror": horror, "castle": castle, "action": action, "western": western, "cyber": cyber}
+BIOMES = {"horror": horror, "castle": castle, "crypt": crypt, "lab": lab, "action": action, "parking": parking, "port": port, "western": western, "cyber": cyber}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or BIOMES:
