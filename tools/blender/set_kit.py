@@ -232,6 +232,9 @@ def shoot(builder_fn, out_dir, look):
     b.finish()
     turn = b.empty("Turn", (0, 0, 0))
     ink = outline_material()
+    for obj in scene.objects:  # пустышки, которые держат наклонённые части, поворачиваются вместе с предметом
+        if obj.type == "EMPTY" and obj.parent is None and obj is not turn:
+            obj.parent = turn
     bpy.context.view_layer.update()
     points = []
     for obj in [o for o in scene.objects if o.type == "MESH"]:

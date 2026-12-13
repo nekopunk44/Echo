@@ -7,6 +7,7 @@ const Cells := preload("res://fx/sets/castle_cells.gd")
 const FOLDER := "res://assets/biomes/castle/"
 const FILM := "horror"
 const HAZARD := preload("res://fx/chandelier.gd")
+const AMBUSH := {"item": "armor", "kind": 15, "left": "pedestal"}  # доспехи оживают: actors/ambush.gd
 const LOOK := {
 	"light": Color(1.22, 1.08, 1.20),
 	"shade": Color(0.55, 0.47, 0.68),
@@ -150,6 +151,7 @@ const SOLID := {
 	"pillar": [[[Vector2.ZERO], 32.0]],
 	"pillar_broken": [[[Vector2.ZERO], 32.0], [[Vector2(28, 35)], 18.0], [[Vector2(80, 34)], 18.0]],
 	"armor": [[[Vector2.ZERO], 30.0]],
+	"pedestal": [[[Vector2.ZERO], 28.0]],
 	"armor_pile": [[[Vector2.ZERO], 28.0]],
 	"candelabra": [[[Vector2.ZERO], 14.0]],
 	"candles": [[[Vector2.ZERO], 24.0]],

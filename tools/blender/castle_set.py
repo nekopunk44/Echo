@@ -135,6 +135,15 @@ def armor(b, m):
     b.sphere("Pommel", 0.045, (0, -0.36, 1.34), m["copper"])
 
 
+def pedestal(b, m):
+    """Постамент, с которого рыцарь сошёл: на камне остались следы."""
+    b.box("Foot", (0.92, 0.92, 0.20), (0, 0, 0.10), m["stone_dark"], bevel=0.03)
+    b.box("Step", (0.72, 0.72, 0.16), (0, 0, 0.28), m["stone"], bevel=0.03)
+    for x in (-0.13, 0.13):
+        b.box("Trace", (0.14, 0.28, 0.008), (x, -0.06, 0.363), m["carve"], bevel=0)
+    b.box("Slot", (0.10, 0.04, 0.008), (0, -0.30, 0.363), m["carve"], bevel=0)
+
+
 def armor_pile(b, m):
     """Второй рыцарь уже рассыпался."""
     b.sphere("Chest", 0.27, (0, 0.05, 0.20), m["steel"], scale=(1.1, 0.9, 0.78))
@@ -513,7 +522,7 @@ def rubble_flat(b, m):
 
 
 ITEMS = [
-    pillar, pillar_broken, armor, armor_pile, candelabra, candles, throne, table, chair, wall, wall_low, arch, fireplace, chandelier_down, gargoyle, banner,
+    pillar, pillar_broken, armor, pedestal, armor_pile, candelabra, candles, throne, table, chair, wall, wall_low, arch, fireplace, chandelier_down, gargoyle, banner,
     bookshelf, chest, mirror, spotlight, film_camera, carpet, rubble_flat,
 ]
 LOOK = {
