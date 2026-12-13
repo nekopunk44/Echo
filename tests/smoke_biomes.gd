@@ -16,6 +16,7 @@ func run() -> void:
 	for genre in 4:
 		await _check_floor(genre)
 	t.main.forced_genre = -1
+	await _check_places()
 	t.main._on_menu_requested()
 	await _check_grenade_away()
 	await _check_bullet_expires()
@@ -30,6 +31,54 @@ func _check_floor(genre: int) -> void:
 	t._expect(backdrop.genre == genre, "жанр %d не включился: %d" % [genre, backdrop.genre])
 	t._expect(backdrop.arena_set.visible, "у жанра %d нет декораций" % genre)
 	await _check_set(backdrop.arena_set, backdrop.SETS[backdrop.BIOMES[genre]])
+
+
+## Забег в «Ужасах» не уходит из фильма: с актом меняется место, враги те же. Опасность места падает и бьёт.
+func _check_places() -> void:
+	var main = t.main
+	var backdrop = main.backdrop
+	main.forced_genre = 0
+	main.run_menu.campaign_requested.emit("clerk")
+	var seen := []
+	for take in [1, 3, 4, 7]:
+		main.take = take
+		main._fresh_for = take
+		main._start_take()
+		await t._frames(3)
+		t._expect(main.genre == 0, "дубль %d: забег ушёл из «Ужасов» в жанр %d" % [take, main.genre])
+		t._expect(backdrop.arena_set.biome == "horror", "в месте «%s» чужие враги" % backdrop.place)
+		seen.append(backdrop.place)
+	t._expect(seen[0] == seen[1] and seen[2] != seen[1], "место меняется не по актам: %s" % [seen])
+	for place: String in backdrop.PLACES["horror"].slice(1):
+		main.take = 1 + main.BOSS_EVERY * backdrop.PLACES["horror"].find(place)
+		main._start_take()
+		await _check_set(backdrop.arena_set, backdrop.SETS[place])
+		var kind: GDScript = backdrop.arena_set.hazard()
+		t._expect(kind != null, "у места «%s» нет своей опасности" % place)
+		if kind != null:
+			await _check_hazard(kind)
+	main.forced_genre = -1
+
+
+func _check_hazard(kind: GDScript) -> void:
+	var main = t.main
+	_prepare_battle()
+	main.armor_charges = 1
+	var victim = main.spawner.spawn_enemy(0, main.player.position)
+	victim.hp = 5.0
+	victim.freeze(9.0)
+	var hazard: Node2D = kind.new()
+	hazard.main = main
+	hazard.position = main.player.position + Vector2(0.0, 36.0)
+	main.add_child(hazard)
+	for i in 150:
+		await t.get_tree().physics_frame
+		if main.state == main.State.PICK:
+			t._pick()
+		if main.armor_charges == 0:
+			break
+	t._expect(main.armor_charges == 0, "опасность места не задела героя, стоящего под ней")
+	t._expect(not is_instance_valid(victim) or victim.dead, "опасность места не задела врага под ней")
 
 
 ## Каждый предмет сценок есть на листе, сквозь склеп не пройти, а рядом с местом появления героя пусто.
