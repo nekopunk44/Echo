@@ -221,6 +221,8 @@ func _check_censor_frame() -> void:
 	boss.hit(1e9, "player")
 	await t._frames(3)
 	t._expect(not frame.active, "Цензор погиб, а рамка осталась")
+	t._expect(main.state == main.State.PLAY, "дубль закрылся, не дав Цензору уйти")
+	await t._frames(100)
 	t._expect(main.state == main.State.BANKING, "Цензор погиб в сжатом кадре, а дубль не закрылся")
 	await _check_out_of_frame()
 
@@ -264,7 +266,7 @@ func _check_crowd() -> void:
 			crowd = node
 	crowd._process(0.0)
 	var drawn: int = crowd.actors_drawn
-	t._expect(drawn == 16, "в кадре 15 врагов и осколок, а нарисовано %d" % drawn)
+	t._expect(drawn == 15, "в кадре 14 врагов (Цензор рисует себя сам) и осколок, а нарисовано %d" % drawn)
 	main._clear_world()
 	crowd._process(0.0)
 	t._expect(crowd.actors_drawn == 0, "убранные враги остались на экране")
