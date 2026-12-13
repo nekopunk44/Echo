@@ -6,12 +6,23 @@ const ARENA := Vector2(2160, 3840)  # стартовая область: гер�
 const BIOMES := ["horror", "action", "western", "cyber"]
 const SETS := {
 	"horror": preload("res://fx/sets/horror.gd"),
+	"castle": preload("res://fx/sets/castle.gd"),
 	"action": preload("res://fx/sets/action.gd"),
 	"western": preload("res://fx/sets/western.gd"),
 	"cyber": preload("res://fx/sets/cyber.gd"),
 }
 
+# Места фильма: забег идёт в одном фильме, с каждым актом место меняется. Пока у фильма место одно, забег по-прежнему
+# листает жанры (main.gd).
+const PLACES := {
+	"horror": ["horror", "castle"],
+	"action": ["action"],
+	"western": ["western"],
+	"cyber": ["cyber"],
+}
+
 var genre := -1
+var place := ""
 var cam: Camera2D
 var arena_set  # arena_set.gd: земля, предметы, свет, погода и препятствия
 
@@ -24,9 +35,20 @@ func _ready() -> void:
 	add_child(arena_set)
 
 
-func set_genre(value: int) -> void:
-	if value == genre:
+func set_genre(value: int, act: int = 0) -> void:
+	var next := place_of(value, act) if value >= 0 else ""
+	if value == genre and next == place:
 		return
 	genre = value
+	place = next
 	arena_set.cam = cam
-	arena_set.open(SETS[BIOMES[genre % BIOMES.size()]] if genre >= 0 else null)
+	arena_set.open(SETS[place] if place != "" else null)
+
+
+static func places(value: int) -> Array:
+	return PLACES[BIOMES[value % BIOMES.size()]]
+
+
+## Место фильма в этом акте; мест меньше, чем актов, — они идут по кругу.
+static func place_of(value: int, act: int) -> String:
+	return places(value)[act % places(value).size()]

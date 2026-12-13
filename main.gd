@@ -38,6 +38,8 @@ const ArrivalScript := preload("res://fx/arrival.gd")
 const FilmCutScript := preload("res://fx/film_cut.gd")
 const IntroScript := preload("res://fx/intro.gd")
 const FocusScript := preload("res://core/focus.gd")
+const HazardsScript := preload("res://fx/hazards.gd")
+const SetChangeScript := preload("res://fx/set_change.gd")
 const CensorFrameScript := preload("res://fx/censor_frame.gd")
 const CensorBodyScript := preload("res://actors/censor_body.gd")
 const CensorFallScript := preload("res://fx/censor_fall.gd")
@@ -133,6 +135,7 @@ var spawner  # spawner.gd: где и какие враги появляются
 var weapon_fire  # weapon_fire.gd: выстрелы каждого оружия
 var finale  # finale.gd: «СНЯТО!» и титры после последнего Цензора
 var pause_ui  # pause_ui.gd: пауза, настройки, «Назад» и автопауза на телефоне
+var set_change  # set_change.gd: щиты со старым местом разъезжаются
 var take_fx  # take_fx.gd: хлопушка в конце дубля и плёнка перемотки
 var censor_frame  # censor_frame.gd: время вышло, а Цензор жив — кадр сжимается
 var arrival  # arrival.gd: Цензор вышвыривает героя из портала; null — сцены нет
@@ -209,6 +212,11 @@ func _ready() -> void:
 	pause_ui = PauseScript.new()
 	pause_ui.main = self
 	add_child(pause_ui)
+	set_change = SetChangeScript.new()
+	add_child(set_change)
+	var hazards := HazardsScript.new()
+	hazards.main = self
+	add_child(hazards)
 	take_fx = TakeFxScript.new()
 	add_child(take_fx)
 	film_cut = FilmCutScript.new()
@@ -316,6 +324,7 @@ func _on_landed() -> void:
 func _start_run(mode: String = "campaign", start_genre: int = -1) -> void:
 	finale.stop()
 	take_fx.clear()
+	set_change.stop()
 	_rewind_after_pick = false
 	_fresh_for = 0
 	get_tree().paused = false
@@ -376,9 +385,11 @@ func _start_take() -> void:
 	_farewell = 0.0
 	act_index = int((take - 1) / BOSS_EVERY) % ACT_RULES.size()
 	cassettes.sync_kills(genre, kills)  # до смены жанра: убийства прошлого дубля принадлежат его кассете
-	genre = (run_genre + int((take - 1) / BOSS_EVERY)) % GENRES.size()
+	genre = _genre_of(take)
 	cassettes.on_take_started(genre)
-	backdrop.set_genre(genre)
+	if backdrop.place != "" and backdrop.place != _place_of(take) and take > 1:
+		set_change.play()
+	backdrop.set_genre(genre, int((take - 1) / BOSS_EVERY))
 	var cover: Dictionary = cassettes.COVERS[genre]
 	var rule: String = ACT_RULES[act_index]["name"]
 	hud.show_cassette(GENRES[genre]["name"], cover["color"], act_index + 1, is_boss_take(), rule)
@@ -393,6 +404,17 @@ func _start_take() -> void:
 	cam.reset()
 	if take >= 2 and _fresh_for != take:  # бесплатная плёнка в начале дубля, если её не дали в конце прошлого
 		pending.append({"key": "%d_t%d" % [run_seed, take], "title": "СВЕЖАЯ ПЛЁНКА"})
+
+
+## Весь забег — один фильм, с актом меняется место. Фильмы, у которых место пока одно, по-прежнему сменяют друг друга.
+func _genre_of(number: int) -> int:
+	if BackdropScript.places(run_genre).size() > 1:
+		return run_genre
+	return (run_genre + int((number - 1) / BOSS_EVERY)) % GENRES.size()
+
+
+func _place_of(number: int) -> String:
+	return BackdropScript.place_of(_genre_of(number), int((number - 1) / BOSS_EVERY))
 
 
 func _clear_world() -> void:
@@ -414,6 +436,8 @@ func finish_take() -> void:
 	film_cut.remember_take()
 	state = State.BANKING
 	bank_timer = 3.0
+	if _place_of(take + 1) != backdrop.place:
+		set_change.remember()
 	player.active = false
 	vhs.pulse(0.4)
 	take_fx.clap(take)  # хлопушка «снято», пока осколки летят к герою
@@ -470,6 +494,7 @@ func boss_died(pos: Vector2 = Vector2.ZERO) -> void:
 		endless_unlocked = true
 		cassettes.sync_kills(genre, kills)
 		cassettes.add_final(run_genre)
+		cassettes.open_next()
 		var progress := ConfigFile.new()
 		progress.load(progress_path)  # в файле лежит и полка кассет: без чтения она бы стёрлась
 		progress.set_value("progress", "endless_unlocked", true)
@@ -508,6 +533,7 @@ func _on_endless_continue_requested() -> void:
 func _on_menu_requested() -> void:
 	finale.stop()
 	take_fx.clear()
+	set_change.stop()
 	_rewind_after_pick = false
 	get_tree().paused = false
 	rewind.reset()

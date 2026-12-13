@@ -30,7 +30,7 @@ var hero_foot := Vector2.ZERO
 var obstacles := ObstaclesScript.new()
 var sheet: Texture2D
 var cells: Array = []  # ячейки полос в долях листа: номер в pieces -> Rect2
-var biome := ""  # имя папки биома: по нему толпа берёт врагов фильма
+var biome := ""  # фильм: имя папки его первого места, по нему толпа берёт врагов фильма
 var pieces: Array = []  # [номер ячейки, середина, размер (x < 0 — зеркально), линия земли]
 var flash := 0.0  # сила молнии сейчас
 var _set: GDScript  # описание биома
@@ -88,7 +88,8 @@ func open(description: GDScript) -> void:
 		sheet = null
 		return
 	sheet = load(_set.FOLDER + "set.png")
-	biome = _set.FOLDER.trim_suffix("/").get_file()
+	var own: Dictionary = _set.get_script_constant_map()
+	biome = own.get("FILM", _set.FOLDER.trim_suffix("/").get_file())
 	for item_name in _set.Cells.CELLS:
 		if not item_name in _set.FLAT:
 			_cut(item_name)
@@ -124,6 +125,11 @@ func _cut(item_name: String) -> void:
 		var line: float = rule[1].y - absf(middle - rule[1].x) * SLOPE if count > 1 else 0.0
 		_strips[item_name].append([cells.size(), left, wide / DETAIL, line])
 		cells.append(Rect2(part.position / sheet.get_size(), part.size / sheet.get_size()))
+
+
+## Опасность места (fx/hazards.gd); null — её здесь нет.
+func hazard() -> GDScript:
+	return _set.get_script_constant_map().get("HAZARD") if _set != null else null
 
 
 func _process(delta: float) -> void:
