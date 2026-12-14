@@ -1,5 +1,5 @@
 extends RefCounted
-## Проверки новых врагов биомов (kind 7–14) и их атак для дымового прогона.
+## Проверки новых врагов биомов (kind 7–19) и их атак для дымового прогона.
 
 const AttackScript := preload("res://actors/enemy_attack.gd")
 const CrowdScript := preload("res://actors/crowd.gd")
@@ -7,6 +7,8 @@ const CrowdCells := preload("res://actors/crowd_cells.gd")
 const Boom := preload("res://fx/boom.gd")
 const Motion := preload("res://actors/foe_motion.gd")
 const FoeFall := preload("res://fx/foe_fall.gd")
+const FirePatch := preload("res://fx/fire_patch.gd")
+const Plunger := preload("res://fx/plunger.gd")
 
 var t
 
@@ -18,7 +20,7 @@ func _init(host) -> void:
 func run() -> void:
 	t.main.run_menu.campaign_requested.emit("clerk")
 	await t._frames(5)
-	for k in range(7, 15):
+	for k in range(7, 20):
 		await _check_kind(k)
 	await _check_crowd()
 	await _check_mess()
@@ -26,6 +28,9 @@ func run() -> void:
 	await _check_drawn()
 	await _check_hacker_cap()
 	await _check_tumbleweed_despawn()
+	await _check_stunt()
+	await _check_plunger()
+	await _check_potion()  # до гранаты: та героя убивает, и бой останавливается
 	await _check_grenade_kills()
 	await _check_censor_frame()
 	t.main._on_menu_requested()
@@ -69,10 +74,14 @@ func _check_films() -> void:
 func _check_drawn() -> void:
 	var main = t.main
 	var was: int = main.genre
+	var places := []  # [жанр, акт, чьи кадры]: фильмы и места, у которых свои жители
 	for genre in main.BIOMES.size():
-		var film: GDScript = Motion.film_of(main.BIOMES[genre])
-		main.genre = genre
-		main.backdrop.set_genre(genre)
+		for act in main.backdrop.places(genre).size():
+			places.append([genre, act, main.backdrop.place_of(genre, act)])
+	for spot: Array in places:
+		var film: GDScript = Motion.film_of(spot[2])
+		main.genre = spot[0]
+		main.backdrop.set_genre(spot[0], spot[1])
 		for kind: int in Motion.NAMES:
 			if Motion.is_in(film, kind):
 				await _check_foe(kind)
@@ -193,6 +202,99 @@ func _check_grenade_kills() -> void:
 	)
 
 
+## Каскадёр прыгает кувырком и поджигает пол, огонь ранит не сразу, а тот, кто в него наступил, — ранен.
+func _check_stunt() -> void:
+	var main = t.main
+	main._clear_world()
+	main.spawn_timer = 999.0
+	main.take_time = 0.0
+	var stuntman = main.spawner.spawn_enemy(18, main.player.position + Vector2(200.0, -260.0))
+	stuntman.hp = 1e6
+	stuntman.action_cd = 0.0
+	var is_diving := false
+	for i in 120:
+		main.invuln = 1.0
+		await t.get_tree().physics_frame
+		is_diving = is_diving or stuntman.dashing
+		if is_diving and not stuntman.dashing:
+			break
+	t._expect(is_diving and not stuntman.dashing, "Каскадёр не прыгнул или не приземлился")
+	t._expect(stuntman.rest_t > 0.0, "после прыжка Каскадёр не стоит")
+	var fires: Array = t.get_tree().get_nodes_in_group("fx").filter(func(n) -> bool: return n.get_script() == FirePatch)
+	t._expect(fires.size() >= 4, "за Каскадёром не горит пол: огоньков %d" % fires.size())
+	main._clear_world()
+	main.armor_charges = 1
+	main.invuln = 0.0
+	FirePatch.light(main, main.player.position + Vector2(0.0, 36.0))
+	await t.get_tree().physics_frame
+	await t.get_tree().physics_frame
+	t._expect(main.armor_charges == 1, "огонь ранил, едва загорелся")
+	for i in 40:
+		await t.get_tree().physics_frame
+	t._expect(main.armor_charges == 0, "огонь на полу не ранит того, кто в нём стоит")
+	main._clear_world()
+
+
+## Вантуз Водолаза прилипает и тащит героя к хозяину, но сам не ранит; убитый Водолаз отпускает.
+func _check_plunger() -> void:
+	var main = t.main
+	main._clear_world()
+	main.spawn_timer = 999.0
+	main.take_time = 0.0
+	main.armor_charges = 1
+	main.auto_fire = false
+	main.backdrop.arena_set.obstacles.clear()  # по дороге ничего не стоит
+	var diver = main.spawner.spawn_enemy(19, main.player.position + Vector2(260.0, 0.0))
+	diver.hp = 1e6
+	diver.speed = 0.0
+	diver.action_cd = 0.0
+	var start: float = diver.position.distance_to(main.player.position)
+	for i in 130:
+		main.invuln = 0.0
+		await t.get_tree().physics_frame
+	var now: float = diver.position.distance_to(main.player.position)
+	t._expect(now < start - 60.0, "вантуз не притянул героя: было %d, стало %d" % [start, now])
+	t._expect(main.armor_charges == 1, "вантуз ранил героя, а должен только тащить")
+	diver.hit(1e9, "player")
+	for i in 40:
+		await t.get_tree().physics_frame
+	var ropes: Array = t.get_tree().get_nodes_in_group("fx").filter(func(n) -> bool: return n.get_script() == Plunger)
+	t._expect(ropes.is_empty(), "Водолаза нет, а вантуз остался")
+	main.auto_fire = true
+	main._clear_world()
+
+
+## Колба Лаборанта ранит того, в кого попала, а на её месте остаётся лужа: она не убивает, а держит.
+func _check_potion() -> void:
+	var main = t.main
+	main._clear_world()
+	main.spawn_timer = 999.0
+	main.take_time = 0.0
+	main.armor_charges = 1
+	main.player._mire_t = 0.0
+	var thrower = main.spawner.spawn_enemy(17, main.player.position + Vector2(260.0, 0.0))
+	thrower.hp = 1e6
+	thrower.speed = 0.0
+	thrower.action_cd = 99.0
+	thrower._spawn_toss()
+	var is_hit := false
+	var is_stuck := false
+	for i in 110:
+		if main.armor_charges == 1:  # после попадания остаётся неуязвимость от бронежилета, а лужу снимаем без неё
+			main.invuln = 0.0
+		elif not is_hit:
+			is_hit = true
+			main.armor_charges = 2
+		await t.get_tree().physics_frame
+		if is_hit:
+			main.invuln = 0.0
+			is_stuck = is_stuck or main.player._mire_t > 0.0
+	t._expect(is_hit, "колба Лаборанта не ранила героя, в которого попала")
+	t._expect(is_stuck, "герой не вязнет в луже зелья")
+	t._expect(main.armor_charges == 2, "лужа зелья ранила героя, а должна только держать")
+	main._clear_world()
+
+
 ## Время дубля вышло, Цензор жив: кадр сжимается рывками, Цензор стоит в нём, новых врагов нет,
 ## за рамкой — гибель, а смерть Цензора убирает полосы и закрывает дубль.
 func _check_censor_frame() -> void:
@@ -255,8 +357,8 @@ func _check_crowd() -> void:
 	main.take_time = 0.0
 	await t._frames(2)
 	var hero: Vector2 = main.player.position
-	for kind in 15:
-		main.spawner.spawn_enemy(kind, hero + Vector2(-300.0 + kind * 40.0, 300.0)).hp = 500.0
+	for kind in 20:
+		main.spawner.spawn_enemy(kind, hero + Vector2(-320.0 + kind * 32.0, 300.0)).hp = 500.0
 	main.spawner.spawn_enemy(0, hero + Vector2(4000.0, 0.0))
 	main._drop(hero + Vector2(0.0, -300.0), 1)
 	await t._frames(3)
@@ -266,7 +368,7 @@ func _check_crowd() -> void:
 			crowd = node
 	crowd._process(0.0)
 	var drawn: int = crowd.actors_drawn
-	t._expect(drawn == 15, "в кадре 14 врагов (Цензор рисует себя сам) и осколок, а нарисовано %d" % drawn)
+	t._expect(drawn == 20, "в кадре 19 врагов (Цензор рисует себя сам) и осколок, а нарисовано %d" % drawn)
 	main._clear_world()
 	crowd._process(0.0)
 	t._expect(crowd.actors_drawn == 0, "убранные враги остались на экране")
