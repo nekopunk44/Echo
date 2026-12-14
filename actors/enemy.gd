@@ -1,12 +1,17 @@
 extends Node2D
 ## Враг: идёт к игроку, убивает касанием. Копии он игнорирует.
 ## kind: 0 мясник, 1 призрак, 2 дрон, 3 бандит, 4 наёмник, 5 робот, 6 Цензор (босс),
-## 7 тень, 8 кукла, 9 гренадёр, 10 байкер, 11 стрелок, 12 перекати-поле, 13 сканер, 14 хакер
+## 7 тень, 8 кукла, 9 гренадёр, 10 байкер, 11 стрелок, 12 перекати-поле, 13 сканер, 14 хакер, 15 рыцарь (замок: стоит
+## среди доспехов, сходит с постамента — ambush.gd), 16 мумия (склеп: поднимается из саркофага),
+## 17 лаборант (лаборатория: бросает коктейли), 18 каскадёр (парковка: горит, прыгает кувырком и поджигает пол),
+## 19 водолаз (порт: всплывает из люка, вантузом на верёвке тащит героя к себе)
 ## Самого врага рисует crowd.gd, вместе со всей толпой; здесь — только метки над ним и линия прицела.
 
 const Art := preload("res://core/art.gd")
 const AttackScript := preload("res://actors/enemy_attack.gd")
 const BoomScript := preload("res://fx/boom.gd")
+const FireScript := preload("res://fx/fire_patch.gd")
+const PlungerScript := preload("res://fx/plunger.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
 const BrainScript := preload("res://actors/censor_brain.gd")
 const SPRITE_NAME := {
@@ -25,6 +30,11 @@ const SPRITE_NAME := {
 	12: "tumbleweed",
 	13: "scanner",
 	14: "hacker",
+	15: "knight",
+	16: "mummy",
+	17: "assistant",
+	18: "stuntman",
+	19: "diver",
 }
 const SPRITE_H := {
 	0: 100.0,
@@ -42,6 +52,11 @@ const SPRITE_H := {
 	12: 60.0,
 	13: 90.0,
 	14: 90.0,
+	15: 92.0,
+	16: 86.0,
+	17: 76.0,
+	18: 84.0,
+	19: 80.0,
 }  # высота в игре, px
 const BURST_COLOR := {
 	0: Color("ff2e88"),
@@ -59,6 +74,11 @@ const BURST_COLOR := {
 	12: Art.YELLOW,
 	13: Art.CYAN,
 	14: Art.PINK,
+	15: Color("8a93c8"),
+	16: Color("b8b6a4"),
+	17: Color("8fe06a"),
+	18: Color("ff9a3c"),
+	19: Color("7fb4c4"),
 }
 const GHOSTLY := [1, 2, 13]  # призрак проходит насквозь, дрон и сканер летают: предметы им не помеха
 const BODY := 13.0  # полуширина ступней; у Цензора такая же, иначе он застрял бы там, где волна обхода проходит
@@ -83,6 +103,38 @@ const SCAN_FUSE := 1.2
 const HACK_CD := 6.0
 const HACK_MAX_DRONES := 3
 const HACK_OFFSET := 55.0
+const SLAM_CD := 2.4
+const SLAM_TIME := 0.75  # замах: круг на полу уже виден
+const SLAM_AT := 72.0  # на сколько впереди себя бьёт
+const SLAM_R := 54.0
+const SLAM_REACH := 128.0  # ближе этого до героя — замахивается
+const SLAM_REST := 0.8  # меч застрял в полу: рыцарь стоит
+const ROLL_CD := 2.8
+const ROLL_TIME := 0.85  # отводит рулон назад: полоса на полу уже видна
+const ROLL_LOCK := 0.3  # за столько до броска полоса замирает
+const ROLL_REACH := Vector2(60.0, 300.0)  # с какого расстояния катит
+const ROLL_REST := 0.5  # поймала рулон и наматывает
+const GLOW := 95.0  # мумия светится изнутри: в темноте склепа её видно
+const TOSS_CD := 3.4
+const TOSS_TIME := 0.55  # замах с бокалом
+const TOSS_FUSE := 0.95  # летит: круг на полу виден всё это время
+const TOSS_R := 50.0
+const DIVE_CD := 3.0
+const DIVE_TIME := 0.62  # присел: полоса на полу уже видна
+const DIVE_LOCK := 0.2
+const DIVE := 0.5  # летит и кувыркается
+const DIVE_SPEED := 520.0
+const DIVE_REACH := Vector2(70.0, 290.0)
+const DIVE_REST := 1.0  # показывает большой палец: лучший миг, чтобы его достать
+const FIRE_STEP := 40.0  # через столько пути загорается пол
+const ROPE_CD := 3.2
+const ROPE_TIME := 0.8  # целится
+const ROPE_LOCK := 0.22
+const ROPE_REACH := Vector2(80.0, 320.0)
+const WAKE_TIME := {15: 0.95, 16: 1.5, 19: 1.35}
+const WAKE_JUMP := {15: 0.62, 16: 0.80, 19: 0.66}  # с этой доли пробуждения сходит со своего места
+const PEDESTAL := {15: 17.0, 16: 17.0, 19: 6.0}  # выше пола: постамент, саркофаг, вода в люке
+const HOP := {15: 16.0, 16: 46.0, 19: 30.0}  # как высоко перешагивает, сходя: мумии надо через край саркофага
 const AUDIBLE_DIST := 700.0  # дальше этого и за экраном звуки атак не играем, чтобы толпа не шумела
 
 var kind := 0
@@ -143,9 +195,16 @@ var hurt_rest := 0.0
 var stood := 0.0  # с: сколько стоит на месте тот, кто держит расстояние
 var backs_off := false  # пятится от героя
 var threw := false  # граната или пуля только что ушла: броску пора начаться (foe_motion.gd)
+var rest_t := 0.0  # рыцарь выдёргивает меч
+var wake_t := 0.0  # ещё просыпается на своём месте
+var has_roll := true  # рулон у мумии в руке, а не катится
+var burnt := 0.0  # каскадёр: сколько пролетел с последнего огонька
+var high := 0.0  # на сколько нарисован выше своего места: стоит на постаменте
 var brain  # censor_brain.gd: у Цензора свой бой; у остальных пусто
 var side := 0  # ракурс: 0 — лицом, минус — отражён
 var _marks_drawn := false
+var _wake_from := Vector2.ZERO
+var _wake_to := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -165,6 +224,8 @@ func _ready() -> void:
 			phase_t = 0.6  # байкер начинает с короткой паузы перед разгоном
 		11:
 			action_cd = AIM_CD
+		17:
+			action_cd = randf_range(1.0, TOSS_CD)
 		12:
 			if is_instance_valid(target):
 				var d := target.position - position
@@ -174,6 +235,8 @@ func _ready() -> void:
 		14:
 			action_cd = HACK_CD
 	h = SPRITE_H[kind]
+	if kind == 16:
+		add_to_group("lamps")
 
 
 func _base_color() -> Color:
@@ -235,7 +298,7 @@ func _physics_process(delta: float) -> void:
 	around_t = maxf(0.0, around_t - delta)
 	var before := position
 	_tick_ai(delta)
-	if not kind in GHOSTLY:
+	if not kind in GHOSTLY and wake_t <= 0.0:
 		_keep_outside(before)
 	_refresh_marks()
 
@@ -340,6 +403,19 @@ func _tick_ai(delta: float) -> void:
 				_spawn_zone(target.position, SCAN_R, SCAN_FUSE, "scan_strike")
 				if _is_audible(dist):
 					Sound.play("scan_mark")
+		19:  # водолаз: бредёт к герою, стреляет вантузом и тянет к себе
+			if _tick_diver(dist, delta):
+				return
+		18:  # каскадёр: бежит к герою, приседает и прыгает кувырком, за ним горит пол
+			_tick_stuntman(dist, delta)
+		17:  # лаборант: держится вдали, взбалтывает коктейль и бросает туда, куда герой бежит
+			_tick_assistant(dist, delta)
+		16:  # мумия: шаркает к герою, с расстояния катит в него рулон
+			if _tick_mummy(dist, delta):
+				return
+		15:  # рыцарь: подходит, заносит меч и рубит в пол перед собой, потом выдёргивает его
+			if _tick_knight(dist, delta):
+				return
 		14:  # хакер: медленный, раз в 6 с вызывает дрона рядом (не больше 3 живых)
 			position += way * speed * delta
 			action_cd -= delta
@@ -380,6 +456,224 @@ func _tick_gunslinger(dist: float, delta: float) -> void:
 		aim_t = AIM_TIME
 		if _is_audible(dist):
 			Sound.play("gun_aim")
+
+
+func _tick_assistant(dist: float, delta: float) -> void:
+	if aim_t > 0.0:
+		var before := aim_t
+		aim_t = maxf(0.0, aim_t - delta)
+		if before > 0.07 and aim_t <= 0.07:
+			threw = true
+			action_cd = TOSS_CD
+			_spawn_toss()
+		return
+	_move_ranged(dist, 190.0, 300.0, delta)
+	action_cd -= delta
+	if action_cd <= 0.0 and dist < 380.0:
+		aim_t = TOSS_TIME
+
+
+func _spawn_toss() -> void:
+	var atk := AttackScript.new()
+	atk.kind = AttackScript.Kind.ZONE
+	atk.main = main
+	atk.position = target.position + target.velocity * 0.45
+	atk.radius = TOSS_R
+	atk.fuse = TOSS_FUSE
+	atk.color = _base_color()
+	atk.from = position
+	atk.is_potion = true
+	atk.boom_sound = "glitch"
+	main.add_child(atk)
+	if _is_audible(position.distance_to(target.position)):
+		Sound.play("grenade_throw", 1.2)
+
+
+## Просыпается на своём месте, потом сходит с него. Пока просыпается, никого не трогает (true).
+func _tick_wake(delta: float) -> bool:
+	if wake_t <= 0.0:
+		return false
+	wake_t = maxf(0.0, wake_t - delta)
+	var from: float = WAKE_JUMP[kind]
+	var k := clampf((waking() - from) / (1.0 - from), 0.0, 1.0)
+	position = _wake_from.lerp(_wake_to, k)
+	high = PEDESTAL[kind] * (1.0 - k) + sin(k * PI) * HOP[kind]
+	return true
+
+
+## Какая доля пробуждения прошла.
+func waking() -> float:
+	return 1.0 - wake_t / float(WAKE_TIME[kind])
+
+
+func lamp() -> Vector3:
+	return Vector3(position.x, position.y + 10.0, GLOW)
+
+
+## Рулон вернулся в руку.
+func catch_roll() -> void:
+	has_roll = true
+	rest_t = ROLL_REST
+	action_cd = ROLL_CD
+
+
+## Вантуз вернулся в ружьё.
+func catch_rope() -> void:
+	has_roll = true
+	rest_t = ROLL_REST
+
+
+## Мумия: остановилась, отвела рулон, покатила; держит конец бумаги, пока рулон не прикатится назад.
+func _tick_mummy(dist: float, delta: float) -> bool:
+	if _tick_wake(delta):
+		return true
+	rest_t = maxf(0.0, rest_t - delta)
+	action_cd -= delta
+	if aim_t > 0.0:
+		var before := aim_t
+		aim_t = maxf(0.0, aim_t - delta)
+		if aim_t > ROLL_LOCK:
+			dash_dir = look
+		if before > 0.07 and aim_t <= 0.07:
+			threw = true
+			action_cd = ROLL_CD
+			has_roll = false
+			_spawn_roll()
+		return false
+	if rest_t > 0.0 or not has_roll:
+		return false
+	position += way * speed * delta
+	if action_cd <= 0.0 and dist > ROLL_REACH.x and dist < ROLL_REACH.y:
+		aim_t = ROLL_TIME
+		dash_dir = look
+		if _is_audible(dist):
+			Sound.play("card", 0.6, 3.0)
+	return false
+
+
+func _spawn_roll() -> void:
+	var atk := AttackScript.new()
+	atk.kind = AttackScript.Kind.ROLL
+	atk.main = main
+	atk.dir = dash_dir
+	atk.thrower = self
+	atk.position = position + Vector2(dash_dir.x * 30.0, dash_dir.y * 20.0)
+	main.add_child(atk)
+	if _is_audible(position.distance_to(target.position)):
+		Sound.play("dash", 0.7, 2.0)
+
+
+## Водолаз: остановился, навёл ружьё, выстрелил вантузом; пока верёвка размотана, стоит и тянет.
+func _tick_diver(dist: float, delta: float) -> bool:
+	if _tick_wake(delta):
+		return true
+	rest_t = maxf(0.0, rest_t - delta)
+	action_cd -= delta
+	if aim_t > 0.0:
+		aim_t = maxf(0.0, aim_t - delta)
+		if aim_t > ROPE_LOCK:
+			dash_dir = look
+		if aim_t <= 0.0:
+			threw = true
+			has_roll = false
+			action_cd = ROPE_CD
+			PlungerScript.fire(self)
+			if _is_audible(dist):
+				Sound.play("shot_popgun", 0.7, 2.0)
+		return false
+	if rest_t > 0.0 or not has_roll:
+		return false
+	position += way * speed * delta
+	if action_cd <= 0.0 and dist > ROPE_REACH.x and dist < ROPE_REACH.y:
+		aim_t = ROPE_TIME
+		dash_dir = look
+		if _is_audible(dist):
+			Sound.play("gun_aim", 0.7)
+	return false
+
+
+## Каскадёр: присел, нацелился, пролетел кувырком и стоит с поднятым пальцем.
+func _tick_stuntman(dist: float, delta: float) -> void:
+	rest_t = maxf(0.0, rest_t - delta)
+	action_cd -= delta
+	if dashing:
+		phase_t -= delta
+		position += dash_dir * DIVE_SPEED * delta
+		burnt += DIVE_SPEED * delta
+		if burnt >= FIRE_STEP:
+			burnt -= FIRE_STEP
+			FireScript.light(main, position + Vector2(0.0, h / 2.0 - 6.0))
+		if phase_t <= 0.0:
+			dashing = false
+			rest_t = DIVE_REST
+		return
+	if aim_t > 0.0:
+		aim_t = maxf(0.0, aim_t - delta)
+		if aim_t > DIVE_LOCK:
+			dash_dir = look
+		if aim_t <= 0.0:
+			threw = true
+			dashing = true
+			phase_t = DIVE
+			burnt = 0.0
+			action_cd = DIVE_CD
+			if _is_audible(dist):
+				Sound.play("dash", 0.8, 3.0)
+				Sound.play("burn", 1.3, -5.0)
+		return
+	if rest_t > 0.0:
+		return
+	position += way * speed * delta
+	if action_cd <= 0.0 and dist > DIVE_REACH.x and dist < DIVE_REACH.y:
+		aim_t = DIVE_TIME
+		dash_dir = look
+
+
+## Рыцарь. Пока просыпается, никого не трогает (true).
+func _tick_knight(dist: float, delta: float) -> bool:
+	if _tick_wake(delta):
+		return true
+	rest_t = maxf(0.0, rest_t - delta)
+	action_cd -= delta
+	if aim_t > 0.0:
+		var before := aim_t
+		aim_t = maxf(0.0, aim_t - delta)
+		if before > 0.07 and aim_t <= 0.07:  # клинок уже летит вниз
+			threw = true
+			action_cd = SLAM_CD
+			rest_t = SLAM_REST
+		return false
+	if rest_t > 0.0:
+		return false
+	position += way * speed * delta
+	if dist < SLAM_REACH and action_cd <= 0.0:
+		aim_t = SLAM_TIME
+		_spawn_slam()
+		if _is_audible(dist):
+			Sound.play("switch", 0.75, 2.0)
+	return false
+
+
+## Сойти с постамента: from — где стоит, to — куда ступит.
+func wake(from: Vector2, to: Vector2) -> void:
+	wake_t = WAKE_TIME[kind]
+	high = PEDESTAL[kind]
+	_wake_from = from
+	_wake_to = to
+	position = from
+
+
+func _spawn_slam() -> void:
+	var atk := AttackScript.new()
+	atk.kind = AttackScript.Kind.ZONE
+	atk.main = main
+	atk.position = position + Vector2(look.x, look.y * 0.8) * SLAM_AT
+	atk.radius = SLAM_R
+	atk.fuse = SLAM_TIME
+	atk.color = Color("ffb04a")
+	atk.fighter = self
+	atk.boom_sound = "stamp"
+	main.add_child(atk)
 
 
 func _tick_tumbleweed(delta: float) -> bool:
@@ -554,6 +848,10 @@ func stands() -> bool:
 			return stood > 0.25
 		11:
 			return aim_t > 0.0 or stood > 0.25
+		17:
+			return aim_t > 0.0 or stood > 0.25
+		15, 16, 18, 19:
+			return aim_t > 0.0 or rest_t > 0.0 or not has_roll
 	return false
 
 
@@ -566,10 +864,33 @@ func _refresh_marks() -> void:
 
 
 func _draw() -> void:
-	if aim_t > 0.0 and freeze_t <= 0.0 and blind_t <= 0.0 and is_instance_valid(target):
+	if kind == 11 and aim_t > 0.0 and freeze_t <= 0.0 and blind_t <= 0.0 and is_instance_valid(target):
 		var alpha := 0.35 + 0.65 * (1.0 - aim_t / AIM_TIME)
 		draw_line(look * MUZZLE + GUN_UP, to_local(target.position), Color(_base_color(), alpha), 1.5)
+	if kind == 16 and aim_t > 0.0 and freeze_t <= 0.0:
+		_draw_lane(ROLL_TIME, ROLL_LOCK, 380.0)
+	if kind == 18 and aim_t > 0.0 and freeze_t <= 0.0:
+		_draw_lane(DIVE_TIME, DIVE_LOCK, DIVE * DIVE_SPEED + 30.0)
+	if kind == 19 and aim_t > 0.0 and freeze_t <= 0.0:
+		_draw_lane(ROPE_TIME, ROPE_LOCK, PlungerScript.REACH)
 	_draw_status(-h / 2.0 - 6.0)
+
+
+## Полоса, по которой покатится рулон или пролетит каскадёр: стрелки бегут от врага, перед броском полоса белеет.
+func _draw_lane(whole: float, lock: float, reach: float) -> void:
+	var k := 1.0 - aim_t / whole
+	var paint := Color("f0ead2") if aim_t < lock else Color("ffb04a")
+	var foot := Vector2(0.0, h / 2.0 - 6.0)
+	var side := dash_dir.orthogonal() * 15.0
+	var far := foot + dash_dir * reach * minf(1.0, k * 3.0)
+	draw_colored_polygon(
+		PackedVector2Array([foot + side, far + side, far - side, foot - side]), Color(paint, 0.10 + 0.16 * k)
+	)
+	for i in 9:
+		var at := foot + dash_dir * (40.0 * i + fmod(age * 90.0, 40.0) + 20.0)
+		if at.distance_to(foot) < far.distance_to(foot):
+			var arrow := PackedVector2Array([at - dash_dir * 9.0 + side * 0.6, at, at - dash_dir * 9.0 - side * 0.6])
+			draw_polyline(arrow, Color(paint, 0.85), 3.0)
 
 
 func _draw_status(y: float) -> void:

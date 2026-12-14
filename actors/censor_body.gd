@@ -38,9 +38,16 @@ static func prepare() -> void:
 
 
 func _ready() -> void:
+	add_to_group("censor")
+	add_to_group("lamps")
 	show_behind_parent = true  # ценник и цифры — поверх
 	_sheet = load(SHEET)
 	_full = brain.foe.hp
+
+
+## Вокруг Цензора светло и в темноте склепа.
+func lamp() -> Vector3:
+	return Vector3(global_position.x, global_position.y + 40.0, 240.0)
 
 
 func _process(delta: float) -> void:

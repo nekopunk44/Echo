@@ -34,10 +34,17 @@ var in_beam := {}  # id врага -> сколько секунд в луче
 
 func _ready() -> void:
 	add_to_group("bullets")
+	add_to_group("lamps")
 	if _shared == null:
 		_shared = ShaderMaterial.new()
 		_shared.shader = BeamShader
 	material = _shared
+
+
+## Луч разгоняет темноту склепа: кто с фонарём, тот видит дальше.
+func lamp() -> Vector3:
+	var spot := position + dir * length * 0.6
+	return Vector3(spot.x, spot.y, length * 0.85)
 
 
 func _physics_process(delta: float) -> void:

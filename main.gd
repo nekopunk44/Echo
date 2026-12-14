@@ -38,6 +38,7 @@ const ArrivalScript := preload("res://fx/arrival.gd")
 const FilmCutScript := preload("res://fx/film_cut.gd")
 const IntroScript := preload("res://fx/intro.gd")
 const FocusScript := preload("res://core/focus.gd")
+const AmbushScript := preload("res://actors/ambush.gd")
 const HazardsScript := preload("res://fx/hazards.gd")
 const SetChangeScript := preload("res://fx/set_change.gd")
 const CensorFrameScript := preload("res://fx/censor_frame.gd")
@@ -217,6 +218,9 @@ func _ready() -> void:
 	var hazards := HazardsScript.new()
 	hazards.main = self
 	add_child(hazards)
+	var ambush := AmbushScript.new()
+	ambush.main = self
+	add_child(ambush)
 	take_fx = TakeFxScript.new()
 	add_child(take_fx)
 	film_cut = FilmCutScript.new()
@@ -425,6 +429,7 @@ func _clear_world() -> void:
 	for group in ["enemies", "bullets", "ghosts", "fx", "pickups"]:
 		for n in get_tree().get_nodes_in_group(group):
 			n.remove_from_group(group)
+			n.set_physics_process(false)  # убранный огонь или снаряд не должен ударить ещё раз до конца кадра
 			n.queue_free()
 	if hit_fx:
 		hit_fx.clear()
@@ -904,7 +909,7 @@ func drop_foe(e: Node2D) -> void:
 	if not crowd.is_drawn(e.kind) or FoeFallScript.alive >= FoeFallScript.CROWDED:
 		return
 	var body := FoeFallScript.new()
-	body.take(e, crowd.film, crowd.film_sheet)
+	body.take(e, crowd.rows_for(e.kind), crowd.sheet_for(e.kind))
 	add_child(body)
 
 

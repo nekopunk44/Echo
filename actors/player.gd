@@ -41,6 +41,8 @@ var facing := 0.0
 var facing_target := 0.0
 var aim_hold := 0.0
 var flash_t := 0.0
+var _mire_t := 0.0  # за ноги держат (fx/grave_hands.gd)
+var _mire := 1.0
 var _search: Node2D  # луч, которым ищут врага
 
 
@@ -85,7 +87,8 @@ func _physics_process(delta: float) -> void:
 		dir = (stick_pos - stick_origin).limit_length(100.0) / 100.0
 
 	var lo = main.loadout
-	velocity = dir * SPEED * lo.mult("speed")
+	_mire_t = maxf(0.0, _mire_t - delta)
+	velocity = dir * SPEED * lo.mult("speed") * (_mire if _mire_t > 0.0 else 1.0)
 	move_and_slide()  # карта бесконечная: границ нет
 	var feet := Vector2(0.0, SPRITE_H / 2.0 - 6.0)
 	var arena = main.backdrop.arena_set
@@ -126,6 +129,12 @@ func _physics_process(delta: float) -> void:
 ## Вынесено сюда, чтобы main.gd не лез во внутренние поля hero.
 func death_frame_data() -> Dictionary:
 	return sprite.still()
+
+
+## Ноги вязнут: seconds герой идёт в factor раз медленнее.
+func mire(seconds: float, factor: float) -> void:
+	_mire_t = maxf(_mire_t, seconds)
+	_mire = factor
 
 
 ## Удар, который принял на себя бронежилет: герой отшатывается.

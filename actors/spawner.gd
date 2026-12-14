@@ -39,11 +39,16 @@ func next_interval() -> float:
 	return maxf(0.08, base * float(main.ACT_RULES[main.act_index]["spawn"]) / (1.0 + 0.02 * (take - 1)))
 
 
+## Кто здесь водится: враги фильма и те, кто живёт только в этом месте.
+func _kinds() -> Array:
+	return main.GENRES[main.genre]["kinds"] + main.backdrop.arena_set.guests()
+
+
 ## Кольцо врагов вокруг героя: они появляются со всплеском и сходятся к нему.
 func spawn_wave() -> void:
 	var n := mini(WAVE_BASE + WAVE_PER_TAKE * (main.take - 1), WAVE_MAX)
 	var turn := randf() * TAU
-	var kinds: Array = main.GENRES[main.genre]["kinds"]
+	var kinds := _kinds()
 	for i in n:
 		var p: Vector2 = main.player.position + Vector2.from_angle(turn + i * TAU / n) * WAVE_RADIUS
 		spawn_enemy(kinds[i % kinds.size()], p)
@@ -56,7 +61,7 @@ func spawn_wave() -> void:
 func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 	var e := EnemyScript.new()
 	var p := _spawn_point() if at == Vector2.INF else at
-	var kinds: Array = main.GENRES[main.genre]["kinds"]
+	var kinds := _kinds()
 	if force_kind >= 0:
 		e.kind = force_kind
 	elif main.is_boss_take() and not main.boss_spawned:
@@ -114,6 +119,21 @@ func spawn_enemy(force_kind: int = -1, at := Vector2.INF) -> Node2D:
 		13:  # сканер: держится вдали, средняя живучесть
 			e.speed *= 0.85
 			e.hp += 0.5
+		19:  # водолаз: свинцовые башмаки, толстый костюм
+			e.speed *= 0.6
+			e.hp += 3.5
+		18:  # каскадёр: шустрый, в защите
+			e.speed *= 1.05
+			e.hp += 1.0
+		17:  # лаборант: держится вдали, хлипкий
+			e.speed *= 0.95
+			e.hp += 0.5
+		16:  # мумия: еле идёт, бумаги на ней много
+			e.speed *= 0.6
+			e.hp += 3.0
+		15:  # рыцарь: идёт медленно, железо держит удар
+			e.speed *= 0.72
+			e.hp += 4.0
 		14:  # хакер: медленный призыватель, крепкий
 			e.speed *= 0.7
 			e.hp += 2.0
