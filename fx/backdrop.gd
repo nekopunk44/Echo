@@ -7,7 +7,11 @@ const BIOMES := ["horror", "action", "western", "cyber"]
 const SETS := {
 	"horror": preload("res://fx/sets/horror.gd"),
 	"castle": preload("res://fx/sets/castle.gd"),
+	"crypt": preload("res://fx/sets/crypt.gd"),
+	"lab": preload("res://fx/sets/lab.gd"),
 	"action": preload("res://fx/sets/action.gd"),
+	"parking": preload("res://fx/sets/parking.gd"),
+	"port": preload("res://fx/sets/port.gd"),
 	"western": preload("res://fx/sets/western.gd"),
 	"cyber": preload("res://fx/sets/cyber.gd"),
 }
@@ -15,8 +19,8 @@ const SETS := {
 # Места фильма: забег идёт в одном фильме, с каждым актом место меняется. Пока у фильма место одно, забег по-прежнему
 # листает жанры (main.gd).
 const PLACES := {
-	"horror": ["horror", "castle"],
-	"action": ["action"],
+	"horror": ["horror", "castle", "crypt", "lab"],
+	"action": ["action", "parking", "port"],
 	"western": ["western"],
 	"cyber": ["cyber"],
 }

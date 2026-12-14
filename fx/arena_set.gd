@@ -11,6 +11,7 @@ const ObstaclesScript := preload("res://fx/obstacles.gd")
 const GroundShader := preload("res://fx/night_ground.gdshader")
 const MistShader := preload("res://fx/night_mist.gdshader")
 const FlickerShader := preload("res://fx/flicker.gdshader")
+const DarknessShader := preload("res://fx/darkness.gdshader")
 
 const SCENE := 720.0
 const MARGIN := 330.0  # дерево видно, когда его ступня уже далеко за нижним краем
@@ -23,6 +24,9 @@ const FLASH_FIRST := 7.0
 const FLASH_EVERY := Vector2(15.0, 27.0)  # пауза между молниями: событие, а не мигалка
 const FLASH_TIME := 0.9
 const THUNDER_DELAY := 0.7
+const LAMPS := 20  # как в darkness.gdshader
+const HERO_LAMP := 250.0  # сколько видно вокруг героя в темноте
+const DUSK := 0.45  # во столько раз светлее, пока в кадре Цензор: его удары должно быть видно
 
 var cam: Camera2D
 var hero := Vector2.ZERO
@@ -30,18 +34,25 @@ var hero_foot := Vector2.ZERO
 var obstacles := ObstaclesScript.new()
 var sheet: Texture2D
 var cells: Array = []  # ячейки полос в долях листа: номер в pieces -> Rect2
+var place := ""  # имя папки места
 var biome := ""  # фильм: имя папки его первого места, по нему толпа берёт врагов фильма
 var pieces: Array = []  # [номер ячейки, середина, размер (x < 0 — зеркально), линия земли]
+# Кто движется по арене: узел -> [предмет листа, место, зеркально ли, высота над полом, твёрдый ли]; рисует толпа, по
+# глубине.
+var movers := {}
 var flash := 0.0  # сила молнии сейчас
 var _set: GDScript  # описание биома
 var _strips := {}  # имя -> [[номер ячейки, x слева от ступни, ширина, линия земли], ...]
 var _shown := Rect2i()
+var _woken := {}  # ступня предмета -> что стоит на его месте: рыцарь сошёл с постамента (actors/ambush.gd)
 var _items: Array = []  # [имя, ступня, зеркально] в кадре
 var _ground := Node2D.new()
 var _pools := Node2D.new()
 var _flats := Node2D.new()
 var _halos := Node2D.new()
 var _mist := Node2D.new()
+var _dark := Node2D.new()
+var _gloom := 1.0
 var _motes := CPUParticles2D.new()
 var _rng := RandomNumberGenerator.new()
 var _until_flash := FLASH_FIRST
@@ -53,6 +64,7 @@ func _ready() -> void:
 	_layer(_ground, -10, GroundShader, _draw_ground)
 	_layer(_pools, -9, FlickerShader, _draw_pools)
 	_layer(_flats, -8, null, _draw_flats)
+	_layer(_dark, 30, DarknessShader, _draw_dark)
 	_layer(_halos, 31, FlickerShader, _draw_halos)
 	_layer(_mist, 32, MistShader, _draw_mist)
 	_build_motes()
@@ -79,6 +91,8 @@ func open(description: GDScript) -> void:
 	set_physics_process(visible)
 	_motes.emitting = visible
 	_items.clear()
+	_woken.clear()
+	movers.clear()
 	pieces.clear()
 	cells.clear()
 	_strips.clear()
@@ -89,7 +103,8 @@ func open(description: GDScript) -> void:
 		return
 	sheet = load(_set.FOLDER + "set.png")
 	var own: Dictionary = _set.get_script_constant_map()
-	biome = own.get("FILM", _set.FOLDER.trim_suffix("/").get_file())
+	place = _set.FOLDER.trim_suffix("/").get_file()
+	biome = own.get("FILM", place)
 	for item_name in _set.Cells.CELLS:
 		if not item_name in _set.FLAT:
 			_cut(item_name)
@@ -102,6 +117,7 @@ func open(description: GDScript) -> void:
 		ground.set_shader_parameter(key, _set.LOOK[key])
 	(_mist.material as ShaderMaterial).set_shader_parameter("noise", noise)
 	(_mist.material as ShaderMaterial).set_shader_parameter("tint", Color(_set.LOOK["fog"] * 1.9, 0.2))
+	_dark.visible = own.has("DARK")
 	_fill_air(_set.MOTES)
 	_until_flash = FLASH_FIRST
 	_strike = -1.0
@@ -127,6 +143,44 @@ func _cut(item_name: String) -> void:
 		cells.append(Rect2(part.position / sheet.get_size(), part.size / sheet.get_size()))
 
 
+## Кто в этом месте притворяется предметом: {"item", "kind", "left"}; пусто — никто.
+func ambush() -> Dictionary:
+	return _set.get_script_constant_map().get("AMBUSH", {}) if _set != null else {}
+
+
+## Враги, которые добавляются к врагам фильма только здесь.
+func guests() -> Array:
+	return _set.get_script_constant_map().get("GUESTS", []) if _set != null else []
+
+
+## Ступни всех предметов с этим именем, которые сейчас стоят вокруг камеры.
+func spots_of(item_name: String) -> PackedVector2Array:
+	var found := PackedVector2Array()
+	for item in _items:
+		if item[0] == item_name:
+			found.append(item[1])
+	return found
+
+
+## Предмет ожил: на его месте остаётся другой.
+func swap(foot: Vector2, left: String) -> void:
+	_woken[Vector2i(foot)] = left
+	_rebuild()
+
+
+## Новый дубль: всё снова на своих местах.
+func mend() -> void:
+	if not _woken.is_empty():
+		_woken.clear()
+		_rebuild()
+
+
+func _rebuild() -> void:
+	_collect()
+	for layer in [_pools, _flats, _halos]:
+		layer.queue_redraw()
+
+
 ## Опасность места (fx/hazards.gd); null — её здесь нет.
 func hazard() -> GDScript:
 	return _set.get_script_constant_map().get("HAZARD") if _set != null else null
@@ -137,6 +191,8 @@ func _process(delta: float) -> void:
 	for layer in [_ground, _mist]:
 		(layer.material as ShaderMaterial).set_shader_parameter("hero", hero)
 	_motes.position = cam.position
+	if _dark.visible:
+		_light_up(delta)
 	_tick_lightning(delta)
 
 
@@ -153,7 +209,7 @@ func _look_around() -> void:
 		return
 	_shown = span
 	_collect()
-	for layer in [_ground, _pools, _flats, _halos, _mist]:
+	for layer in [_ground, _pools, _flats, _halos, _mist, _dark]:
 		layer.queue_redraw()
 
 
@@ -197,25 +253,52 @@ func _collect() -> void:
 				if foot.distance_to(START) > START_CLEAR:
 					# Вывеску зеркалить нельзя: её читали бы задом наперёд. Такой предмет только переставляется.
 					var turned: bool = mirrored != (entry.size() > 3) and not entry[0] in _set.WORDS
-					_items.append([entry[0], foot, turned])
+					_items.append([_woken.get(Vector2i(foot), entry[0]), foot, turned])
 	pieces.clear()
 	obstacles.clear()
 	for item in _items:
 		_place(item[0], item[1], -1.0 if item[2] else 1.0)
+	for mover: Array in movers.values():
+		if mover[4]:
+			_block(mover[0], mover[1], 1.0)
 
 
 func _place(item_name: String, foot: Vector2, side: float) -> void:
 	if _strips.has(item_name):
-		var up: float = _set.Cells.CELLS[item_name][1].y / DETAIL
-		var tall: float = _set.Cells.CELLS[item_name][0].size.y / DETAIL
-		for strip in _strips[item_name]:
-			var middle := Vector2((strip[1] + strip[2] / 2.0) * side, tall / 2.0 - up)
-			pieces.append([strip[0], foot + middle, Vector2(strip[2] * side, tall), foot.y + strip[3]])
+		_add_strips(pieces, item_name, foot, side)
+	_block(item_name, foot, side)
+
+
+func _block(item_name: String, foot: Vector2, side: float) -> void:
 	for solid in _set.SOLID.get(item_name, []):
 		var outline := PackedVector2Array()
 		for p: Vector2 in solid[0]:
 			outline.append(foot + Vector2(p.x * side, p.y))
 		obstacles.add(outline, solid[1])
+
+
+func _add_strips(bag: Array, item_name: String, foot: Vector2, side: float, high := 0.0) -> void:
+	var up: float = _set.Cells.CELLS[item_name][1].y / DETAIL
+	var tall: float = _set.Cells.CELLS[item_name][0].size.y / DETAIL
+	for strip in _strips[item_name]:
+		var middle := Vector2((strip[1] + strip[2] / 2.0) * side, tall / 2.0 - up - high)
+		bag.append([strip[0], foot + middle, Vector2(strip[2] * side, tall), foot.y + strip[3]])
+
+
+## Груз встал на пол или поднялся: вставший — преграда, как любой предмет.
+func settle(mover: Node, is_solid: bool) -> void:
+	movers[mover][4] = is_solid
+	_collect()
+
+
+## Всё, что рисует толпа: стоячие предметы и те, что сейчас едут.
+func all_pieces() -> Array:
+	if movers.is_empty():
+		return pieces
+	var bag := pieces.duplicate()
+	for mover: Array in movers.values():
+		_add_strips(bag, mover[0], mover[1], -1.0 if mover[2] else 1.0, mover[3])
+	return bag
 
 
 ## Какая сценка стоит в квадрате (x) и зеркальна ли она (y). Соседи по строке всегда разные.
@@ -240,6 +323,31 @@ func _draw_ground() -> void:
 
 func _draw_mist() -> void:
 	_mist.draw_rect(_area(), Color.WHITE)
+
+
+func _draw_dark() -> void:
+	_dark.draw_rect(_area(), Color.WHITE)
+
+
+## Огни для темноты: герой, всё, что само светит (группа lamps), потом ближние огни места.
+func _light_up(delta: float) -> void:
+	var lamps := PackedVector3Array([Vector3(hero.x, hero.y + 20.0, HERO_LAMP)])
+	for node in get_tree().get_nodes_in_group("lamps"):
+		if lamps.size() < LAMPS:
+			lamps.append(node.lamp())
+	var view := Rect2(cam.position, Vector2.ZERO).grow_individual(560, 800, 560, 800)
+	for item in _items:
+		if lamps.size() >= LAMPS:
+			break
+		if _set.LIGHTS.has(item[0]) and view.has_point(item[1]):
+			lamps.append(Vector3(item[1].x + _lamp_offset(item).x, item[1].y - 20.0, _set.LIGHTS[item[0]][2] * 1.05))
+	var count := lamps.size()
+	lamps.resize(LAMPS)
+	_gloom = move_toward(_gloom, DUSK if get_tree().get_nodes_in_group("censor").size() > 0 else 1.0, delta * 0.6)
+	var paint := _dark.material as ShaderMaterial
+	paint.set_shader_parameter("lamps", lamps)
+	paint.set_shader_parameter("count", count)
+	paint.set_shader_parameter("dark", _set.DARK * _gloom * (1.0 - flash))
 
 
 ## Тени стоячих предметов и всё, что лежит на земле.

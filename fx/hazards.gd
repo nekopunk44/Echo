@@ -33,5 +33,7 @@ func drop(kind: GDScript) -> Node2D:
 	hazard.main = main
 	var ahead: Vector2 = main.player.velocity * AHEAD
 	hazard.position = main.player.position + Vector2(0.0, 36.0) + ahead + Vector2.from_angle(randf() * TAU) * AROUND
+	if hazard.has_method("aim"):  # сама выберет, где ей удобнее
+		hazard.aim()
 	main.add_child(hazard)
 	return hazard
