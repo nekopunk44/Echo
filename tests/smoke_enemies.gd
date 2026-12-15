@@ -1,5 +1,5 @@
 extends RefCounted
-## Проверки новых врагов биомов (kind 7–19) и их атак для дымового прогона.
+## Проверки новых врагов биомов (kind 7–20) и их атак для дымового прогона.
 
 const AttackScript := preload("res://actors/enemy_attack.gd")
 const CrowdScript := preload("res://actors/crowd.gd")
@@ -20,7 +20,7 @@ func _init(host) -> void:
 func run() -> void:
 	t.main.run_menu.campaign_requested.emit("clerk")
 	await t._frames(5)
-	for k in range(7, 20):
+	for k in range(7, 21):
 		await _check_kind(k)
 	await _check_crowd()
 	await _check_mess()
@@ -30,6 +30,7 @@ func run() -> void:
 	await _check_tumbleweed_despawn()
 	await _check_stunt()
 	await _check_plunger()
+	await _check_rocket()
 	await _check_potion()  # до гранаты: та героя убивает, и бой останавливается
 	await _check_grenade_kills()
 	await _check_censor_frame()
@@ -264,6 +265,38 @@ func _check_plunger() -> void:
 	main._clear_world()
 
 
+## Ракетчик взлетает, в воздухе его не достать, падает на круг и ранит того, кто из него не вышел, потом стоит.
+func _check_rocket() -> void:
+	var main = t.main
+	main._clear_world()
+	main.spawn_timer = 999.0
+	main.take_time = 0.0
+	main.armor_charges = 1
+	main.auto_fire = false
+	main.backdrop.arena_set.obstacles.clear()
+	var pilot = main.spawner.spawn_enemy(20, main.player.position + Vector2(240.0, 0.0))
+	pilot.hp = 50.0
+	pilot.speed = 0.0
+	pilot.action_cd = 0.0
+	var top := 0.0
+	for i in 130:
+		main.invuln = 0.0
+		await t.get_tree().physics_frame
+		if pilot.high > 60.0:
+			pilot.hit(10.0, "player")
+		top = maxf(top, pilot.high)
+		if main.armor_charges == 0:
+			break
+	t._expect(top > 120.0, "Ракетчик не взлетел: высота %d" % top)
+	t._expect(pilot.hp == 50.0, "Ракетчика ранили в воздухе")
+	t._expect(main.armor_charges == 0, "Ракетчик упал на героя и не ранил его")
+	await t._frames(2)
+	t._expect(pilot.rest_t > 0.5 and pilot.high == 0.0, "после падения Ракетчик не стоит на месте")
+	pilot.hit(1e9, "player")
+	main.auto_fire = true
+	main._clear_world()
+
+
 ## Колба Лаборанта ранит того, в кого попала, а на её месте остаётся лужа: она не убивает, а держит.
 func _check_potion() -> void:
 	var main = t.main
@@ -357,8 +390,8 @@ func _check_crowd() -> void:
 	main.take_time = 0.0
 	await t._frames(2)
 	var hero: Vector2 = main.player.position
-	for kind in 20:
-		main.spawner.spawn_enemy(kind, hero + Vector2(-320.0 + kind * 32.0, 300.0)).hp = 500.0
+	for kind in 21:
+		main.spawner.spawn_enemy(kind, hero + Vector2(-310.0 + kind * 31.0, 300.0)).hp = 500.0
 	main.spawner.spawn_enemy(0, hero + Vector2(4000.0, 0.0))
 	main._drop(hero + Vector2(0.0, -300.0), 1)
 	await t._frames(3)
@@ -368,7 +401,7 @@ func _check_crowd() -> void:
 			crowd = node
 	crowd._process(0.0)
 	var drawn: int = crowd.actors_drawn
-	t._expect(drawn == 20, "в кадре 19 врагов (Цензор рисует себя сам) и осколок, а нарисовано %d" % drawn)
+	t._expect(drawn == 21, "в кадре 20 врагов (Цензор рисует себя сам) и осколок, а нарисовано %d" % drawn)
 	main._clear_world()
 	crowd._process(0.0)
 	t._expect(crowd.actors_drawn == 0, "убранные враги остались на экране")

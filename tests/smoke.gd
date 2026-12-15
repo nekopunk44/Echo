@@ -373,10 +373,14 @@ func _check_rewind() -> void:
 
 	# Неуязвимость длится REWIND_INVULN игрового времени: свой цикл без _step(), он бы её продлевал. Копия может в эти
 	# секунды добить Цензора, и мир замрёт на миг (hitstop), поэтому считается время мира, а не число тиков.
+	# А за победу над ним неуязвимость честно продлевается, поэтому здесь он не умирает.
 	var ticks := 0.0
 	for guard in 1200:
 		if main.invuln <= 0.0:
 			break
+		for enemy in get_tree().get_nodes_in_group("enemies"):
+			if enemy.kind == 6:
+				enemy.hp = 1e6
 		await get_tree().physics_frame
 		if main.state == main.State.PICK:
 			_pick()

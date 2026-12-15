@@ -6,6 +6,7 @@ const CrowdScript := preload("res://actors/crowd.gd")
 const Obstacles := preload("res://fx/obstacles.gd")
 const AmbushScript := preload("res://actors/ambush.gd")
 const CargoScript := preload("res://fx/falling_cargo.gd")
+const ChopperScript := preload("res://fx/chopper.gd")
 
 var t
 
@@ -65,6 +66,8 @@ func _check_places(film: int) -> void:
 			await _check_hazard(kind)
 		if kind == CargoScript:
 			await _check_cargo()
+		if kind == ChopperScript:
+			await _check_chopper()
 		if not backdrop.arena_set.ambush().is_empty():
 			await _check_ambush(backdrop.arena_set)
 	main.forced_genre = -1
@@ -91,8 +94,9 @@ func _check_ambush(arena) -> void:
 	t._expect(arena.spots_of(rule["left"]).size() == 1, "на месте рыцаря не остался постамент")
 	knight.hp = 1e6
 	main.armor_charges = 1
-	# Мумия катит рулон издалека, питомец из бака, статист и водолаз подойдут сами.
+	# Мумия катит рулон издалека, питомец из бака, дрон из голубятни, статист и водолаз подойдут сами.
 	var away: Vector2 = {
+		2: Vector2(90.0, 0.0),
 		4: Vector2(90.0, 0.0),
 		19: Vector2(90.0, 0.0),
 		7: Vector2(110.0, 0.0),
@@ -103,7 +107,7 @@ func _check_ambush(arena) -> void:
 	for i in 500:
 		main.take_time = 1.0
 		main.invuln = 0.0
-		if knight.wake_t <= 0.0 and knight.rest_t <= 0.0 and not (is_placed and knight.kind in [4, 7, 19]):
+		if knight.wake_t <= 0.0 and knight.rest_t <= 0.0 and not (is_placed and knight.kind in [2, 4, 7, 19]):
 			is_placed = true
 			main.player.position = knight.position + away
 			main.backdrop.arena_set.obstacles.clear()  # по дороге ничего не стоит
@@ -173,6 +177,30 @@ func _check_cargo() -> void:
 		main.invuln = 1.0
 		await t.get_tree().physics_frame
 	t._expect(arena.movers.is_empty(), "кран поднял контейнер, а он всё ещё рисуется")
+
+
+## Прожектор бегущего не догоняет: кто не стоит в свету, в того не стреляют. Отыскав своё, вертолёт улетает.
+func _check_chopper() -> void:
+	var main = t.main
+	_prepare_battle()
+	main.armor_charges = 1
+	var chopper = ChopperScript.new()
+	chopper.main = main
+	chopper.position = main.player.position + Vector2(260.0, 36.0)
+	main.add_child(chopper)
+	for i in 120:
+		main.invuln = 0.0
+		main.player.position.x -= main.player.SPEED / 60.0
+		await t.get_tree().physics_frame
+	t._expect(main.armor_charges == 1 and chopper.fire_t < 0.0, "вертолёт обстрелял того, кто убегал от света")
+	chopper.t = ChopperScript.COME + ChopperScript.SEARCH
+	for i in 150:
+		main.invuln = 1.0
+		await t.get_tree().physics_frame
+		if not is_instance_valid(chopper):
+			break
+	t._expect(not is_instance_valid(chopper), "вертолёт отыскал своё время, но не улетел")
+	t._expect(main.backdrop.arena_set.movers.is_empty(), "вертолёт улетел, а всё ещё рисуется")
 
 
 ## Руки из пола не убивают, а держат: герой вязнет, враг стоит.
