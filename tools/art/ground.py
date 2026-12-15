@@ -409,6 +409,51 @@ def port(out):
     litter.save(os.path.join(out, "tufts.png"), optimize=True)
 
 
+def helipad(out):
+    """Крыша: полотна рубероида с заплатами и лужами, в которых занимается рассвет, и битый гравий."""
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    wide = SIZE / 4
+    sway = (cloud(SIZE, 2.4, 2) - 0.5) * 14
+    row = ((yy + sway) // wide).astype(int) % 4
+    lap = (yy + sway) % wide
+    shift = np.array([0.10, 0.62, 0.34, 0.86])[row] * SIZE
+    butt = np.minimum((xx + shift) % SIZE, SIZE - (xx + shift) % SIZE)  # каждое полотно стыкуется один раз
+    worn, grain = cloud(SIZE, 2.0, 4), cloud(SIZE, 0.35, 60)
+    shade = 0.46 + np.array([0.03, -0.05, 0.05, -0.02])[row] + (worn - 0.5) * 0.46 + (grain - 0.5) * 0.24
+    felt = ramp(shade, [(0, "#1e1a36"), (0.26, "#2a2546"), (0.42, "#383256"), (0.58, "#484066"), (0.8, "#62567e")])
+    tar = np.clip((9 - np.minimum(lap, butt) - (cloud(SIZE, 1.2, 14) - 0.5) * 9) / 2.5, 0, 1)[..., None]  # подтёки смолы вдоль швов
+    felt = felt * (1 - tar * 0.72) + rgb("#171329") * tar * 0.72
+    lit = np.clip(1 - np.abs(lap - 13) / 2.2, 0, 1)[..., None]
+    felt = felt * (1 + lit * 0.26)
+    for cx, cy, w, h in ((118, 92, 74, 46), (372, 300, 58, 64), (224, 428, 86, 38)):  # заплаты с гвоздями по краю
+        dx, dy = np.abs((xx - cx + SIZE / 2) % SIZE - SIZE / 2), np.abs((yy - cy + SIZE / 2) % SIZE - SIZE / 2)
+        inside = (dx < w / 2) & (dy < h / 2)
+        rim = inside & ((dx > w / 2 - 2.5) | (dy > h / 2 - 2.5))
+        felt[inside] = felt[inside] * 0.80 + rgb("#4a3e62") * 0.24
+        felt[rim] = rgb("#1a162d")
+        nail = inside & (np.abs(dx - w / 2 + 7) < 1.8) & (np.abs((dy + 6) % 14 - 7) < 1.8)
+        felt[nail] = rgb("#8f86a8")
+    pool = cloud(SIZE, 2.5, 3) + (cloud(SIZE, 1.4, 16) - 0.5) * 0.10
+    wet = np.clip((pool - 0.80) / 0.02, 0, 1)[..., None]
+    shore = np.clip(1 - np.abs(pool - 0.795) / 0.014, 0, 1)[..., None]  # мокрый тёмный край
+    felt = felt * (1 - shore * 0.45)
+    glow = ramp(cloud(SIZE, 2.2, 3), [(0, "#26264e"), (0.50, "#363466"), (0.80, "#524676"), (1, "#7c5a7c")])
+    save(felt * (1 - wet * 0.80) + glow * wet * 0.80, out, "ground_a.png")
+
+    index, near, far = cells(38, 0.34)
+    edge = far - near
+    stone = rng.uniform(-0.20, 0.20, 38 * 38)[index]
+    shade = 0.40 + stone + (cloud(SIZE, 2.0, 4) - 0.5) * 0.30 + np.clip(1 - (near / 9) ** 2, 0, 1) * 0.10
+    gravel = ramp(shade, [(0, "#221d38"), (0.26, "#342d4c"), (0.42, "#483f5e"), (0.58, "#5f536f"), (0.8, "#80708a")])
+    warm = rng.random(38 * 38)[index] > 0.88
+    gravel[warm] = gravel[warm] * 0.7 + rgb("#8a5c5c") * 0.3
+    seam = np.clip(edge / 2.6, 0, 1)[..., None]
+    save(rgb("#1a1630") * (1 - seam) + gravel * seam, out, "ground_b.png")
+    litter = scraps(16, ["#9a8fb0ff", "#6a5f86ff", "#b8a8a8ff"], 7)
+    litter.alpha_composite(scraps(7, ["#8aa47cff", "#6f8c68ff"], 9))  # разлетевшиеся деньги
+    litter.save(os.path.join(out, "tufts.png"), optimize=True)
+
+
 # ---------------------------------------------------------------- «Вестерн»: песок и растрескавшаяся земля
 
 
@@ -488,7 +533,7 @@ def cyber(out):
     Image.new("RGBA", (8, 8), (0, 0, 0, 0)).save(os.path.join(out, "tufts.png"))  # на крыше ничего не растёт
 
 
-BIOMES = {"horror": horror, "castle": castle, "crypt": crypt, "lab": lab, "action": action, "parking": parking, "port": port, "western": western, "cyber": cyber}
+BIOMES = {"horror": horror, "castle": castle, "crypt": crypt, "lab": lab, "action": action, "parking": parking, "port": port, "helipad": helipad, "western": western, "cyber": cyber}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or BIOMES:
