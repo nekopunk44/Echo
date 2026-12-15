@@ -7,7 +7,7 @@ shader_type canvas_item;
 
 const int KINDS = 112;
 const int WALKERS = 32;  // враги и осколок: походка нужна только им, а место под числа у телефонов не бесконечное
-const int SCENERY = 21;
+const int SCENERY = 22;
 
 uniform vec4 cells[KINDS];  // ячейка листа
 uniform vec4 gait[WALKERS];  // частота шага, размах, поворот на размах, подскок в долях роста

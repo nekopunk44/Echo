@@ -4,7 +4,8 @@ extends Node2D
 ## 7 тень, 8 кукла, 9 гренадёр, 10 байкер, 11 стрелок, 12 перекати-поле, 13 сканер, 14 хакер, 15 рыцарь (замок: стоит
 ## среди доспехов, сходит с постамента — ambush.gd), 16 мумия (склеп: поднимается из саркофага),
 ## 17 лаборант (лаборатория: бросает коктейли), 18 каскадёр (парковка: горит, прыгает кувырком и поджигает пол),
-## 19 водолаз (порт: всплывает из люка, вантузом на верёвке тащит героя к себе)
+## 19 водолаз (порт: всплывает из люка, вантузом на верёвке тащит героя к себе),
+## 20 ракетчик (крыша: летает на огнетушителях — rocket_jump.gd)
 ## Самого врага рисует crowd.gd, вместе со всей толпой; здесь — только метки над ним и линия прицела.
 
 const Art := preload("res://core/art.gd")
@@ -12,6 +13,7 @@ const AttackScript := preload("res://actors/enemy_attack.gd")
 const BoomScript := preload("res://fx/boom.gd")
 const FireScript := preload("res://fx/fire_patch.gd")
 const PlungerScript := preload("res://fx/plunger.gd")
+const RocketJump := preload("res://actors/rocket_jump.gd")
 const FxKit := preload("res://fx/fx_kit.gd")
 const BrainScript := preload("res://actors/censor_brain.gd")
 const SPRITE_NAME := {
@@ -35,6 +37,7 @@ const SPRITE_NAME := {
 	17: "assistant",
 	18: "stuntman",
 	19: "diver",
+	20: "rocketeer",
 }
 const SPRITE_H := {
 	0: 100.0,
@@ -57,6 +60,7 @@ const SPRITE_H := {
 	17: 76.0,
 	18: 84.0,
 	19: 80.0,
+	20: 84.0,
 }  # высота в игре, px
 const BURST_COLOR := {
 	0: Color("ff2e88"),
@@ -79,6 +83,7 @@ const BURST_COLOR := {
 	17: Color("8fe06a"),
 	18: Color("ff9a3c"),
 	19: Color("7fb4c4"),
+	20: Color("c4cce0"),
 }
 const GHOSTLY := [1, 2, 13]  # призрак проходит насквозь, дрон и сканер летают: предметы им не помеха
 const BODY := 13.0  # полуширина ступней; у Цензора такая же, иначе он застрял бы там, где волна обхода проходит
@@ -198,6 +203,7 @@ var threw := false  # граната или пуля только что ушл�
 var rest_t := 0.0  # рыцарь выдёргивает меч
 var wake_t := 0.0  # ещё просыпается на своём месте
 var has_roll := true  # рулон у мумии в руке, а не катится
+var leap: Array = []  # ракетчик: откуда и куда летит
 var burnt := 0.0  # каскадёр: сколько пролетел с последнего огонька
 var high := 0.0  # на сколько нарисован выше своего места: стоит на постаменте
 var brain  # censor_brain.gd: у Цензора свой бой; у остальных пусто
@@ -226,6 +232,8 @@ func _ready() -> void:
 			action_cd = AIM_CD
 		17:
 			action_cd = randf_range(1.0, TOSS_CD)
+		20:
+			action_cd = randf_range(1.0, RocketJump.CD)
 		12:
 			if is_instance_valid(target):
 				var d := target.position - position
@@ -280,6 +288,8 @@ func _physics_process(delta: float) -> void:
 		if brain != null:  # Цензор слепым не бродит: замирает посреди своего приёма
 			_refresh_marks()
 			return
+		if kind == 20:
+			RocketJump.stall(self, delta)
 		position += wander * speed * 0.7 * delta
 		if absf(wander.x) > 0.1:
 			flip = wander.x < 0.0
@@ -298,7 +308,7 @@ func _physics_process(delta: float) -> void:
 	around_t = maxf(0.0, around_t - delta)
 	var before := position
 	_tick_ai(delta)
-	if not kind in GHOSTLY and wake_t <= 0.0:
+	if not kind in GHOSTLY and wake_t <= 0.0 and high <= 0.0:
 		_keep_outside(before)
 	_refresh_marks()
 
@@ -403,6 +413,9 @@ func _tick_ai(delta: float) -> void:
 				_spawn_zone(target.position, SCAN_R, SCAN_FUSE, "scan_strike")
 				if _is_audible(dist):
 					Sound.play("scan_mark")
+		20:  # ракетчик: приседает, взлетает и падает туда, где стоял герой
+			if RocketJump.tick(self, dist, delta):
+				return
 		19:  # водолаз: бредёт к герою, стреляет вантузом и тянет к себе
 			if _tick_diver(dist, delta):
 				return
@@ -820,9 +833,9 @@ func hit(dmg: float, source: String) -> void:
 		queue_free()
 
 
-## Цензор под полом: его не видно и не достать.
+## Не достать: Цензор под полом, ракетчик в воздухе.
 func is_under() -> bool:
-	return brain != null and brain.is_under()
+	return kind == 20 and high > 30.0 or brain != null and brain.is_under()
 
 
 func _head_pos() -> Vector2:
@@ -850,7 +863,7 @@ func stands() -> bool:
 			return aim_t > 0.0 or stood > 0.25
 		17:
 			return aim_t > 0.0 or stood > 0.25
-		15, 16, 18, 19:
+		15, 16, 18, 19, 20:
 			return aim_t > 0.0 or rest_t > 0.0 or not has_roll
 	return false
 

@@ -12,6 +12,7 @@ const FILMS := {
 	"lab": preload("res://actors/foes_lab.gd"),
 	"parking": preload("res://actors/foes_parking.gd"),
 	"port": preload("res://actors/foes_port.gd"),
+	"helipad": preload("res://actors/foes_helipad.gd"),
 }
 const NAMES := {
 	0: "butcher",
@@ -30,6 +31,7 @@ const NAMES := {
 	17: "assistant",
 	18: "stuntman",
 	19: "diver",
+	20: "rocketeer",
 }
 # Единиц игры в метре: рост врага в бою. Байкер мельче пеших: с мотоциклом он длинный и закрывал бы соседей.
 const UNITS := {
@@ -49,6 +51,7 @@ const UNITS := {
 	17: 56.0,
 	18: 50.0,
 	19: 54.0,
+	20: 51.0,
 }
 # Кругов походки на единицу пути (быстрый перебирает ногами чаще) и пределы, кругов в секунду.
 const GAIT := {
@@ -68,6 +71,7 @@ const GAIT := {
 	17: 0.0210,
 	18: 0.0160,
 	19: 0.0170,
+	20: 0.0170,
 }
 const PACE := {
 	0: Vector2(1.1, 2.1),
@@ -86,14 +90,15 @@ const PACE := {
 	17: Vector2(1.4, 2.6),
 	18: Vector2(1.3, 2.6),
 	19: Vector2(0.8, 1.4),
+	20: Vector2(1.2, 2.4),
 }
 const RUSH := {7: 3.0, 10: 2.5}  # во сколько раз быстрее на рывке: как в enemy.gd
 # стоит на месте: кругов в секунду
-const WAIT_PACE := {7: 0.9, 9: 0.8, 10: 1.6, 11: 0.85, 15: 0.0, 16: 0.0, 17: 1.1, 18: 1.0, 19: 0.0}
+const WAIT_PACE := {7: 0.9, 9: 0.8, 10: 1.6, 11: 0.85, 15: 0.0, 16: 0.0, 17: 1.1, 18: 1.0, 19: 0.0, 20: 0.0}
 # кадров в ударе, у остальных шесть: Гренадёр после броска достаёт новый ананас
-const CHOPS := {9: 8, 15: 8, 16: 8, 17: 7, 18: 8, 19: 8}
+const CHOPS := {9: 8, 15: 8, 16: 8, 17: 7, 18: 8, 19: 8, 20: 8}
 # кто бьёт издалека и раз во сколько секунд: как в enemy.gd
-const SHOOTS := {9: 3.5, 11: 3.0, 15: 2.4, 16: 2.8, 17: 3.4, 18: 3.0, 19: 3.2}
+const SHOOTS := {9: 3.5, 11: 3.0, 15: 2.4, 16: 2.8, 17: 3.4, 18: 3.0, 19: 3.2, 20: 3.4}
 const WINDUP := 0.55  # с: за столько до броска Гренадёр замахивается
 const NEAR := 78.0  # ближе этого сверх касания — замахивается
 const FAR := 40.0  # на столько дальше отпускает замах
@@ -138,7 +143,7 @@ static func tick(e: Node2D, delta: float) -> void:
 		e.threw = false
 		if e.action_cd > SHOOTS[kind] - 0.2:
 			_start(e, "chop")
-	var is_busy: bool = e.pose == "chop" or (kind in [15, 16, 17, 18, 19] and e.aim_t > 0.0)
+	var is_busy: bool = e.pose == "chop" or (kind in [15, 16, 17, 18, 19, 20] and e.aim_t > 0.0)
 	if e.hit_flash > 0.0 and e.hurt_rest <= 0.0 and not is_busy:
 		e.hurt_rest = HURT_REST
 		_start(e, "hurt")
@@ -150,7 +155,7 @@ static func tick(e: Node2D, delta: float) -> void:
 	# держит бумагу, пока рулон катается, или тянет верёвку с вантузом
 	if kind in [16, 19] and e.pose == "chop" and (not e.has_roll or e.rest_t > 0.0):
 		return
-	if kind == 18 and e.pose == "chop" and (e.dashing or e.rest_t > 0.0):  # летит, кувыркается, встаёт
+	if kind in [18, 20] and e.pose == "chop" and (e.dashing or e.rest_t > 0.0):  # летит, приземляется, встаёт
 		return
 	if e.pose == "chop" and e.pose_t * CHOP_SLOW.get(kind, CHOP_FPS) < length:
 		return
@@ -158,8 +163,8 @@ static func tick(e: Node2D, delta: float) -> void:
 		_start(e, "raise" if e.action_cd < WINDUP else "")
 		return
 	# Скелет только стреляет, Рыцарь рубит, Мумия катит, Лаборант бросает: оружие занесено, пока целится.
-	# Каскадёр присел перед прыжком, Водолаз вскинул ружьё
-	if kind in [11, 15, 16, 17, 18, 19]:
+	# Каскадёр присел перед прыжком, Водолаз вскинул ружьё, Ракетчик дёрнул рычаг
+	if kind in [11, 15, 16, 17, 18, 19, 20]:
 		_start(e, "raise" if e.aim_t > 0.0 else "")
 		return
 	if kind == 12 and e.dash_dir.dot(e.look) < 0.3:  # прокатился мимо: бодать уже некого
@@ -202,6 +207,8 @@ static func frame_of(e: Node2D, film: GDScript) -> int:
 				at = _stunt_frame(e)
 			elif e.kind == 19:
 				at = _rope_frame(e)
+			elif e.kind == 20:
+				at = _jet_frame(e)
 		"wake":
 			row = "wake"
 			at = mini(int(e.waking() * rows[row][1]), rows[row][1] - 1)
@@ -244,6 +251,14 @@ static func _rope_frame(e: Node2D) -> int:
 	return mini(int(e.pose_t * 12.0), 1) if e.pose_t < 0.25 else 2 + int(e.pose_t * 7.0) % 3
 
 
+## Ракетчик: взлёт и полёт по доле пути, приземлился на три точки, потом стучит по пустым огнетушителям.
+static func _jet_frame(e: Node2D) -> int:
+	if e.dashing:
+		var k: float = 1.0 - e.phase_t
+		return 0 if k < 0.10 else (1 if k < 0.26 else (4 if k > 0.74 else 2 + int(e.pose_t * 9.0) % 2))
+	return 5 if e.rest_t > 1.0 else 6 + int(e.pose_t * 6.0) % 2
+
+
 ## Кадр падения: их снято два ракурса, спереди и сзади. k — доля падения.
 static func fall_frame(e: Node2D, film: GDScript) -> int:
 	var row: Array = film.ROWS[NAMES[e.kind]]["fall"]
@@ -257,7 +272,7 @@ static func _side(e: Node2D) -> int:
 		way = e.wander
 	elif e.kind == 7 and e.dashing:
 		way = e.way
-	elif e.kind == 12 or (e.kind in [10, 18] and e.dashing):
+	elif e.kind == 12 or (e.kind in [10, 18, 20] and e.dashing):
 		way = e.dash_dir
 	var want := (PI / 2.0 - Vector2(way.x, way.y / 0.6).angle()) / (PI / 4.0)
 	if absf(wrapf(want - e.side, -4.0, 4.0)) > TURN_SLACK:
