@@ -12,6 +12,7 @@ const SETS := {
 	"action": preload("res://fx/sets/action.gd"),
 	"parking": preload("res://fx/sets/parking.gd"),
 	"port": preload("res://fx/sets/port.gd"),
+	"helipad": preload("res://fx/sets/helipad.gd"),
 	"western": preload("res://fx/sets/western.gd"),
 	"cyber": preload("res://fx/sets/cyber.gd"),
 }
@@ -20,7 +21,7 @@ const SETS := {
 # листает жанры (main.gd).
 const PLACES := {
 	"horror": ["horror", "castle", "crypt", "lab"],
-	"action": ["action", "parking", "port"],
+	"action": ["action", "parking", "port", "helipad"],
 	"western": ["western"],
 	"cyber": ["cyber"],
 }

@@ -6,9 +6,11 @@ const FIRST := 8.0
 const EVERY := Vector2(8.0, 13.0)
 const AHEAD := 0.55  # с: целит туда, куда герой бежит
 const AROUND := 70.0
+const PAUSE := 3.5  # с: столько тихо после долгой опасности: двух вертолётов разом не бывает
 
 var main
 var _left := FIRST
+var _last: Node2D
 
 
 func _physics_process(delta: float) -> void:
@@ -21,6 +23,8 @@ func _physics_process(delta: float) -> void:
 	if main.is_boss_take() and not main.boss_defeated or main.take_time > main.ROUND_TIME - 1.5:
 		return
 	_left -= delta
+	if is_instance_valid(_last):
+		_left = maxf(_left, PAUSE)
 	if _left > 0.0:
 		return
 	_left = randf_range(EVERY.x, EVERY.y)
@@ -36,4 +40,5 @@ func drop(kind: GDScript) -> Node2D:
 	if hazard.has_method("aim"):  # сама выберет, где ей удобнее
 		hazard.aim()
 	main.add_child(hazard)
+	_last = hazard
 	return hazard
