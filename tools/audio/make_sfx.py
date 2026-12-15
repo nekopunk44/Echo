@@ -481,11 +481,31 @@ def glitch(v):
     return drive(mix(0.26, (noise, 0, 0), (smp("iface-glitch_00%d" % (1 + v), -2), -2, 0), (smp("cc1-switch_01", -5), -4, 0.07), (thump(140, 60, 0.09), -3, 0)), 1.4)
 
 
+def rotor(v):
+    """Вертолёт из фанеры: лопасти хлопают по воздуху, внутри стрекочет моторчик. Играет встык с самим собой."""
+    chop = mix(0.10, (thump(128, 58, 0.085, 0.02, 1.2), 0, 0), (whoosh(0.085, 620, 0.25), -3, 0), (crack(0.012, 500, 3000), -12, 0))
+    beats = [(chop, 0 if k % 2 else -2, 0.006 + k * 0.1) for k in range(8)]
+    return mix(0.82, *beats, (smp("cc1-machine_01", -3, 0.8), -13, 0))
+
+
+def burst(v):
+    """Очередь пробками: чмок, хлопок и сухой стук затвора."""
+    pop = mix(0.09, (smp("cc1-plop_01", 3 + 2 * v), -3, 0), (crack(0.022, 700, 8000), -1, 0), (thump(210, 74, 0.06, 0.014, 1.4), 0, 0))
+    return room(drive(mix(0.34, *[(pop, -1.5 * (k % 2), k * 0.072) for k in range(4)], (smp("rpg-metalClick", 2, 0.06), -10, 0.29)), 1.6), 0.25, -19)
+
+
+def jet(v):
+    """Огнетушитель вместо ракеты: рычаг, удар газа и долгое шипение, которое выдыхается."""
+    n = n_of(0.80)
+    hiss = swept(rng.uniform(-1, 1, n), 5200, 900) * np.interp(np.arange(n) / n, [0, 0.03, 0.5, 1], [0, 1, 0.55, 0])
+    return drive(mix(0.90, (smp("rpg-metalLatch", 0, 0.12), -5, 0), (thump(150, 50, 0.16, 0.02, 1.0), 0, 0.03), (hiss, 2, 0.03)), 1.4)
+
+
 # Звук: сколько у него вариантов.
 SOUNDS = {
     shot_cassette: 3, shot_bat: 3, shot_remote: 3, shot_flash: 2, shot_flashlight: 2, shot_popgun: 3, shot_pricetags: 3, hit: 4, enemy_die: 4, explosion: 2, grenade_boom: 2, grenade_throw: 1,
     gun_aim: 1, gun_shot: 2, scan_mark: 1, scan_strike: 1, drone_call: 1, dash: 2, armor: 1, wave: 1, boss: 1, death: 1, burn: 1, thunder: 1, rewind: 1, click: 2, switch: 2, start: 1, card: 4, pick: 1,
-    stamp: 1, snip: 1, clap: 1, token: 1, pickup: 2, level_up: 1, focus_on: 1, focus_off: 1, glitch: 3,
+    stamp: 1, snip: 1, clap: 1, token: 1, pickup: 2, level_up: 1, focus_on: 1, focus_off: 1, glitch: 3, rotor: 1, burst: 2, jet: 1,
 }
 
 
